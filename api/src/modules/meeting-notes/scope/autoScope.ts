@@ -93,6 +93,16 @@ export function planTags(
   deliveries?: DeliveryIndex,
   policy?: DeliveryPolicy,
 ): GrowthTag[] {
+  // Direct names and the proofs that supplied them belong to the same run.
+  // A late run must not seed a project or veto an earlier discovery.
+  const cutoff = policy?.cutoff;
+  if (cutoff && deliveries) {
+    deliveries = new Map([...deliveries].map(([id, row]) => [
+      id, row.proofs?.some(p => !p.at || p.at > cutoff)
+        ? { ...row, proofs: [], projects: [], clients: [] }
+        : row,
+    ]));
+  }
   const memory = projectMemory(meetings, history, scopes);
   const lookup = projectFromHistory(meetings, history);
   const groups = new Map<string, { name: string; kind: Kind; ids: Set<string> }>();

@@ -414,9 +414,16 @@ export function deliveryGrowth(
     );
   }
   const prior = [...merged.values()];
-  const discovered = commissionProjects(rows, scopes, policy, prior, independent, (p) => {
+  const discovered = commissionProjects(rows, scopes, policy, prior, independent, (p, project) => {
     const other = blocked.get(p.meeting);
-    return eligible.has(p) && permitted(p) && other !== 'all' && !other?.size;
+    if (!eligible.has(p) || !permitted(p) || other === 'all') return false;
+    if (project && !allowed(p.meeting, 'project', project)) return false;
+    return !other?.size || (!!p.project && !!project && other.size === 1 && other.has(norm(project)));
   });
-  return [...prior, ...discovered];
+  for (const tag of discovered) {
+    const key = tag.kind + ':' + norm(tag.name);
+    const old = merged.get(key);
+    merged.set(key, old ? { ...old, meetings: [...new Set([...old.meetings, ...tag.meetings])].sort() } : tag);
+  }
+  return [...merged.values()];
 }

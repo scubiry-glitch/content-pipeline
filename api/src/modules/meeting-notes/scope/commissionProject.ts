@@ -15,7 +15,7 @@ export function commissionProjects(
   policy: DeliveryPolicy,
   prior: GrowthTag[],
   independent: (a: DeliveryProof, b: DeliveryProof) => boolean,
-  usable: (p: DeliveryProof) => boolean,
+  usable: (p: DeliveryProof, project?: string) => boolean,
 ) {
   const resolve = classificationIdentity(scopes, policy);
   const goals = new Map<string, Witness[]>();
@@ -45,8 +45,6 @@ export function commissionProjects(
     if (
       group.some(
         (p) =>
-          p.project ||
-          named.has(norm(p.deliverable)) ||
           norm(p.context.commissioner.value) !== issuer ||
           norm(p.context.acceptance.value) !== acceptance ||
           goal.includes(norm(p.deliverable)) ||
@@ -86,6 +84,68 @@ export function commissionProjects(
       })
     )
       continue;
+    const namedRows = group.filter((p) => p.project);
+    if (namedRows.length) {
+      // The objective has independent witnesses before it is associated with
+      // a directory entry. Require a repeat of one of those actual products.
+      const source = namedRows[0];
+      const entry = scopes.find((s) => norm(s.name) === norm(source.project!));
+      if (
+        !entry ||
+        entry.kind !== 'project' ||
+        entry.status !== 'active' ||
+        entry.deliveryOrigin ||
+        entry.commissionKey ||
+        entry.ownerEntity ||
+        scopes.some((s) => s.parentId === entry.id)
+      )
+        continue;
+      const direct = prior.find((t) => t.kind === 'project' && t.id === entry.id);
+      if (
+        !direct ||
+        namedRows.some((p) => norm(p.project!) !== norm(entry.name) || !direct.meetings.includes(p.meeting))
+      )
+        continue;
+      const products = new Set(group.map((p) => norm(p.deliverable)));
+      const sameTerms = new Set<DeliveryProof>(group);
+      if (rows.some((p) => products.has(norm(p.deliverable)) && !sameTerms.has(p))) continue;
+      if (
+        group.some((p) => {
+          const origin = resolve('project', goal, p.meeting);
+          return (
+            !origin ||
+            origin.id !== existing?.id ||
+            !usable(p, entry.name) ||
+            byMeeting.get(p.meeting)?.size !== 1 ||
+            policy.manualProjects.has(p.meeting) ||
+            resolve('project', entry.name, p.meeting)?.id !== entry.id ||
+            norm(p.provider ?? '') !== norm(source.provider ?? '') ||
+            norm(p.recipient ?? '') !== norm(source.recipient ?? '') ||
+            prior.some((t) => t.kind === 'project' && t.id !== entry.id && t.meetings.includes(p.meeting))
+          );
+        })
+      )
+        continue;
+      const unnamed = group.filter((p) => !p.project);
+      const supported = unnamed.filter((p) =>
+        unnamed.some(
+          (q) =>
+            independent(p, q) &&
+            norm(p.deliverable) !== norm(q.deliverable) &&
+            namedRows.some(
+              (r) =>
+                independent(r, p) &&
+                independent(r, q) &&
+                [norm(p.deliverable), norm(q.deliverable)].includes(norm(r.deliverable)),
+            ),
+        ),
+      );
+      if (supported.length) {
+        result.push({ ...direct, meetings: [...new Set(supported.map((p) => p.meeting))].sort() });
+      }
+      continue;
+    }
+    if (group.some((p) => named.has(norm(p.deliverable)))) continue;
     if (
       group.some((p) => {
         const lock = policy.manualProjects.get(p.meeting);

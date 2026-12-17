@@ -361,3 +361,131 @@ it('distinguishes arrival-time discovery from backfill on 100 unnamed meetings a
   expect(coverage.first.size).toBe(99);
   expect(coverage.back.size).toBe(100);
 });
+
+const formal = { id: 'official', name: project, status: 'active', kind: 'project' as const };
+const namedRepeat = fixture('3', '水位图板', project);
+const bridge = [...unlisted, namedRepeat];
+it('recognizes a registered project when an independently repeated product names the commission', async () => {
+  const opened = proposed(await classify(unlisted))!;
+  const pending = { ...opened, id: 'pending', status: 'active' };
+  const catalog = [formal, pending];
+  const expected = [{ name: project, id: formal.id, meetings: ['1', '2', '3'] }];
+  for (const input of [bridge, [...bridge].reverse()]) {
+    expect((await classify(input, policy, catalog)).filter((t) => t.kind === 'project')).toMatchObject(
+      expected,
+    );
+    expect((await classify(input, policy, [formal])).filter((t) => t.kind === 'project')).toMatchObject(
+      expected,
+    );
+  }
+  expect(proposed(await classify(bridge, { ...policy, cutoff: '2a' }, catalog))?.id).toBe('pending');
+  expect(proposed(await classify(unlisted, policy, catalog))?.id).toBe('pending');
+  expect(proposed(await classify(bridge))).toBeUndefined();
+});
+it('requires a registered leaf, two distinct unnamed deliveries and a repeat on the same terms', async () => {
+  for (const input of [
+    [unlisted[0], namedRepeat],
+    [...unlisted, fixture('3', '另外一件', project)],
+    [unlisted[0], fixture('2', '水位图板'), namedRepeat],
+    [...unlisted, revised(namedRepeat, '三秒', '四秒')],
+    [...unlisted, revised(namedRepeat, issuer, '新委托方')],
+    [...unlisted, withParties(namedRepeat)],
+    [...bridge, fixture('4', '水位图板', '竞争工程')],
+    [...bridge, fixture('4', '阶梯灯箱', '竞争工程')],
+    [...bridge, revised(fixture('4', '阶梯灯箱'), goal, '模拟太阳东升西落')],
+  ]) {
+    const tags = await classify(input, policy, [formal]);
+    expect(tags.filter((t) => t.id === formal.id).flatMap((t) => t.meetings)).not.toContain('1');
+  }
+  for (const catalog of [
+    [{ ...formal, deliveryOrigin: true }],
+    [formal, { ...formal, id: 'child', parentId: formal.id, name: '分支' }],
+    [{ ...formal, status: 'archived' }],
+  ]) {
+    expect(selected(await classify(bridge, policy, catalog)) ?? []).not.toContain('1');
+  }
+});
+it('recomputes from the three independent sources after exclusions, locks and same-meeting edits', async () => {
+  for (const i of ['1', '2', '3']) {
+    for (const patch of [
+      { deny: new Set([i + ':official']) },
+      { manualProjects: new Map([[i, 'other']]) },
+      { families: new Map([[i, i === '3' ? '1' : '3']]) },
+    ]) {
+      const r = await classify(bridge, { ...policy, ...patch }, [formal]);
+      expect(selected(r) ?? []).not.toContain('1');
+    }
+  }
+});
+
+it('retains the second product when a fourth meeting names the same registered product again', async () => {
+  const next = [...bridge, fixture('4', '水位图板', project)];
+  expect(selected(await classify(next, policy, [formal]))).toEqual(['1', '2', '3', '4']);
+  expect(selected(await classify([...next].reverse(), policy, [formal]))).toEqual(['1', '2', '3', '4']);
+});
+it('keeps a transferred assignment out after rejection of the unnamed project or the formal name', async () => {
+  const pending = { ...proposed(await classify(unlisted))!, id: 'pending', status: 'active' };
+  for (const patch of [
+    { deny: new Set(['1:pending']) },
+    { reservations: [{ name: project, owner: null }] },
+    { reservations: [{ name: goal, owner: null }] },
+  ]) {
+    expect(selected(await classify(bridge, { ...policy, ...patch }, [formal, pending])) ?? []).not.toContain(
+      '1',
+    );
+  }
+});
+
+it('keeps first assignment separate from backfill when the directory or the named source arrives late', async () => {
+  const replay = async (data: typeof examples, createdAt: string, late?: string) => {
+    const docs = data.map((d) => ({
+      id: d.id,
+      ingestedAt: d.id,
+      date: null,
+      title: '例会',
+      text: d.content,
+      names: [],
+    }));
+    const idx: DeliveryIndex = new Map();
+    for (const e of data)
+      for (const [id, row] of (await freeze(e)).proofIndex) {
+        if (id === late) for (const p of row.proofs ?? []) p.at = '8a';
+        idx.set(id, row);
+      }
+    const out: Record<'first' | 'back', Proposal[]> = { first: [], back: [] };
+    arrivalCatalog(
+      workspace,
+      docs.reverse(),
+      [{ ...formal, createdAt }],
+      [],
+      new Map(),
+      new Set(),
+      [],
+      () => false,
+      { first: new Set(), back: new Set() },
+      out,
+      {
+        deliveryPolicy: policy,
+        firstDelivery: idx,
+        backDelivery: idx,
+        finished: new Map(docs.map((d) => [d.id, d.id === late ? '8a' : d.id + 'a'])),
+        namesAt: new Map(),
+        agendas: [],
+      },
+    );
+    return [out.first, out.back].map((rs) =>
+      rs
+        .filter((r) => 'scope' in r && r.scope === formal.id)
+        .map((r) => r.meeting)
+        .sort(),
+    );
+  };
+  expect(await replay(bridge, '0')).toEqual([['3'], ['1', '2', '3']]);
+  expect(await replay(bridge, '4')).toEqual([[], ['1', '2', '3']]);
+  const earlier = [fixture('1', '水位图板', project), fixture('2', '水位图板'), fixture('3', '阶梯灯箱')];
+  expect(await replay(earlier, '0')).toEqual([
+    ['1', '3'],
+    ['1', '2', '3'],
+  ]);
+  expect(await replay(earlier, '0', '1')).toEqual([['1'], ['1', '2', '3']]);
+});

@@ -553,7 +553,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect(await workTags()).toEqual([]);
 
     // No project directory or name. Re-read the original mandate offsets on every pass.
-    const anonymous = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const anonymous = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const assigned = async () => (await db.query(
       `SELECT s.id,s.name,s.metadata,count(*)::int AS members FROM mn_scope_members m
        JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1 AND s.kind='project'
@@ -561,9 +561,9 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     )).rows;
     const addCommission = async (i: number) => {
       const meeting = anonymous[i], node = randomUUID();
-      const deliverable = ['天台风向盘', '转速记录仪', '风速计量表', '指针校正器'][i];
-      const project = i < 2 ? undefined : '风行工程';
-      const action = '下周调试' + deliverable;
+      const deliverable = ['天台风向盘', '转速记录仪', '风速计量表', '指针校正器', '天台风向盘'][i];
+      const project = i < 2 ? undefined : i === 4 ? '塔顶观测工程' : '风行工程';
+      const action = (i === 4 ? '复核安装后的' : '下周调试') + deliverable;
       const quote = (project ?? '本批') + '确定交付' + deliverable;
       const context = {
         commissioner: { turn: 3, quote: '晨风社委托制作' + deliverable, value: '晨风社' },
@@ -621,6 +621,19 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
         [w, anonymous[0], person]);
       await reconcileTags(db, w);
       expect(await assigned()).toEqual(person ? [] : opened);
+    }
+    const official = randomUUID();
+    await db.query("INSERT INTO mn_scopes(id,kind,workspace_id,name) VALUES($1,'project',$2,'塔顶观测工程')", [official,w]);
+    await addCommission(4);
+    const linked = await assigned();
+    expect(linked.length).toBe(1);
+    expect(linked[0].id).toBe(official);
+    expect(linked[0].members).toBe(3);
+    expect((await reconcileTags(db,w)).changes).toBe(0);
+    for (const hide of [true, false, true]) {
+      await db.query('UPDATE assets SET is_hidden=$3 WHERE workspace_id=$1 AND id=$2',[w,anonymous[4],hide]);
+      await reconcileTags(db,w);
+      expect(await assigned()).toEqual(hide ? opened : linked);
     }
     await addCommission(2);
     expect(await assigned()).toEqual([]);
