@@ -20,7 +20,7 @@ type Scope = {
   createdAt?: string;
 };
 const norm = (t: string) => t.normalize('NFKC').trim().toLowerCase();
-const veto = /不涉及|不属于|不参与|不归属|无关|排除|仅提及|举例|例如|比如|备选|仅供参考|借用|终止合作/;
+export const veto = /不涉及|不属于|不参与|不归属|无关|排除|仅提及|举例|例如|比如|备选|仅供参考|借用|终止合作/;
 
 // Load only visible, current Stage actions. Locked/occupied meetings can
 // still serve as independent history, never as targets at reconciliation.

@@ -5,7 +5,7 @@ const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 const deny = /不涉及|不参与|不属于|不归属|无关|排除|不包括|并非/;
 const avoid = /仅提及|备选|举例|例如|比如/;
-const generic =
+export const generic =
   /^(?:技术支持|产品规划|项目管理|数据分析|工作安排|基础设施|业务发展|其他事项|日常工作|对外合作|沟通会议|项目|业务|产品|会议|平台|服务|公司|集团)$/;
 
 // 识别结算业务的不同表述，只对已经明确覆盖资金和分账的项目生效。

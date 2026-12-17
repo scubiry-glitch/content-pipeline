@@ -217,8 +217,11 @@ export function deliveryScopes(
   return result;
 }
 
-export async function readDeliveries(db: SuggestDb, ws: string, meetings: MeetingClue[], first = false) {
-  const runs = await readCaptured(
+export async function readDeliveries(
+  db: SuggestDb, ws: string, meetings: MeetingClue[], first = false,
+  captured?: Awaited<ReturnType<typeof readCaptured>>,
+) {
+  const runs = captured ?? await readCaptured(
     db,
     ws,
     meetings.map((m) => m.id),

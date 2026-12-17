@@ -2,7 +2,8 @@ import { completeProjects, independentProjects, readProjectEvidence } from './pr
 import { classificationIdentity } from './classificationIdentity.js';
 import type { semanticProject } from './projectSemantics.js';
 import { deliveryGrowth, readDeliveryPolicy, type DeliveryPolicy, type GrowthTag } from './deliveryGrowth.js';
-import { readDeliveries, type DeliveryIndex } from './deliveryScopes.js';
+import { readOriginalProjects } from './originalProject.js';
+import { readCaptured, readDeliveries, type DeliveryIndex } from './deliveryScopes.js';
 import { scopeEvidence } from './scopeEvidence.js';
 import { projectMemory } from './projectMemory.js';
 import { agendaProject, tokenized, readProjectAgendas } from './projectAgenda.js';
@@ -286,7 +287,8 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
       [ws],
     )
   ).rows;
-  const deliveries = allowed ? undefined : await readDeliveries(db, ws, meetings);
+  const captured = allowed ? [] : await readCaptured(db, ws, meetings.map(m => m.id));
+  const deliveries = allowed ? undefined : await readDeliveries(db, ws, meetings, false, captured);
   const visible = meetings.filter((m) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(m.id));
   const history = allowed ? [] : await readProjectHistory(db, ws);
   const agendas = allowed ? new Map() : await readProjectAgendas(db, ws, meetings);
@@ -295,10 +297,9 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
   if (!allowed) {
     const skip = new Set([...policy.manualProjects.keys(), ...tags.flatMap((t) => t.meetings)]);
     const x = await readProjectEvidence(db, ws, visible, scopes, history, policy, skip);
-    if (x) {
-      const choices = independentProjects(x, false, skip);
-      tags = completeProjects(tags, visible, scopes, agendas, deliveries, policy, choices);
-    }
+    const { back } = await readOriginalProjects(db, ws, visible.filter(m => !skip.has(m.id)), scopes, captured);
+    if (x) for (const [id, project] of independentProjects(x, false, skip)) back.set(id, project);
+    tags = completeProjects(tags, visible, scopes, agendas, deliveries, policy, back);
   }
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {

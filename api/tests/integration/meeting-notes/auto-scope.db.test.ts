@@ -1072,6 +1072,48 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query("UPDATE mn_commitments SET state='on_track' WHERE workspace_id=$1 AND id=$2", [w, taskId]);
     await reconcileTags(db, w);
     expect(await marked()).toEqual([{ scope_id: play }]);
+
+    // Corroborate the original title beyond the preview and retract on conflicting evidence.
+    const embankment = randomUUID(),
+      followup = randomUUID();
+    await db.query("INSERT INTO mn_scopes(id,workspace_id,kind,name) VALUES($1,$2,'project','北岸防洪')", [
+      embankment,
+      w,
+    ]);
+    const notes = '旧'.repeat(18000) + '\n\n北岸防洪由甲组承接泵站安装。\n\n本周把北岸防洪的复测交给乙组。';
+    await db.query(
+      `INSERT INTO assets(id,workspace_id,title,content,metadata)
+      VALUES($1,$2,'设备例会',$3,'{"originalTitle":"关于北岸防洪的验收讨论","titleSource":"summary"}')`,
+      [followup, w, notes],
+    );
+    const checkTitle = async () => {
+      await reconcileTags(db, w);
+      return (
+        await db.query('SELECT scope_id FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id=$2', [
+          w,
+          followup,
+        ])
+      ).rows;
+    };
+    expect(await checkTitle()).toEqual([]);
+    await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())", [
+      randomUUID(),
+      w,
+      followup,
+    ]);
+    expect(await checkTitle()).toEqual([{ scope_id: embankment }]);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE assets SET content=$1 WHERE workspace_id=$2 AND id=$3', [
+      notes + '\n\n后续不属于北岸防洪。',
+      w,
+      followup,
+    ]);
+    expect(await checkTitle()).toEqual([]);
+    await db.query(
+      "UPDATE assets SET title=metadata->>'originalTitle',metadata=metadata-'originalTitle',content=$1 WHERE workspace_id=$2 AND id=$3",
+      [notes, w, followup],
+    );
+    expect(await checkTitle()).toEqual([]);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

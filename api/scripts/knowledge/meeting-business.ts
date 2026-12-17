@@ -289,24 +289,26 @@ export async function auditBusiness(
     const { readEvidenceClock } = await import('./meeting-role-evidence.js');
     timing = await readEvidenceClock(db, ws, ids);
     const { readIntake, intakeStudy } = await import('./meeting-intake.js');
-    const { readDeliveries } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
+    const { readCaptured, readDeliveries } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
+    const captured = await readCaptured(db, ws, ids);
     const { initialTitles, receipts, sources: receiptSources } = await readIntake(db, ws, ids);
     timing.initialTitles = initialTitles;
     if (memoryMode) memoryTriggers = new Set([...timing.finished.keys(), ...receipts.keys()]);
-    timing.firstDelivery = await readDeliveries(db, ws, input, true);
-    timing.backDelivery = await readDeliveries(db, ws, input);
+    timing.firstDelivery = await readDeliveries(db, ws, input, true, captured);
+    timing.backDelivery = await readDeliveries(db, ws, input, false, captured);
     timing.deliveryPolicy = await replayDeliveryPolicy(db, ws, hasEvents, deny, families ?? new Map(), refs);
     if (validation && coverage) {
       const { readProjectEvidence, independentProjects } = await import(
         '../../src/modules/meeting-notes/scope/projectProof.js'
       );
       const evidence = await readProjectEvidence(db, ws, input, scopes, projects, timing.deliveryPolicy);
+      const { readOriginalProjects } = await import('../../src/modules/meeting-notes/scope/originalProject.js');
+      const choices = await readOriginalProjects(db, ws, input, scopes, captured);
       if (evidence) {
-        timing.projectChoices = {
-          first: independentProjects(evidence, true),
-          back: independentProjects(evidence, false),
-        };
+        for (const [id, project] of independentProjects(evidence, true)) choices.first.set(id, project);
+        for (const [id, project] of independentProjects(evidence, false)) choices.back.set(id, project);
       }
+      timing.projectChoices = choices;
     }
     const arrival = arrivalCatalog(
       ws,
