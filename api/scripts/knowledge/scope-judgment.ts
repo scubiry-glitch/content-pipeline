@@ -202,7 +202,7 @@ export function summarizeJudgments(
 export async function localEvidenceJudge(
   root: string,
   cases: unknown[],
-  role: boolean | 'memory-budget' | 'memory-note' | 'memory-link' | 'correction' | 'party-role' | 'delivery' | 'speech' | 'brief' | 'attribution' | 'pair' | 'doubt' | 'commission' | 'verify-role' | 'client' | 'advance' | 'objective' | 'milestone' | 'criterion' | 'criterion-quote' | 'action-scope' | 'scope-witness' | 'form-project' | 'name-project' | 'dialogue' | 'check-dialogue' | 'directory' | 'directory-name' = false,
+  role: boolean | 'memory-prediction' | 'memory-budget' | 'memory-note' | 'memory-link' | 'correction' | 'party-role' | 'delivery' | 'speech' | 'brief' | 'attribution' | 'pair' | 'doubt' | 'commission' | 'verify-role' | 'client' | 'advance' | 'objective' | 'milestone' | 'criterion' | 'criterion-quote' | 'action-scope' | 'scope-witness' | 'form-project' | 'name-project' | 'dialogue' | 'check-dialogue' | 'directory' | 'directory-name' = false,
 ) {
   if (!cases.length) return [];
   return new Promise<string[]>((resolve, reject) => {

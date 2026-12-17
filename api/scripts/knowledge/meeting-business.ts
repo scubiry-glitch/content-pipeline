@@ -59,6 +59,7 @@ export async function auditBusiness(
     | 'business-memory'
     | 'memory-trial'
     | 'memory-search'
+    | 'memory-prediction'
     | 'memory-budget'
     | 'project-recall'
     | 'project-residual'
@@ -234,6 +235,8 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction'];
+  const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
     methodsOnly === 'fact-roles' ||
@@ -243,9 +246,7 @@ export async function auditBusiness(
     methodsOnly === 'intake' ||
     methodsOnly === 'snapshot-work' ||
     methodsOnly === 'work-transition' ||
-    methodsOnly === 'memory-trial' ||
-    methodsOnly === 'memory-budget' || methodsOnly === 'memory-search' ||
-    methodsOnly === 'business-memory' ||
+    memoryMode ||
     methodsOnly === 'project-recall' ||
     methodsOnly === 'project-residual' ||
     methodsOnly === 'project-language' ||
@@ -289,7 +290,7 @@ export async function auditBusiness(
     const { readDeliveries } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
     const { initialTitles, receipts, sources: receiptSources } = await readIntake(db, ws, ids);
     timing.initialTitles = initialTitles;
-    if (methodsOnly === 'business-memory' || methodsOnly === 'memory-trial' || methodsOnly === 'memory-budget' || methodsOnly === 'memory-search') memoryTriggers = new Set([...timing.finished.keys(), ...receipts.keys()]);
+    if (memoryMode) memoryTriggers = new Set([...timing.finished.keys(), ...receipts.keys()]);
     timing.firstDelivery = await readDeliveries(db, ws, input, true);
     timing.backDelivery = await readDeliveries(db, ws, input);
     timing.deliveryPolicy = await replayDeliveryPolicy(db, ws, hasEvents, deny, families ?? new Map(), refs);
@@ -317,11 +318,11 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'snapshot-work', 'work-transition', 'business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'project-recall', 'project-residual', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
+        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'snapshot-work', 'work-transition', ...memoryTrials, 'project-recall', 'project-residual', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'snapshot-work', 'work-transition', 'business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'project-recall', 'project-residual', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
+    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'snapshot-work', 'work-transition', ...memoryTrials, 'project-recall', 'project-residual', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
@@ -467,7 +468,7 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
-  if (methodsOnly === 'business-memory' || methodsOnly === 'memory-trial' || methodsOnly === 'memory-budget' || methodsOnly === 'memory-search' || methodsOnly === 'project-recall' || methodsOnly === 'project-witnesses' || methodsOnly === 'project-language' || methodsOnly === 'project-residual') {
+  if (memoryMode || methodsOnly === 'project-recall' || methodsOnly === 'project-witnesses' || methodsOnly === 'project-language' || methodsOnly === 'project-residual') {
     if (!validation || !timing) throw Error('project witnesses require validation');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { witnessStudy } = await import('./meeting-project-witnesses.js');
@@ -489,12 +490,19 @@ export async function auditBusiness(
       return [{ ...f, entity: e.entity, entityType: e.entityType }];
     });
     const sample = { ...evidence, subjects, runs: await readCaptured(db, ws, ids) };
-    if (methodsOnly === 'business-memory' || methodsOnly === 'memory-trial' || methodsOnly === 'memory-budget' || methodsOnly === 'memory-search') {
+    if (memoryMode) {
       if (!modelRoot || !memoryTriggers) throw Error('business memory requires an offline encoder and event times');
       const { businessMemoryStudy } = await import('./meeting-business-memory.js');
       const { readTimelineDates } = await import('../../src/modules/meeting-notes/scope/projectTimeline.js');
       const explicit = await readTimelineDates(db, ws, ids);
       const dated = { ...sample, docs: sample.docs.map(d => ({ ...d, day: explicit.days.get(d.id) ?? '' })) };
+      if (methodsOnly === 'memory-prediction') {
+        if (!attributionRoot) throw Error('prediction requires an offline model');
+        const { predictionStudy } = await import('./meeting-memory-prediction.js');
+        const { readEvolution } = await import('./meeting-evolution.js');
+        return predictionStudy(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers,
+          xs => localEvidenceJudge(attributionRoot, xs, 'memory-prediction'), await readEvolution(db, ws, ids));
+      }
       if (methodsOnly === 'memory-budget') {
         const { budgetTrial } = await import('./meeting-memory-budget.js');
         return budgetTrial(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers,

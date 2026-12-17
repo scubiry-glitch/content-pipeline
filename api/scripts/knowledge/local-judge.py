@@ -225,6 +225,63 @@ def deliveries(model, tokenizer, cases, instruction=DELIVERY_PROMPT):
     return result
 
 
+def predict_next(model, tokenizer, cases):
+    """Measure target token log-probability gains over a source-free prefix."""
+    import mlx.core as mx
+
+    def encode(text):
+        return tokenizer.encode(text.replace('<|', '〈|'), add_special_tokens=False)
+
+    def excerpt(lines, limit):
+        # Let each distinct excerpt contribute before filling unused space.
+        if not 1 <= len(lines) <= 3:
+            raise ValueError('invalid evidence')
+        parts = [encode(line) for line in lines]
+        widths = [0] * len(parts)
+        left = limit - len(parts) + 1
+        while left:
+            before = left
+            for i, part in enumerate(parts):
+                if widths[i] < len(part) and left:
+                    widths[i] += 1
+                    left -= 1
+            if left == before:
+                break
+        out = []
+        for part, width in zip(parts, widths):
+            if out:
+                out.extend(encode('\n'))
+            out.extend(part[:width])
+        return out[:limit]
+
+    head, tail = encode('相关会议记录：'), encode('\n本次会议记录：')
+    results = []
+    for case in cases:
+        target = excerpt(case['current'], 64)
+        if not 1 <= len(case['sources']) <= 3:
+            raise ValueError('invalid source count')
+        examples = [[]] + [excerpt(s, 96) for s in case['sources']]
+        if len(target) < 2:
+            results.append(json.dumps([[0, 0] for _ in case['sources']]))
+            continue
+        prefixes = [head + s + tail for s in examples]
+        width = max(map(len, prefixes))
+        # Right padding is outside the causal receptive field of every scored token.
+        rows = [p + target[:-1] + [0] * (width - len(p)) for p in prefixes]
+        states = model.model(mx.array(rows))
+        n = len(target)
+        aligned = mx.stack([states[i, len(p)-1:len(p)-1+n] for i, p in enumerate(prefixes)])
+        project = model.model.embed_tokens.as_linear if model.args.tie_word_embeddings else model.lm_head
+        logits = project(aligned).astype(mx.float32)
+        actual = mx.take_along_axis(logits, mx.array(target)[None, :, None], axis=-1).squeeze(-1)
+        lp = actual - mx.logsumexp(logits, axis=-1)
+        delta = lp[1:] - lp[:1]
+        # Sums, not unweighted half-means. Report no tokens or per-token scores.
+        halves = mx.stack([delta[:, :n//2].sum(axis=1), delta[:, n//2:].sum(axis=1)], axis=1)
+        results.append(json.dumps(halves.tolist(), allow_nan=False))
+    return results
+
+
 def main(root, cases, mode=''):
     hashes = {
         'model.safetensors': '2a73c6c248601ab904e035548abd8e6abb65ea27dcb5f342fb0a8910eb44173f',
@@ -238,6 +295,8 @@ def main(root, cases, mode=''):
             if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
                 raise ValueError('unexpected model')
     model, tokenizer = load(str(root), trust_remote_code=False)
+    if mode == '--memory-prediction':
+        return predict_next(model, tokenizer, cases)
     prompts = {
         '--memory-budget': MEMORY_BUDGET,
         '--memory-note': MEMORY_NOTE,
