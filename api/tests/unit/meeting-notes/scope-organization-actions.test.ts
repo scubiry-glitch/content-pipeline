@@ -235,3 +235,24 @@ it('rejects existing entity mismatches and a second name for a pinned entity', (
   expect(tags([a, b, c])).toEqual([]);
   expect(tags([a, b], policy, [{ ...existing, entityId: entity }])).toHaveLength(1);
 });
+
+it('keeps a published institutional responsibility across a progress refresh only with a matching version', async () => {
+  const { snapshotActions } = await import('../../../src/modules/meeting-notes/runs/staged/actionVersion.js');
+  const c = { ...a.source, key: 'mn.commitment:job', changed: '14' };
+  const sk = {
+    decisions: [],
+    commitments: [
+      {
+        localId: 'C1',
+        owner: { name: c.owner, personId: null },
+        text: c.task,
+        quote: c.quote,
+        anchorTurns: c.turns,
+      },
+    ],
+  } as unknown as Parameters<typeof snapshotActions>[1];
+  const actionVersions = snapshotActions(c, sk, { C1: { id: 'job', type: 'mn.commitment' } });
+  const source = { ...c, actionVersions };
+  expect(read({ ...a, source })).toHaveLength(1);
+  expect(read({ ...a, source: { ...source, task: source.task + '新批次' } })).toEqual([]);
+});

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { ingestFacts } from '../../../src/modules/content-library/index.js';
 import { snapshotFactWork } from '../../../src/modules/meeting-notes/runs/staged/stageFactWork.js';
+import { snapshotActions } from '../../../src/modules/meeting-notes/runs/staged/actionVersion.js';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 import {
   takeMandates,
@@ -301,9 +302,9 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query(`
       CREATE TABLE mn_commitments(id uuid,workspace_id uuid,meeting_id uuid,text text,person_id uuid,
         evidence_refs jsonb,source text,anchor_turns int[],created_at timestamptz,updated_at timestamptz,
-        node_status text,retracted_at timestamptz,confidentiality text);
+        node_status text,retracted_at timestamptz,confidentiality text,raw_name text,state text DEFAULT 'on_track');
       CREATE TABLE mn_decisions(LIKE mn_commitments,metadata jsonb,title text,rationale text,
-        is_current boolean,superseded_by_id uuid,proposer_person_id uuid);
+        is_current boolean,superseded_by_id uuid,proposer_person_id uuid,proposer_raw_name text);
       CREATE TABLE mn_open_questions(LIKE mn_commitments,first_raised_meeting_id uuid,owner_person_id uuid,metadata jsonb);
       CREATE TABLE mn_judgments(LIKE mn_commitments,abstracted_from_meeting_id uuid,author_person_id uuid);
       CREATE TABLE mn_relations(id uuid,workspace_id uuid,meeting_id uuid,layer text,rel text,evidence jsonb,
@@ -573,7 +574,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       const stage = buildStage0({ content });
       const sk = {
         decisions: [],
-        commitments: [{ localId: 'C1', quote: action, anchorTurns: [1],
+        commitments: [{ localId: 'C1', text: action, quote: action, anchorTurns: [1],
           mandate: { deliverable, quote, turn: 2, project, context } }],
       } as unknown as Parameters<typeof takeMandates>[1];
       const snapshot = snapshotMandates({ workspace: w, meeting }, stage, takeMandates(stage, sk), sk, {
@@ -587,8 +588,11 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
         "INSERT INTO mn_commitments VALUES($1,$2,$3,$4,NULL,$5,'staged',ARRAY[1],now(),now(),'active',NULL,'internal')",
         [node, w, meeting, action, JSON.stringify([{ quote: action }])],
       );
+      const runId = randomUUID();
+      const stageActionVersions = snapshotActions({ workspace: w, meeting, runId },
+        sk as unknown as Parameters<typeof snapshotActions>[1], { C1: { type: 'mn.commitment', id: node } });
       await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())", [
-        randomUUID(), w, meeting, JSON.stringify({ stageMandates: snapshot }),
+        runId, w, meeting, JSON.stringify({ stageMandates: snapshot, stageActionVersions }),
       ]);
       await reconcileTags(db, w);
     };
@@ -605,6 +609,18 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       await db.query('UPDATE assets SET is_hidden=$3 WHERE workspace_id=$1 AND id=$2', [w, anonymous[0], hidden]);
       await reconcileTags(db, w);
       expect(await assigned()).toEqual(hidden ? [] : opened);
+    }
+    for (const state of ['done', 'cancelled', 'on_track']) {
+      await db.query("UPDATE mn_commitments SET state=$3,updated_at=now()+interval '1 day' WHERE workspace_id=$1 AND meeting_id=$2",
+        [w, anonymous[0], state]);
+      await reconcileTags(db, w);
+      expect(await assigned()).toEqual(state === 'cancelled' ? [] : opened);
+    }
+    for (const person of [randomUUID(), null]) {
+      await db.query("UPDATE mn_commitments SET person_id=$3 WHERE workspace_id=$1 AND meeting_id=$2",
+        [w, anonymous[0], person]);
+      await reconcileTags(db, w);
+      expect(await assigned()).toEqual(person ? [] : opened);
     }
     await addCommission(2);
     expect(await assigned()).toEqual([]);
@@ -651,7 +667,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect(await countRoles()).toBe(0);
     // A typed institution can own the action without a Stage 3 delivery snapshot.
     // Both original actions must remain valid for an automatically created group.
-    await db.query(`ALTER TABLE mn_commitments ADD raw_name text, ADD state text;`);
+
     const agency = '山鹭工坊', entity = randomUUID(), jobs = [randomUUID(), randomUUID()];
     await db.query("INSERT INTO content_entities VALUES($1,'organization',$2,'{}')", [entity,agency]);
     const agencyLinks = async () => (await db.query(

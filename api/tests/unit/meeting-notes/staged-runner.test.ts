@@ -116,6 +116,7 @@ describe('runStagedMode · Stage 0', () => {
     expect(JSON.parse(params[3]).items).toHaveLength(1);
     expect(params[3]).not.toContain('红帆厂');
     expect(params[3]).not.toContain(result.persisted.ids.C01.id);
+    expect(JSON.parse(params[4])).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)]);
   });
 
   it('Stage 4 在落库前执行：没有有效证据的节点不落库', async () => {

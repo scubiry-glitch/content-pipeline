@@ -1,3 +1,4 @@
+import { matchesAction } from '../runs/staged/actionVersion.js';
 import { companyEvidence, companyNames, type CompanyEvidence } from './companyEvidence.js';
 import { alignDeliveries, type LocatedDelivery } from './deliveryAlignment.js';
 import { organizationSeries, readSeriesActivity, type SeriesFact } from './organizationSeries.js';
@@ -20,6 +21,7 @@ type Run = {
   first: boolean;
   last: boolean;
   snapshot: unknown;
+  actionVersions?: unknown;
   runId?: string;
   work?: unknown;
   assigned?: boolean;
@@ -37,7 +39,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at,r.id)=1 AS first,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
- r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
+ r.metadata->'stageActionVersions' AS "actionVersions", r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
  CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9')
  THEN r.metadata#>'{staged,stage3,factWork}' END AS work,
  (a.metadata#>>'{analysis,_generated,runId}'=r.id::text
@@ -138,12 +140,19 @@ export function deliveryScopes(
         )
       : [];
     for (const m of restoreMandates({ workspace: ws, meeting: d.id }, stage, run.snapshot, nodes)) {
-      const action = nodes.find((n) => n.key === m.key)?.quote;
+      const node = nodes.find((n) => n.key === m.key);
+      const action = node?.quote;
       const evidence = marks.filter((a) => a.key === m.key);
       if (
         !action ||
         !evidence.length ||
-        evidence.some((a) => !a.at || a.at > run.at) ||
+        evidence.some((a) => {
+          if (!a.at || a.eligible === false) return true;
+          if (a.at <= run.at && run.actionVersions == null) return false;
+          return !matchesAction(run, {
+            ...a, statement: node?.sourceText, quote: action, actor: node?.actor,
+          });
+        }) ||
         locate(
           action,
           evidence.flatMap((a) => a.turns ?? []),

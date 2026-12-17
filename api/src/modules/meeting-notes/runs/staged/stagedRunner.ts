@@ -22,6 +22,7 @@ import type { Stage0Result } from './stage0.js';
 import { ENTITY_REGISTRY_TYPES, prepareStagedInput } from './stagedInput.js';
 import { WorkspaceLock } from '../workspaceLock.js';
 import { replayAfterBackfill, type ReplaySummary } from './stage2Replay.js';
+import { snapshotActions } from './actionVersion.js';
 import { snapshotMandates, storeMandates } from './stageMandates.js';
 import { runStage1, type Stage1Result } from './stage1.js';
 import { resolveIdentities, persistStagedSkeleton, type PersistResult } from './stage15.js';
@@ -227,7 +228,8 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
     const identity = { workspace: String(asset.workspace_id), meeting: ctx.meetingId };
     try {
       const snapshot = snapshotMandates(identity, stage0, stage1.mandates, stage4.skeleton, persisted.ids);
-      if (await storeMandates(deps.db, identity, ctx.runId, snapshot)) mandateCount = snapshot.items.length;
+      const versions = snapshotActions({ ...identity, runId: ctx.runId }, resolved.skeleton, persisted.ids);
+      if (await storeMandates(deps.db, identity, ctx.runId, snapshot, versions)) mandateCount = snapshot.items.length;
     } catch {
       // A missing snapshot is measured separately from a completed extraction with no evidence.
       mandateCount = null;

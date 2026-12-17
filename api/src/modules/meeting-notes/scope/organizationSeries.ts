@@ -1,3 +1,4 @@
+import { matchesAction } from '../runs/staged/actionVersion.js';
 import type { StageRelation, StageEndpoint } from '../../content-library/index.js';
 import { sourceLocator } from './actionSources.js';
 import { eligibleSubject } from './scopeDiscovery.js';
@@ -5,6 +6,8 @@ import type { MeetingClue } from './subjectGrowth.js';
 import type { SuggestDb } from './suggestRepository.js';
 
 type Activity = {
+  actor?: string | null;
+  rawName?: string | null;
   workspace: string;
   meeting: string;
   key: string;
@@ -17,6 +20,7 @@ type Activity = {
   publishedRun?: string;
 };
 type Run = {
+  actionVersions?: unknown;
   workspace: string;
   meeting: string;
   runId?: string;
@@ -109,7 +113,7 @@ export function organizationSeries(
         !a.changed ||
         a.created < m.ingestedAt! ||
         a.changed < a.created ||
-        a.changed > r.at
+        (r.actionVersions == null ? a.changed > r.at : !matchesAction(r, a))
       )
         return [];
       const hit = locate(a.quote, a.turns);
@@ -300,7 +304,7 @@ export async function readSeriesActivity(db: SuggestDb, ws: string, ids: string[
   const { rows } = await db.query(
     `WITH activity AS (
   SELECT d.workspace_id,d.meeting_id,'mn.decision:'||d.id::text AS key,d.metadata->>'quote' AS quote,
-    d.anchor_turns,d.created_at,d.updated_at,NULL::text AS task,d.title AS statement
+    d.anchor_turns,d.created_at,d.updated_at,NULL::text AS task,d.title AS statement,d.proposer_person_id::text AS actor,d.proposer_raw_name AS owner
   FROM mn_decisions d WHERE d.workspace_id=$1 AND d.meeting_id::text=ANY($2::text[])
     AND d.source='staged' AND d.node_status='active' AND d.retracted_at IS NULL
     AND d.confidentiality IN ('public','internal') AND d.is_current AND d.superseded_by_id IS NULL
@@ -308,13 +312,13 @@ export async function readSeriesActivity(db: SuggestDb, ws: string, ids: string[
     AND length(trim(d.title))>0
   UNION ALL
   SELECT c.workspace_id,c.meeting_id,'mn.commitment:'||c.id::text,c.evidence_refs->0->>'quote',
-    c.anchor_turns,c.created_at,c.updated_at,c.text,c.text
+    c.anchor_turns,c.created_at,c.updated_at,c.text,c.text,c.person_id::text,c.raw_name
   FROM mn_commitments c WHERE c.workspace_id=$1 AND c.meeting_id::text=ANY($2::text[])
     AND c.source='staged' AND c.node_status='active' AND c.retracted_at IS NULL
     AND c.confidentiality IN ('public','internal') AND c.state IN ('on_track','at_risk','slipped','done')
     AND c.evidence_refs->0->>'source' IS NULL AND NOT c.evidence_refs @> '[{"source":"summary_conflict"}]'::jsonb
     AND length(trim(c.text))>0)
- SELECT x.workspace_id::text AS workspace,a.id AS meeting,x.key,x.quote,x.anchor_turns AS turns,x.task,x.statement,
+ SELECT x.workspace_id::text AS workspace,a.id AS meeting,x.key,x.quote,x.anchor_turns AS turns,x.task,x.statement,x.actor,x.owner AS "rawName",
     CASE WHEN x.task IS NOT NULL AND a.metadata#>>'{analysis,_generated,by}'='staged'
       AND a.metadata#>'{analysis,summary,actionItems}' @> jsonb_build_array(jsonb_build_object('what',x.task))
       THEN a.metadata#>>'{analysis,_generated,runId}' END AS "publishedRun",

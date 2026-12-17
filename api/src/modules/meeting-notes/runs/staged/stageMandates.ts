@@ -248,16 +248,22 @@ export function restoreMandates(
   });
 }
 
-export async function storeMandates(db: DatabaseAdapter, ctx: Identity, runId: string, data: Snapshot) {
+export async function storeMandates(
+  db: DatabaseAdapter, ctx: Identity, runId: string, data: Snapshot, actionVersions?: string[],
+) {
   if (!ctx.workspace || !ctx.meeting || !runId) return false;
   const result = await db.query(
-    `UPDATE mn_runs r SET metadata=coalesce(r.metadata,'{}'::jsonb)||jsonb_build_object('stageMandates',$4::jsonb)
+    `UPDATE mn_runs r SET metadata=coalesce(r.metadata,'{}'::jsonb)||jsonb_build_object('stageMandates',$4::jsonb,'stageActionVersions',$5::jsonb)
  WHERE r.workspace_id=$1 AND r.scope_id::text=$2 AND r.id::text=$3 AND r.module='mn' AND r.scope_kind='meeting'
  AND r.state='running' AND NOT(coalesce(r.metadata,'{}'::jsonb) ? 'stageMandates')
+ AND NOT(coalesce(r.metadata,'{}'::jsonb) ? 'stageActionVersions')
  AND EXISTS(SELECT 1 FROM assets a WHERE a.id=r.scope_id::text AND a.workspace_id=$1
  AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE AND a.confidentiality IN ('public','internal')
  AND a.metadata->>'archived' IS DISTINCT FROM 'true') RETURNING r.id`,
-    [ctx.workspace, ctx.meeting, runId, JSON.stringify(schema.parse(data))],
+    [
+      ctx.workspace, ctx.meeting, runId, JSON.stringify(schema.parse(data)),
+      actionVersions ? JSON.stringify(z.array(z.string().regex(/^[0-9a-f]{64}$/)).parse(actionVersions)) : null,
+    ],
   );
   return result.rows.length === 1;
 }

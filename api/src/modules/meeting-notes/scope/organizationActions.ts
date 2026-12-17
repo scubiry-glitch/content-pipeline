@@ -1,9 +1,11 @@
+import { matchesAction } from '../runs/staged/actionVersion.js';
 import type { StageRelation, StageEndpoint } from '../../content-library/index.js';
 import { sourceLocator } from './actionSources.js';
 import { eligibleSubject } from './scopeDiscovery.js';
 import type { SuggestDb } from './suggestRepository.js';
 
 export type ActionSource = {
+  actionVersions?: unknown;
   workspace: string;
   meeting: string;
   runId: string;
@@ -48,7 +50,9 @@ export function organizationActions(
       !at ||
       a.created < a.when ||
       a.changed < a.created ||
-      a.changed > at ||
+      (a.actionVersions == null
+        ? a.changed > at
+        : !matchesAction(a, { ...a, statement: a.task, rawName: a.owner })) ||
       !a.text ||
       !name ||
       !task ||
@@ -102,7 +106,7 @@ export function organizationActions(
   });
 }
 
-type Run = { workspace: string; meeting: string; runId?: string; at: string; assigned?: boolean };
+type Run = { actionVersions?: unknown; workspace: string; meeting: string; runId?: string; at: string; assigned?: boolean };
 // Read only the selected success. Recheck published identity and action text
 // on the asset and exclude resolved people, cancellation and summary repairs.
 export async function readOrganizationActions(db: SuggestDb, ws: string, runs: Run[]) {
@@ -134,7 +138,7 @@ export async function readOrganizationActions(db: SuggestDb, ws: string, runs: R
     const matches = runs.filter(
       (r) => r.workspace === ws && r.meeting === x.meeting && r.assigned && r.runId === x.runId,
     );
-    return matches.length === 1 ? [{ ...x, at: matches[0].at }] : [];
+    return matches.length === 1 ? [{ ...x, at: matches[0].at, actionVersions: matches[0].actionVersions }] : [];
   });
   const selected = [...new Set(actions.map((a) => a.meeting))];
   if (!selected.length) return [];

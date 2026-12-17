@@ -366,3 +366,21 @@ it('does not attribute an action across a clause boundary inside an unpunctuated
   x.action.quote = quote;
   expect(recognize(x)).toEqual([]);
 });
+
+it('recognizes the original decision through a later refresh without inheriting edited responsibility', async () => {
+  const { snapshotActions } = await import('../../../src/modules/meeting-notes/runs/staged/actionVersion.js');
+  const c = activity(),
+    statement = '制作尺寸清单';
+  const sk = {
+    decisions: [
+      { localId: 'D1', title: statement, quote: c.action.quote, anchorTurns: c.action.turns, proposer: null },
+    ],
+    commitments: [],
+  } as unknown as Parameters<typeof snapshotActions>[1];
+  const actionVersions = snapshotActions(c.r, sk, { D1: { type: 'mn.decision', id: c.m.id } });
+  const r = { ...c.r, actionVersions };
+  const action = { ...c.action, statement, changed: '14' };
+  expect(recognize({ ...c, r, action }).length).toBeGreaterThan(0);
+  const edited = { ...action, actor: 'someone' };
+  expect(recognize({ ...c, r, action: edited })).toEqual([]);
+});
