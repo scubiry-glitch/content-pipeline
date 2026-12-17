@@ -505,7 +505,7 @@ export async function auditBusiness(
       }
       if (methodsOnly === 'relation-history') {
         const { historyStudy } = await import('./meeting-relation-history.js');
-        return historyStudy(db, dated, base);
+        return historyStudy(db, dated, base, timing);
       }
       if (methodsOnly === 'memory-prediction') {
         if (!attributionRoot) throw Error('prediction requires an offline model');

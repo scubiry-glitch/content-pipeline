@@ -22,6 +22,7 @@ type GroundedClaim<K = LogicSnapshot['kind']> = {
   from: string;
   to: string;
   rel: K;
+  transfer?: { item: string; effective: string };
 };
 export type GroundedDependency = GroundedClaim<'branch_of' | 'depends_on'>;
 
@@ -82,10 +83,11 @@ export function replayLogic<T = undefined>(
         },
         parsed.data,
       );
+      const transfers = new Map<(typeof restored)[number], GroundedClaim['transfer']>();
       const bilateral = restored.filter((c) => {
         const n = endpoints.get(c.dst)!;
         const body = speech(n.meeting);
-        return n.turns.some(
+        const turns = n.turns.filter(
           (t) =>
             Number.isInteger(t) &&
             t > 0 &&
@@ -93,6 +95,10 @@ export function replayLogic<T = undefined>(
             !body[t - 1].includes('<!--') &&
             !body[t - 1].includes('-->'),
         );
+        const { item, effective } = c;
+        if (c.kind === 'handover_from' && item && effective && turns.some((t) => body[t - 1].includes(item)))
+          transfers.set(c, { item, effective });
+        return turns.length > 0;
       });
       // Partial joins can silently omit an entire branch. Reject joins if the original set cannot be reconstructed.
       const joins = (xs: { kind: string }[]) => xs.filter((x) => x.kind === 'merges_from').length;
@@ -126,6 +132,7 @@ export function replayLogic<T = undefined>(
           from: c.src,
           to: c.dst,
           rel: c.kind,
+          ...(transfers.has(c) ? { transfer: transfers.get(c) } : {}),
         });
         grounded++;
         const group = pairs.get(c.kind) ?? [];

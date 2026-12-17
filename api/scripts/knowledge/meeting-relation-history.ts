@@ -3,6 +3,9 @@ import {
   readRelationVersions,
   type RelationVersion,
 } from '../../src/modules/meeting-notes/runs/staged/relationVersion.js';
+import { rosterForBusiness } from '../../src/modules/meeting-notes/scope/rosterForBusiness.js';
+import { responsibilityStudy } from './meeting-responsibility-timeline.js';
+import { readAlignmentRuns } from './meeting-parallel-actions.js';
 import { readEvolution } from './meeting-evolution.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 import { transcriptMentions } from './meeting-project-recall.js';
@@ -99,11 +102,30 @@ export async function historyStudy(
   db: SuggestDb,
   input: LanguageInput,
   base: Record<'first' | 'back', Proposal[]>,
+  deliveries: Parameters<typeof responsibilityStudy>[3] = {},
 ) {
   const ws = input.workspace;
   const docs = input.docs.filter((d) => d.workspace === ws),
     ids = docs.map((d) => d.id);
-  const observed = await readEvolution(db, ws, ids);
+  const observed = await readEvolution(db, ws, ids, true);
+  const records = await readAlignmentRuns(db, ws, ids);
+  // Present-day roster information is diagnostic only, never first-pass evidence.
+  const people = await rosterForBusiness(
+    db,
+    ws,
+    docs.map((d) => ({ title: '', goals: [], links: new Set<string>(), ...d })),
+  );
+  const roster = people.docs.flatMap((d) =>
+    d.nodes.flatMap((n) =>
+      n.actor && n.kind === 'mn.commitment'
+        ? [{ workspace: ws, meeting: d.id, key: n.key, actor: n.actor, organization: n.organization }]
+        : [],
+    ),
+  );
+  const responsibility = responsibilityStudy(input, { workspace: ws, docs, ...observed, records }, base, {
+    ...deliveries,
+    roster,
+  });
   const versions = await readRelationVersions(db, ws, ids);
   const rows = inspect({ ...observed, docs, workspace: ws, runs: input.finished }, versions);
   const grade = { ...input, roots: new Set<string>() };
@@ -126,6 +148,7 @@ export async function historyStudy(
       pre.add(d.id);
   }
   return {
+    responsibility,
     total: docs.length,
     edges: rows.length,
     all: summarize(rows),

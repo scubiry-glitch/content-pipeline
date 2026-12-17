@@ -9,7 +9,7 @@ export const LOGIC_INSTRUCTION = `
 - branch_of 从一项主体工作明确拆出子任务，主线保留。merges_from 多个独立分支明确汇合，对每个旧分支各写一条，src 相同。
 - caused_by 说话人明确解释旧事促成新决定的原因。depends_on 旧事项是新事项完成的必要条件。区分已经导致和仍须等待，时间先后不足以判断。
 - conflicts_with 同一对象同一条件下两个仍有效的主张不能同时满足。已取代旧决策只用 relations 的 supersedes。分期变化、沉默和观点不同不足以判断冲突。
-- handover_from 同一工作明确移交责任，old、next 分别摘录原主体和新主体。共同参会和公司相同不能证明交接。
+- handover_from 同一工作明确移交责任，old、next 分别摘录原主体和新主体。共同参会和公司相同不能证明交接。若双方明确约定某项工作转交且原话中写明生效日，可同时加 item 和 effective。item 逐字摘录双方节点和本次引文共有的具体工作，effective 摘录原话中的 YYYY-MM-DD 生效日期。五个片段分别摘录且不能重叠。只转一项时仅写该项，分别移交则每项一条。不用发言日、交付截止日或猜测日期。时间或范围不清时省略这两个字段。
 - 同一对事项可以有多种关系。每种关系需有各自明确且互不重叠的 cue，不能把一个措辞重复解释为分支、因果、依赖或冲突。
 - src 必须是本场具体节点，dst 是历史候选。quote 必须逐字出自 src 所在的一个 turn，含三个分开的逐字片段。old 还须出现在历史候选正文，next 还须出现在本场节点正文，cue 摘出说明关系的措辞。尽量保留可区分的事项全称。无明确证据输出空数组。不得把经验引用、推测或名称相似当作依据。`;
 
@@ -38,6 +38,8 @@ const schema = z
     kind,
     turn: z.number().int().positive(),
     quote: z.string().min(6).max(300),
+    item: phrase.optional(),
+    effective: z.string().optional(),
     old: phrase,
     next: phrase,
     cue: z.string().trim().min(1).max(100),
@@ -52,6 +54,8 @@ const stored = z
     src: z.string().length(64),
     dst: z.string().length(64),
     quote: position,
+    item: position.optional(),
+    effective: position.optional(),
     old: position,
     next: position,
     cue: position,
@@ -106,14 +110,34 @@ function capture(ctx: LogicContext, f: z.infer<typeof schema>) {
     next = locate(f.quote, f.next),
     cue = locate(f.quote, f.cue);
   if (!quote || !old || !next || !cue) return;
-  const spans = [old, next, cue].sort((x, y) => x[0] - y[0]);
-  if (spans[0][1] > spans[1][0] || spans[1][1] > spans[2][0]) return;
+  let terms: Pick<LogicSnapshot, 'item' | 'effective'> = {};
+  const extra: [number, number][] = [];
+  if (f.item !== undefined || f.effective !== undefined) {
+    if (
+      f.kind !== 'handover_from' ||
+      !f.item ||
+      !f.effective ||
+      !day(f.effective) ||
+      f.effective < b.day ||
+      !a.text.includes(f.item) ||
+      !b.text.includes(f.item)
+    )
+      return;
+    const item = locate(f.quote, f.item),
+      effective = locate(f.quote, f.effective);
+    if (!item || !effective) return;
+    extra.push(item, effective);
+    terms = { item, effective };
+  }
+  const spans = [old, next, cue, ...extra].sort((x, y) => x[0] - y[0]);
+  if (spans.some((s, i) => i > 0 && spans[i - 1][1] > s[0])) return;
   return {
     kind: f.kind,
     turn: f.turn,
     src: digest([ctx.workspace, ctx.meeting, ctx.day, a.key, a.text, f.turn, body]),
     dst: digest([ctx.workspace, b.meeting, b.day, b.key, b.text]),
     quote,
+    ...terms,
     old,
     next,
     cue,
@@ -129,7 +153,15 @@ function overlaps(a: LogicSnapshot, b: LogicSnapshot) {
 
 export function captureLogic(ctx: LogicContext, raw: unknown): LogicSnapshot[] {
   if (!Array.isArray(raw) || raw.length > 12) return [];
-  type Claim = { row: LogicSnapshot; key: string; old: string; next: string; origin: string };
+  type Claim = {
+    item?: string;
+    effective?: string;
+    row: LogicSnapshot;
+    key: string;
+    old: string;
+    next: string;
+    origin: string;
+  };
   const evidence: Claim[] = [];
   for (const item of raw) {
     const parsed = schema.safeParse(item);
@@ -138,6 +170,8 @@ export function captureLogic(ctx: LogicContext, raw: unknown): LogicSnapshot[] {
     if (!row) continue;
     evidence.push({
       row,
+      item: parsed.data.item,
+      effective: parsed.data.effective,
       key: parsed.data.src,
       old: parsed.data.old.normalize('NFKC').toLowerCase().replace(/\s+/g, ''),
       next: parsed.data.next,
@@ -149,7 +183,7 @@ export function captureLogic(ctx: LogicContext, raw: unknown): LogicSnapshot[] {
   // independent evidence for the same relation before deduplicating.
   const entries = new Map<string, Claim>();
   for (const claim of evidence) {
-    const id = JSON.stringify([claim.key, claim.row.dst, claim.row.kind]);
+    const id = JSON.stringify([claim.key, claim.row.dst, claim.row.kind, claim.item, claim.effective]);
     if (!entries.has(id) || !ambiguous(claim.row)) entries.set(id, claim);
   }
   const all = [...entries.values()];
@@ -192,6 +226,8 @@ export function restoreLogic(ctx: LogicContext, raw: unknown) {
       src: a.label,
       dst: b.label,
       quote,
+      ...(row.item && { item: quote.slice(...row.item) }),
+      ...(row.effective && { effective: quote.slice(...row.effective) }),
       old: quote.slice(...row.old),
       next: quote.slice(...row.next),
       cue: quote.slice(...row.cue),
