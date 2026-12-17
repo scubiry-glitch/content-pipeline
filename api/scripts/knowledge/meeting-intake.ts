@@ -56,6 +56,75 @@ export function ingressRows(c: Pick<Cohort, 'input' | 'receipts' | 'catalog'>) {
   });
 }
 
+// Post-hoc only. Keep every prediction frozen, then ask how many of the
+// remaining meetings even have an existing historical answer to recover.
+// Never let this diagnostic supply candidates or manufacture new groups.
+function coverageGaps(
+  frozen: ReturnType<typeof freezeStack>,
+  target: number,
+  triggers?: ReadonlySet<string>,
+) {
+  const { docs, kept, active, refs } = frozen;
+  const result = {
+    uncovered: docs.size - kept.size,
+    noTrigger: 0,
+    noReference: 0,
+    notCreated: 0,
+    projectOnly: 0,
+    clientOnly: 0,
+    both: 0,
+    examples: { none: 0, few: 0, many: 0 },
+    existingTotal: kept.size,
+    shortfall: 0,
+  };
+  const family = (m: { id: string; family?: string }) => m.family ?? m.id;
+  const examples = new Map<string, { family: string; at: string }[]>();
+  for (const r of refs) {
+    const source = docs.get(r.meetingId);
+    const created = active.get(r.scopeId)?.createdAt;
+    if (!source?.when || !created || !r.boundAt || r.boundAt < source.when || r.boundAt < created) continue;
+    const rows = examples.get(r.scopeId) ?? [];
+    rows.push({ family: family(source), at: r.boundAt });
+    examples.set(r.scopeId, rows);
+  }
+  for (const d of docs.values()) {
+    if (kept.has(d.id)) continue;
+    if (triggers && !triggers.has(d.id)) {
+      result.noTrigger++;
+      continue;
+    }
+    const actual = refs.filter((r) => r.meetingId === d.id);
+    if (!actual.length) {
+      result.noReference++;
+      continue;
+    }
+    const available = actual.filter((r) => {
+      const created = active.get(r.scopeId)?.createdAt;
+      return !triggers || (created && created < d.when);
+    });
+    if (!available.length) {
+      result.notCreated++;
+      continue;
+    }
+    const kinds = new Set(available.map((r) => r.kind));
+    result[kinds.size > 1 ? 'both' : kinds.has('project') ? 'projectOnly' : 'clientOnly']++;
+    const n = Math.max(
+      ...available.map(
+        (r) =>
+          new Set(
+            (examples.get(r.scopeId) ?? [])
+              .filter((x) => x.family !== family(d) && (!triggers || x.at < d.when))
+              .map((x) => x.family),
+          ).size,
+      ),
+    );
+    result.examples[n === 0 ? 'none' : n <= 2 ? 'few' : 'many']++;
+    result.existingTotal++;
+  }
+  result.shortfall = Math.max(0, target - result.existingTotal);
+  return result;
+}
+
 // A successful analysis replaces intake, including a subsequent abstention.
 // Without a successful run, retain only a raw decision from a verified intake or failure event.
 export function intakeStudy(c: Cohort) {
@@ -92,6 +161,10 @@ export function intakeStudy(c: Cohort) {
         docs.some((p) => p.when && p.when < d.when && (p.family ?? p.id) !== (d.family ?? d.id))),
   );
   return {
+    gaps: {
+      first: coverageGaps(reconciled, target, new Set(triggered.map((d) => d.id))),
+      back: coverageGaps(back, target),
+    },
     opportunity: {
       target,
       noDirectory: noDirectory.size,
