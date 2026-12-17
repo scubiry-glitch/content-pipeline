@@ -187,15 +187,20 @@ function parseExpertRolesField(value: string | undefined):
 }
 
 /** 从上传字节解析正文：.docx 用 mammoth，其余按 UTF-8 文本。 */
-async function textFromUploadBuffer(
+export async function textFromUploadBuffer(
   buf: Buffer,
   filename?: string,
   mime?: string,
 ): Promise<string> {
   const name = (filename || '').toLowerCase();
   if (name.endsWith('.docx') || (mime && mime.includes('wordprocessingml'))) {
-    const { value } = await mammoth.extractRawText({ buffer: buf });
-    return (value || '').trim();
+    try {
+      const { value } = await mammoth.extractRawText({ buffer: buf });
+      return (value || '').trim();
+    } catch {
+      // 部分飞书导出文件扩展名是 .docx 但实际为纯文本，退回 UTF-8 解码。
+      return buf.toString('utf8').trim();
+    }
   }
   return buf.toString('utf8');
 }
