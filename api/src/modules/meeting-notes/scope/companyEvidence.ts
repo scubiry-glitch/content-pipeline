@@ -1,3 +1,4 @@
+import { companyTurns, independentCompanies } from './companyRecurrence.js';
 import type { StageEndpoint, StageRelation } from '../../content-library/index.js';
 import type { MeetingClue } from './subjectGrowth.js';
 import { eligibleSubject } from './scopeDiscovery.js';
@@ -12,6 +13,7 @@ export type CompanyEvidence = {
   // An endpoint without an anchored quote can veto a match but cannot identify the company.
   identities: { entity: string; type: string; name: string }[];
   source?: { entity: string; key: string; quote: string };
+  recurring?: { entity: string; key: string; first: string; other: string[] };
   title: string;
   heading: boolean;
   statements: string[];
@@ -25,7 +27,7 @@ export function companyNames(endpoints: StageEndpoint[]) {
     endpoints
       .filter((e) => e.entityType === 'company' && e.side === 'subject' && e.entity && e.name)
       .map((e) => norm(e.name))
-      .filter((n) => n.length >= 3 && eligibleSubject(n, n)),
+      .filter((n) => n.length >= 2 && eligibleSubject(n, n)),
   );
 }
 
@@ -69,9 +71,10 @@ export function companyEvidence(
       .split(/[。!?;\n]/)
       .map((t) => t.trim());
     let locate: ReturnType<typeof sourceLocator> | undefined, raw: typeof locate;
+    let grounded: ReturnType<typeof companyTurns> | undefined;
     for (const n of names) {
       const present = local.filter((e) => norm(e.name) === n);
-      const heading = eligibleSubject(n, title, title) && !veto.test(title);
+      const heading = n.length >= 3 && eligibleSubject(n, title, title) && !veto.test(title);
       if (!heading && !present.length) continue;
       const lines = body.filter((t) => t.includes(n) && (!title || title === n || !t.includes(title)));
       const statements = [
@@ -84,7 +87,7 @@ export function companyEvidence(
         ),
       ];
       const ok =
-        statements.length >= 2 &&
+        statements.length >= 1 &&
         !veto.test(title) &&
         !lines.some((t) => /不参与|不涉及|终止合作|不再合作|退出合作/.test(t));
       const item: CompanyEvidence = {
@@ -94,7 +97,7 @@ export function companyEvidence(
         name: present[0]?.name ?? n,
         identities,
         title,
-        heading: heading && ok,
+        heading: heading && ok && statements.length >= 2,
         statements,
       };
       if (ok)
@@ -111,13 +114,27 @@ export function companyEvidence(
             veto.test(f.quote)
           )
             continue;
+          if (
+            !item.recurring?.other.length &&
+            e.id &&
+            e.createdAt === f.createdAt &&
+            Array.isArray(e.turns) &&
+            e.turns.length === f.turns?.length &&
+            e.turns.every((v, i) => v === f.turns[i])
+          ) {
+            grounded ??= companyTurns(m.text, veto);
+            const role = grounded(n, f.quote, f.turns, statements);
+            if (role && (role.other.length || !item.recurring))
+              item.recurring = { entity: e.entity, key: e.id, ...role };
+          }
+          if (n.length < 3 || item.source || statements.length < 2) continue;
           locate ??= sourceLocator(text);
           raw ??= text === m.text ? locate : sourceLocator(m.text);
           const hit = locate(f.quote, f.turns);
           if (!hit || raw(f.quote, f.turns)?.turn !== hit.turn || veto.test(hit.context)) continue;
           if (!statements.some((s) => s.includes(compact(f.quote)) || compact(f.quote).includes(s))) continue;
           item.source = { entity: e.entity, key: e.id, quote: f.quote };
-          break;
+          if (item.recurring?.other.length) break;
         }
       out.push(item);
     }
@@ -130,13 +147,13 @@ type Scope = {
   name: string;
   parentId?: string | null;
   deliveryOrigin?: boolean;
+  classificationOrigin?: boolean;
   kind: string;
   status: string;
   entityId?: string | null;
   ownerEntity?: string;
 };
-// Only the original heading establishes focus. An untitled fact can help
-// resolve an existing identity but never receives a label by association.
+// Heading and independently recurring named business statements are separate proofs.
 export function focusedCompanies(
   rows: CompanyEvidence[],
   families: ReadonlyMap<string, string>,
@@ -144,6 +161,7 @@ export function focusedCompanies(
   reserved: { name: string; person?: boolean }[],
   permitted: (meeting: string, name: string, entity: string) => boolean,
   compatible: (a: CompanyEvidence, b: CompanyEvidence) => boolean,
+  extractedMember: (meeting: string, name: string, target?: string) => boolean = () => false,
 ) {
   const result: { meeting: string; name: string; entity: string }[] = [];
   const ids = rows.flatMap((r) => r.identities);
@@ -164,8 +182,68 @@ export function focusedCompanies(
       statements.some((t) => t.includes(compact(r.source!.quote)) || compact(r.source!.quote).includes(t))
         ? r.source
         : undefined;
-    return { ...r, source, statements, heading: r.heading && standalone(r.title) && statements.length >= 2 };
+    const recurring =
+      r.recurring && standalone(r.recurring.first)
+        ? { ...r.recurring, other: r.recurring.other.filter(standalone) }
+        : undefined;
+    return {
+      ...r,
+      source,
+      recurring,
+      statements,
+      heading: r.heading && standalone(r.title) && statements.length >= 2,
+    };
   });
+  const series = new Map<string, CompanyEvidence[]>();
+  for (const row of filtered) {
+    if (!row.recurring?.other.length) continue;
+    const name = norm(row.name),
+      entity = row.recurring.entity;
+    if (!permitted(row.meeting, name, entity)) continue;
+    const list = series.get(name) ?? [];
+    list.push(row);
+    series.set(name, list);
+  }
+  for (const [name, rows] of series) {
+    if (rows.length < 3 || names.some((v) => v !== name && v.includes(name))) continue;
+    const entity = rows[0].recurring!.entity;
+    if (
+      rows.some((r) => r.recurring!.entity !== entity) ||
+      ids.some(
+        (i) =>
+          (i.name === name || i.entity === entity) &&
+          (i.name !== name || i.type !== 'company' || i.entity !== entity),
+      )
+    )
+      continue;
+    const target = scopes.find((s) => norm(s.name) === name);
+    if (target && scopes.some((s) => s.parentId === target.id)) continue;
+    // A separate pending group must independently attest to this identity.
+    // It only resolves the name. The three original witnesses must still stand on their own.
+    const linked = filtered.some(
+      (r) =>
+        r.recurring?.entity === entity &&
+        norm(r.name) === name &&
+        extractedMember(r.meeting, name, target?.id) &&
+        permitted(r.meeting, name, entity) &&
+        (rows.includes(r) ||
+          rows.every(
+            (v) =>
+              families.get(v.meeting) !== families.get(r.meeting) &&
+              v.recurring!.key !== r.recurring!.key &&
+              !v.statements.some((s) => s.includes(r.recurring!.first) || r.recurring!.first.includes(s)),
+          )),
+    );
+    if (
+      target &&
+      target.entityId !== entity &&
+      target.ownerEntity !== entity &&
+      (!target.classificationOrigin || target.deliveryOrigin || !linked)
+    )
+      continue;
+    for (const row of independentCompanies(rows, families, (a, b) => linked || compatible(a, b)))
+      result.push({ meeting: row.meeting, name: row.name, entity });
+  }
   const links = new Map<CompanyEvidence, CompanyEvidence[]>();
   for (const focus of filtered) {
     if (!focus.heading) continue;

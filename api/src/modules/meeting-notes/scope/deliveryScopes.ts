@@ -267,8 +267,23 @@ export async function readDeliveries(
     }
     const shortNames = named.filter((e) => e.name.length === 2).map((e) => e.meetingId);
     const withActivity = [...new Set([...multiple, ...shortNames])];
-    const companies = [...companyNames(endpoints)].filter(n => [...headings.values()].some(t => t.includes(n)));
-    const focused = [...headings].filter(([,t]) => companies.some(n => t.includes(n))).map(([id]) => id);
+    // This prefilter only narrows the reads. Each replay prefix rechecks
+    // the exact run, entity, statement and independent meeting families.
+    const repeated = new Map<string, Set<string>>();
+    for (const e of named) {
+      if (e.entityType !== 'company') continue;
+      const n = e.name.normalize('NFKC').trim().toLowerCase();
+      const members = repeated.get(n) ?? new Set<string>();
+      members.add(e.meetingId);
+      repeated.set(n, members);
+    }
+    const titles = [...headings.values()];
+    const companies = [...companyNames(endpoints)].filter(
+      n => (repeated.get(n)?.size ?? 0) >= 3 || (n.length >= 3 && titles.some(t => t.includes(n))),
+    );
+    const focused = [...headings]
+      .filter(([, t]) => companies.some(n => n.length >= 3 && t.includes(n)))
+      .map(([id]) => id);
     const sources = endpoints.filter(e => e.name && companies.includes(e.name.normalize('NFKC').trim().toLowerCase())).map(e => e.meetingId);
     const candidates = [...new Set([...headingsOnly, ...withActivity, ...focused, ...sources])];
     if (candidates.length >= 2) {

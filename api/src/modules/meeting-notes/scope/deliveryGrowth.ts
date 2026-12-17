@@ -17,6 +17,7 @@ export type DeliveryScope = {
   name: string;
   status: string;
   deliveryOrigin?: boolean;
+  classificationOrigin?: boolean;
   ownerEntity?: string;
   entityId?: string | null;
   parentId?: string | null;
@@ -314,7 +315,11 @@ export function deliveryGrowth(
       scopes.some(s => s.kind === 'client' && !s.deliveryOrigin && norm(s.name) === name) ||
       base.some(t => t.kind === 'client' && !t.id && norm(t.name) === name)) &&
     !institutions.some(a => (a.entity === entity) !== (norm(a.name) === name)) &&
-    allowed(meeting, 'owner', name, entity), compatible);
+    allowed(meeting, 'owner', name, entity), compatible,
+    (id, name, target) =>
+      base.some(t => t.kind === 'client' && t.id === target && norm(t.name) === name && t.meetings.includes(id)) &&
+      meetings.some(m => m.id === id && m.names.some(n => n.kind === 'client' && norm(n.name) === name)),
+  );
   for (const a of focused) add(a.meeting, 'owner', a.name, a.entity);
   const eligibleOwners = owners.filter(permittedInstitution);
   for (const a of eligibleOwners) {

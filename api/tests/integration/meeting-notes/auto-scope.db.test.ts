@@ -1073,6 +1073,83 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     expect(await marked()).toEqual([{ scope_id: play }]);
 
+    // A third independent named business statement can establish a company without a title.
+    const namedFirm = randomUUID(), firmName = '碧舟';
+    const fleet = [randomUUID(), randomUUID(), randomUUID()];
+    await db.query("INSERT INTO content_entities VALUES($1,'company',$2,'{}')", [namedFirm, firmName]);
+    const firmLinks = async () =>
+      (await db.query(
+        `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
+         WHERE m.workspace_id=$1 AND s.kind='client' AND s.name=$2 AND s.metadata->>'ownerEntity'=$3`,
+        [w, firmName, namedFirm],
+      )).rowCount;
+    for (const [i, id] of fleet.entries()) {
+      const runId = randomUUID(), task = ['甲板', '机舱', '舷窗'][i];
+      const quote = firmName + '已经确认了' + task + '的维修合同。';
+      const content = '<!-- 导入说明 -->\n\n' + quote + '\n\n' + firmName + '明天复核' + task + '的预算。';
+      await db.query("INSERT INTO assets(id,workspace_id,title,content,metadata) VALUES($1,$2,'维修会',$3,'{}')",
+        [id, w, content]);
+      await db.query(
+        `INSERT INTO content_facts(id,asset_id,subject,predicate,object,context,is_current)
+          VALUES(gen_random_uuid(),$1,$2,'确认',$3,$4,true)`,
+        [id, firmName, task, JSON.stringify({
+          meetingId: id, source: 'staged', runId, subjectEntityId: namedFirm, anchorTurns: [2], quote,
+        })],
+      );
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())",
+        [runId, w, id]);
+      await reconcileTags(db, w);
+      expect(await firmLinks()).toBe(i === 2 ? 3 : 0);
+    }
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1', [fleet[0]]);
+    await reconcileTags(db, w);
+    expect(await firmLinks()).toBe(0);
+    await db.query('UPDATE content_facts SET is_current=true WHERE asset_id=$1', [fleet[0]]);
+    await reconcileTags(db, w);
+    expect(await firmLinks()).toBe(3);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [w, fleet[2]]);
+    await reconcileTags(db, w);
+    expect(await firmLinks()).toBe(0);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    // A disjoint name-only group needs an independent, extracted and spoken identity.
+    const supplier = randomUUID(), brand = '橡湾';
+    const visits = Array.from({ length: 5 }, () => randomUUID());
+    await db.query("INSERT INTO content_entities VALUES($1,'company',$2,'{}')", [supplier, brand]);
+    const countVisits = async () =>
+      (await db.query(
+        `SELECT s.id FROM mn_scopes s JOIN mn_scope_members m ON m.scope_id=s.id AND m.workspace_id=$1
+         WHERE s.workspace_id=$1 AND s.name=$2 AND s.kind='client' AND s.metadata->>'origin'='adr008'
+           AND s.metadata->>'ownerEntity' IS NULL`, [w, brand],
+      )).rowCount;
+    for (const [i, id] of visits.entries()) {
+      const runId = randomUUID(), task = ['栈桥', '码头', '甲板', '机舱', '舷窗'][i];
+      const quote = brand + '已经确认了' + task + '的维修合同。';
+      const content = i < 2 ? quote : quote + '\n\n' + brand + '明天复核' + task + '的预算。';
+      await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'维修会',$3)", [id, w, content]);
+      if (i < 2)
+        await db.query(
+          `INSERT INTO mn_scope_extractions SELECT workspace_id,id::uuid,$3,
+           md5(concat_ws(chr(10),title,left(content,1600))) FROM assets WHERE workspace_id=$1 AND id=$2`,
+          [w, id, JSON.stringify([{ kind: 'client', name: brand }])],
+        );
+      if (i === 1) continue;
+      await db.query(
+        `INSERT INTO content_facts(id,asset_id,subject,predicate,object,context,is_current)
+         VALUES(gen_random_uuid(),$1,$2,'确认',$3,$4,true)`,
+        [id, brand, task, JSON.stringify({
+          meetingId: id, source: 'staged', runId, subjectEntityId: supplier, anchorTurns: [1], quote,
+        })],
+      );
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())", [runId, w, id]);
+    }
+    await reconcileTags(db, w);
+    expect(await countVisits()).toBe(5);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1', [visits[0]]);
+    await reconcileTags(db, w);
+    expect(await countVisits()).toBe(2);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
     // Corroborate the original title beyond the preview and retract on conflicting evidence.
     const embankment = randomUUID(),
       followup = randomUUID();
