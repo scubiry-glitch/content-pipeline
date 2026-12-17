@@ -11,7 +11,7 @@ import { DECORATOR_FRAGMENTS } from '../../promptTemplates/claudeCliFullPipeline
 import { renderTurn, type Stage0Result } from '../stage0.js';
 import type { ResolvedSkeleton } from '../stage15.js';
 
-export const STAGE3_PROMPT_VERSION = 'stage3@v9';
+export const STAGE3_PROMPT_VERSION = 'stage3@v10';
 
 export type Stage3Branch = 'people' | 'knowledge' | 'tension' | 'meta';
 export const STAGE3_BRANCHES: Stage3Branch[] = ['people', 'knowledge', 'tension', 'meta'];
@@ -71,9 +71,10 @@ const BRANCH_TASK: Record<Stage3Branch, { schema: string; rules: string }> = {
   "mentalModels": [{"localId":"M1","name":"心智模型名","invokedBy":${REF},"correctly":true|false|null,"outcome":"用它得出了什么","anchorTurns":[9],"quote":"逐字引文","supports":["D01","J1"]}],
   "biases": [{"localId":"B1","type":"偏误类型（如 确认偏误/锚定效应）","by":${REF},"severity":"low|med|high","mitigated":true|false,"mitigation":"如何缓解，可空","anchorTurns":[15],"quote":"逐字引文","affects":["D01","A01"]}],
   "counterfactuals": [{"localId":"F1","path":"被否掉的方案","rejectedBy":${REF},"trackingNote":"日后如何检验","validityCheckAt":"YYYY-MM-DD 或 null","anchorTurns":[22],"quote":"逐字引文","rejectedAt":["D01"]}],
-  "facts": [{"subject":{"name":"主体","refId":"E:01 或 null"},"predicate":"谓词","object":"宾语（主体时用 {name, refId}）","work":{"project":"所属项目","provider":"交付机构","recipient":"接收机构","cue":"原话中的职责动词","deliverable":"原话中的交付物"},"anchorTurns":[5],"quote":"逐字引文","confidence":0.0-1.0}]`,
+  "facts": [{"subject":{"name":"主体","refId":"E:01 或 null"},"predicate":"谓词","object":"宾语（主体时用 {name, refId}）","activity":{"cue":"参与动作","matter":"具体事项"},"work":{"project":"所属项目","provider":"交付机构","recipient":"接收机构","cue":"原话中的职责动词","deliverable":"原话中的交付物"},"anchorTurns":[5],"quote":"逐字引文","confidence":0.0-1.0}]`,
     rules: `- abstractedFrom 填骨架里的决策 D编号；supports 填骨架的 D编号或本次输出的 J编号；affects 填骨架的 D / A 编号；rejectedAt 填骨架的 D编号。没有对应就给空数组，不要编号。
 - facts 是 主体-谓词-宾语 三元组，只收有信息量的事实（数字、关系、状态），主体尽量用主体注册表的 E:xx。
+- activity 与 work 二选一，也可均为空。非交付事实中，只有具名机构作为主语实际参与本次业务，原文清楚说明该机构做了什么，且后文没有否定、撤销或纠正，才填 activity。subject.name、cue（参与动作）、matter（具体事项）分别摘自同一分句，连续逐字且不重叠，quote 保留完整原句并标单一发言轮次。例如“青禾剧社确认了巡演档期。”取机构“青禾剧社”、cue“确认”、matter“巡演档期”。举例、转述、竞品、背景介绍、待定方案、个人、地名、产品和项目名均不能作为参与机构。不能从参与推断交付、付款或项目归属。
 - work 只记录最终有效的交付。先读完后文，核实纠正、撤销和交接。按交付物分别写事实，同句多项委托也要拆开，不串用相邻项目或机构。每项同时保留原句明确的全部角色。project 是所属具名项目，provider 是实际承制或交付的具名机构，recipient 是实际接收的具名机构。缺失角色省略，至少有一个角色，主语取其中一个。两句分别举证时保留两条，不跨句补全。
 - quote 取一个发言轮次内的完整原句。角色名、cue（表示交付关系的连续动词）和 deliverable（具体交付物，保留批次号）须分别逐字摘自该句，互不重叠。谓词和宾语可归纳。例如“云岬馆接收了雪瓦社为灯苇计划制作的光栅板。”取主语“云岬馆”、cue“接收”、deliverable“光栅板”、project“灯苇计划”、provider“雪瓦社”、recipient“云岬馆”。普通事实仍应保留。人物、背景介绍、借鉴他方经验、转述、计划未定、否认、取消、条件未满足及角色不清时 work 为 null。`,
   },

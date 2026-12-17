@@ -24,6 +24,7 @@ type Run = {
   actionVersions?: unknown;
   runId?: string;
   work?: unknown;
+  promptVersion?: string;
   assigned?: boolean;
   title?: string;
 };
@@ -40,7 +41,8 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at,r.id)=1 AS first,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
  r.metadata->'stageActionVersions' AS "actionVersions", r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
- CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9')
+ r.metadata#>>'{staged,stage3,promptVersion}' AS "promptVersion",
+ CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9','stage3@v10')
  THEN r.metadata#>'{staged,stage3,factWork}' END AS work,
  (a.metadata#>>'{analysis,_generated,runId}'=r.id::text
  AND r.metadata#>>'{staged,stage5,analysis}'='written'
@@ -74,12 +76,17 @@ export type DeliveryProof = {
   factKeys?: string[];
   explicitOnly?: true;
 };
+export type Participation = Pick<DeliveryProof, 'workspace' | 'meeting' | 'key' | 'at' | 'quote'> & {
+  name: string;
+  matter: string;
+};
 export type DeliveryIndex = Map<
   string,
   {
     projects: string[];
     clients: string[];
     proofs?: DeliveryProof[];
+    participants?: Participation[];
     owners?: OrganizationAction[];
     series?: SeriesFact[];
     company?: CompanyEvidence[];
@@ -207,12 +214,25 @@ export function deliveryScopes(
         });
       }
     }
+    // Participation has no direction. Never let it corroborate a transfer.
+    const participants: Participation[] = [];
+    if (run.promptVersion === 'stage3@v10' && facts.some(f => f.participant)) {
+      const visible = d.text.includes('<!--') ? sourceLocator(d.text.replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ')) : locate;
+      for (const f of facts) {
+        if (!f.participant || visible(f.quote, [f.turn])?.turn !== f.turn) continue;
+        participants.push({
+          workspace: ws, meeting: d.id, at: run.at, key: f.key, quote: f.quote,
+          name: f.participant, matter: f.deliverable,
+        });
+      }
+    }
     const row = alignDeliveries(
       mandates,
-      facts,
+      facts.filter(f => !f.participant),
       conditionalItems({ workspace: ws, meeting: d.id }, stage, run.snapshot),
     );
-    if (row.projects.length || row.clients.length || row.proofs.length) result.set(d.id, row);
+    if (participants.length) result.set(d.id, { ...row, participants });
+    else if (row.projects.length || row.clients.length || row.proofs.length) result.set(d.id, row);
   }
   return result;
 }

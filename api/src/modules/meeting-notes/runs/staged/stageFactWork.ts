@@ -8,7 +8,8 @@ import { meetingNames } from '../../scope/subjectGrowth.js';
 
 const workRole = z.enum(['project', 'provider', 'recipient']);
 const roles = workRole.options;
-type Role = (typeof roles)[number];
+const storedRole = z.enum([...roles, 'participant']);
+type Role = z.infer<typeof storedRole>;
 const fragments = {
   cue: z.string().trim().min(1).max(60),
   deliverable: z.string().trim().min(2).max(80),
@@ -22,6 +23,13 @@ export const factWorkSchema = z.union([
     .refine((w) => roles.some((k) => w[k])),
 ]);
 export type FactWork = z.infer<typeof factWorkSchema>;
+export const activitySchema = z.object({ cue: fragments.cue, matter: fragments.deliverable }).strict();
+export type FactActivity = z.infer<typeof activitySchema>;
+// A common offset format binds either claim to the source without storing names.
+type SignedClaim = FactWork | { role: 'participant'; cue: string; deliverable: string };
+function participation({ cue, matter }: FactActivity): SignedClaim {
+  return { role: 'participant', cue, deliverable: matter };
+}
 const offset = z.number().int().min(0).max(300);
 const position = z.tuple([offset, offset]);
 type Identity = { workspace: string; meeting: string; runId: string };
@@ -29,7 +37,7 @@ const snapshot = z
   .array(
     z
       .object({
-        role: workRole.optional(),
+        role: storedRole.optional(),
         project: position.optional(),
         provider: position.optional(),
         recipient: position.optional(),
@@ -49,13 +57,19 @@ const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).di
 
 // All roles belong to one delivery. For parallel orders, locate the verb
 // within the clause naming the parties. Keep v8's unique sentence spans.
-function locate(quote: string, work: FactWork, parties: Partial<Record<Role, string>>) {
+function locate(quote: string, work: SignedClaim, parties: Partial<Record<Role, string>>) {
   const { cue, deliverable } = work;
   const legacy = 'role' in work;
   const values = Object.values(parties);
   const clauses = [...quote.matchAll(/[^，,；;]+/gu)];
   let start = 0,
     source = quote;
+  if (
+    'role' in work &&
+    work.role === 'participant' &&
+    !clauses.some((c) => [...values, deliverable, cue].every((v) => c[0].includes(v)))
+  )
+    return;
   if (!legacy && clauses.length > 1) {
     const matches = clauses.filter((c) => [...values, deliverable, cue].every((v) => c[0].includes(v)));
     if (matches.length === 1) {
@@ -78,7 +92,7 @@ function locate(quote: string, work: FactWork, parties: Partial<Record<Role, str
   }
   const spans: Partial<Record<Role | 'cue' | 'item', [number, number]>> = {};
   const parts = { ...parties, cue, item: deliverable };
-  for (const key of [...roles, 'cue', 'item'] as const) {
+  for (const key of [...storedRole.options, 'cue', 'item'] as const) {
     const value = parts[key];
     if (!value) continue;
     const pos = source.indexOf(value);
@@ -94,7 +108,7 @@ function locate(quote: string, work: FactWork, parties: Partial<Record<Role, str
 }
 function signer(ctx: Identity, stage: Stage0Result) {
   const source = digest(stage.turns.map((t) => t.text));
-  return (work: FactWork, f: Triple): Stored | undefined => {
+  return (work: SignedClaim, f: Triple): Stored | undefined => {
     const { cue, deliverable } = work;
     if (!ctx.workspace || !ctx.meeting || !ctx.runId || !Array.isArray(f.turns) || f.turns.length !== 1)
       return;
@@ -120,6 +134,12 @@ function signer(ctx: Identity, stage: Stage0Result) {
       !eligibleSubject(deliverable, value, text)
     )
       return;
+    if (
+      'role' in work &&
+      work.role === 'participant' &&
+      (!/\p{L}/u.test(cue) || /未|否认|没有|并非|取消|退出|作废|仅供参考|终止合作/u.test(quote))
+    )
+      return;
     const parties: Partial<Record<Role, string>> = {};
     if ('role' in work) parties[work.role] = subject;
     else for (const k of roles) if (work[k]) parties[k] = work[k];
@@ -131,7 +151,7 @@ function signer(ctx: Identity, stage: Stage0Result) {
       return;
     const positions = locate(quote, work, parties);
     if (!positions) return;
-    for (const k of roles) {
+    for (const k of storedRole.options) {
       const name = parties[k];
       if (!name) continue;
       if (!eligibleSubject(name, value, text)) return;
@@ -164,8 +184,10 @@ export function snapshotFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fa
   // or reassign its project. Keep distinct items in the sentence independent.
   const groups = new Map<string, Stored[]>();
   for (const f of facts) {
-    if (!f.work || !f.quote) continue;
-    const row = sign(f.work, {
+    if (f.activity && f.subject.refId?.startsWith('P:')) continue;
+    const claim = f.work ?? (f.activity && participation(f.activity));
+    if (!f.quote || !claim) continue;
+    const row = sign(claim, {
       subject: f.subject.name,
       predicate: f.predicate,
       object: typeof f.object === 'string' ? f.object : f.object.name,
@@ -217,11 +239,16 @@ export function restoreFactWork(
       const parties: Partial<Record<Role, string>> = {};
       if (row.role) parties[row.role] = f.subject;
       else for (const k of roles) if (row[k]) parties[k] = f.quote.slice(...row[k]);
-      const work = factWorkSchema.safeParse({
-        ...(row.role ? { role: row.role } : parties),
-        cue: f.quote.slice(...row.cue),
-        deliverable: f.quote.slice(...row.item),
-      });
+      const cue = f.quote.slice(...row.cue);
+      const item = f.quote.slice(...row.item);
+      const work =
+        row.role === 'participant'
+          ? activitySchema.transform(participation).safeParse({ cue, matter: item })
+          : factWorkSchema.safeParse({
+              ...(row.role ? { role: row.role } : parties),
+              cue,
+              deliverable: item,
+            });
       if (!work.success) return [];
       const signed = sign(work.data, f);
       return signed && JSON.stringify(signed) === JSON.stringify(row)
