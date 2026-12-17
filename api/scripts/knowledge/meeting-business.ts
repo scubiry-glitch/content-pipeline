@@ -59,6 +59,7 @@ export async function auditBusiness(
     | 'business-memory'
     | 'memory-trial'
     | 'memory-search'
+    | 'open-recall'
     | 'relation-history'
     | 'memory-prediction'
     | 'memory-budget'
@@ -236,7 +237,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -497,6 +498,11 @@ export async function auditBusiness(
       const { readTimelineDates } = await import('../../src/modules/meeting-notes/scope/projectTimeline.js');
       const explicit = await readTimelineDates(db, ws, ids);
       const dated = { ...sample, docs: sample.docs.map(d => ({ ...d, day: explicit.days.get(d.id) ?? '' })) };
+      if (methodsOnly === 'open-recall') {
+        const { openRecall } = await import('./meeting-open-recall.js');
+        const { readEvolution } = await import('./meeting-evolution.js');
+        return openRecall(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers, await readEvolution(db, ws, ids));
+      }
       if (methodsOnly === 'relation-history') {
         const { historyStudy } = await import('./meeting-relation-history.js');
         return historyStudy(db, dated, base);

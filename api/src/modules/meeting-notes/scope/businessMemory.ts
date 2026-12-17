@@ -107,6 +107,12 @@ export async function businessMemory(
   x: LanguageInput,
   encode: LocalEncoder,
   triggered?: ReadonlySet<string>,
+  observe?: (
+    id: string,
+    first: boolean,
+    original: number[][],
+    stage?: { at: string; chunks: number[][] },
+  ) => void,
 ) {
   const ws = x.workspace;
   if (!ws) throw Error('workspace required');
@@ -186,6 +192,22 @@ export async function businessMemory(
   const vectors = raw.map(mean);
   if (new Set(vectors.flatMap((v) => (v ? [v.length] : []))).size > 1)
     throw Error('incompatible local vectors');
+  // Let an offline replay inspect exactly the same validated windows before
+  // pooling. Label lookup remains separate from the choice of a source.
+  if (observe) {
+    for (const first of [true, false])
+      docs.forEach((d, i) => {
+        const text = (first ? rawEarly : rawLate)[i];
+        const stage = (first ? early : late)[i];
+        if (text)
+          observe(
+            d.id,
+            first,
+            raw[text.vector],
+            stage ? { at: stage.at, chunks: raw[stage.vector] } : undefined,
+          );
+      });
+  }
   const cache = new Map<number, Map<number, number>>();
   function similarity(a: number, b: number) {
     const u = vectors[a],
@@ -200,7 +222,7 @@ export async function businessMemory(
       );
     return entry.get(b)!;
   }
-  return (first: boolean, held = false, original = false, traceProjects: boolean | 'pool' = false) => {
+  return (first: boolean, held = false, original = false, trace: boolean | 'pool' | 'both' = false) => {
     const views = original ? (first ? rawEarly : rawLate) : first ? early : late;
     return docs.map((target, i) => {
       const query = views[i];
@@ -325,12 +347,12 @@ export async function businessMemory(
         return {
           // A replay may grade a chosen pointer only after the model has voted.
           assignments:
-            traceProjects && kind === 'project'
+            trace && (kind === 'project' || trace === 'both')
               ? new Map(
                   episodes
                     .filter(
                       (e) =>
-                        (traceProjects === 'pool'
+                        (trace === 'pool' || trace === 'both'
                           ? scores.has(e.meeting)
                           : links.shortlist.includes(e.meeting)) && !veto(e.scope),
                     )
