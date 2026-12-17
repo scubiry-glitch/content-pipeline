@@ -54,6 +54,7 @@ export async function auditBusiness(
     | 'evolution'
     | 'parallel-actions'
     | 'intake'
+    | 'project-language'
     | 'project-witnesses'
     | 'branch-subjects'
     | 'intake-retrieval'
@@ -231,6 +232,7 @@ export async function auditBusiness(
     methodsOnly === 'stage-participation' ||
     methodsOnly === 'masked-subjects' ||
     methodsOnly === 'intake' ||
+    methodsOnly === 'project-language' ||
     methodsOnly === 'project-witnesses' ||
     methodsOnly === 'branch-subjects' ||
     methodsOnly === 'intake-retrieval' ||
@@ -288,11 +290,11 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
+        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
+    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
@@ -419,16 +421,28 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
-  if (methodsOnly === 'project-witnesses') {
+  if (methodsOnly === 'project-witnesses' || methodsOnly === 'project-language') {
     if (!validation || !timing) throw Error('project witnesses require validation');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { witnessStudy } = await import('./meeting-project-witnesses.js');
     const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
-    return witnessStudy({
+    const evidence = {
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
       catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs,
       finished: timing.finished, anchors: await readActionAnchors(db, ws, ids),
-    }, base);
+    };
+    if (methodsOnly === 'project-witnesses') return witnessStudy(evidence, base);
+    const { readCaptured } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
+    const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
+    const { languageStudy } = await import('./meeting-project-language.js');
+    const factsById = new Map((await readStageRelations(db, ws, ids)).map(f => [f.id, f]));
+    const subjects = (await readStageEndpoints(db, ws, ids)).flatMap(e => {
+      const f = factsById.get(e.id);
+      if (!f || e.side !== 'subject' || f.meetingId !== e.meetingId || f.workspaceId !== e.workspaceId ||
+          f.subject !== e.name || f.quote !== e.quote) return [];
+      return [{ ...f, entity: e.entity, entityType: e.entityType }];
+    });
+    return languageStudy({ ...evidence, subjects, runs: await readCaptured(db, ws, ids) }, base);
   }
   if (methodsOnly === 'branch-subjects') {
     if (!validation || !timing) throw Error('branch subjects require validation');

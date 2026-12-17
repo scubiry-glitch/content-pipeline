@@ -63,7 +63,7 @@ function index(docs: Doc[]) {
   return { similarities, query: (s: string) => score(features(s)) };
 }
 
-function statements(d: Doc, input: WitnessInput, limit?: string) {
+export function witnessStatements(d: Doc, input: WitnessInput, limit?: string) {
   const evidence = input.anchors.filter(
     (a) =>
       a.workspace === input.workspace &&
@@ -157,7 +157,7 @@ export function witnessIndex(input: WitnessInput) {
           return;
         return winner;
       };
-      const speech = statements(d, input, first ? limit : undefined);
+      const speech = witnessStatements(d, input, first ? limit : undefined);
       const raw = similarities[i],
         withheld = speech ? query(speech.remaining) : undefined;
       const body = nearest(raw),
