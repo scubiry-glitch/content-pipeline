@@ -480,9 +480,9 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
             anchorTurns: [1],
             mandate: {
               deliverable,
-              quote,
+              quote: i === 0 ? '确定交付' + deliverable : quote,
               turn: 2,
-              project: i === 2 ? undefined : '潮生工程',
+              project: i === 1 ? '潮生工程' : undefined,
               context,
             },
           },
@@ -501,11 +501,28 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
         "INSERT INTO mn_commitments VALUES($1,$2,$3,$4,NULL,$5,'staged',ARRAY[1],now(),now(),'active',NULL,'internal')",
         [node, w, meeting, action, JSON.stringify([{ quote: action }])],
       );
+      const runId = randomUUID();
+      let staged;
+      if (i === 0) {
+        // Only the Stage 3 quote names the project at this occurrence.
+        const fact = { subject: '潮生工程', predicate: '确定交付', object: deliverable, quote,
+          anchorTurns: [2], confidence: 1 };
+        const factWork = snapshotFactWork({ workspace: w, meeting, runId }, stage, [{
+          ...fact, subject: { name: fact.subject, refId: null },
+          work: { project: fact.subject, cue: fact.predicate, deliverable },
+        }]);
+        expect(factWork.length).toBe(1);
+        const written = await ingestFacts(db, w, [{ ...fact, id: randomUUID() }], {
+          assetId: meeting, sourceTag: 'staged', replaceSourceTags: [], baseContext: { runId, meetingId: meeting },
+        });
+        expect(written.inserted).toBe(1);
+        staged = { stage3: { promptVersion: 'stage3@v9', factWork } };
+      }
       await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())", [
-        randomUUID(),
+        runId,
         w,
         meeting,
-        JSON.stringify({ stageMandates: snapshot }),
+        JSON.stringify({ stageMandates: snapshot, staged }),
       ]);
       await reconcileTags(db, w);
     }
@@ -521,6 +538,11 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
         .sort();
     expect(await workTags()).toEqual(['潮生工程', '青鸟社'].sort());
     expect((await reconcileTags(db, w)).changes).toBe(0);
+    for (const current of [false, true]) {
+      await db.query('UPDATE content_facts SET is_current=$2 WHERE asset_id=$1', [work[0], current]);
+      await reconcileTags(db, w);
+      expect(await workTags()).toEqual(current ? ['潮生工程', '青鸟社'].sort() : ['青鸟社']);
+    }
     await db.query(
       "UPDATE assets SET content=replace(content,'误差小于三秒','误差小于五秒') WHERE workspace_id=$1 AND id=$2",
       [w, work[0]],

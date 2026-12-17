@@ -225,7 +225,7 @@ export function restoreFactWork(
       if (!work.success) return [];
       const signed = sign(work.data, f);
       return signed && JSON.stringify(signed) === JSON.stringify(row)
-        ? [{ parties, deliverable: work.data.deliverable }]
+        ? [{ parties, deliverable: work.data.deliverable, itemStart: row.item[0] }]
         : [];
     });
     if (hits.length !== 1) return [];
@@ -237,6 +237,8 @@ export function restoreFactWork(
         at,
         action: f.quote,
         quote: f.quote,
+        turn: f.turns[0],
+        itemStart: stage.turns[f.turns[0] - 1].text.indexOf(f.quote) + hits[0].itemStart,
         deliverable: hits[0].deliverable,
         ...hits[0].parties,
       },

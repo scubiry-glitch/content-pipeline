@@ -1,10 +1,11 @@
+import { alignDeliveries, type LocatedDelivery } from './deliveryAlignment.js';
 import { organizationSeries, readSeriesActivity, type SeriesFact } from './organizationSeries.js';
 import { readOrganizationActions, type OrganizationAction } from './organizationActions.js';
 import type { StageRelation } from '../../content-library/index.js';
 import { restoreFactWork } from '../runs/staged/stageFactWork.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
 import { eligibleSubject } from './scopeDiscovery.js';
-import { restoreMandates, type WorkContext } from '../runs/staged/stageMandates.js';
+import { conditionalItems, restoreMandates, type WorkContext } from '../runs/staged/stageMandates.js';
 import { readProjectFacts } from './projectFacts.js';
 import { readActionAnchors, sourceLocator } from './actionSources.js';
 import type { WorkDoc } from './stageWork.js';
@@ -67,6 +68,8 @@ export type DeliveryProof = {
   provider?: string;
   recipient?: string;
   context?: WorkContext;
+  factKeys?: string[];
+  explicitOnly?: true;
 };
 export type DeliveryIndex = Map<
   string,
@@ -119,11 +122,10 @@ export function deliveryScopes(
     const locate = sourceLocator(d.text);
     const nodes = d.nodes.filter((n) => n.originalAction && n.quote && n.sourceText?.trim());
     const marks = anchors.filter((a) => a.workspace === ws && a.meeting === d.id);
-    const projects = new Set<string>(),
-      clients = new Set<string>();
+    const mandates: LocatedDelivery[] = [];
     // Unlike a directly anchored mandate, a Stage 3 claim needs an independent meeting
     // with the same role. Keep it out of the single-meeting projects and clients.
-    const proofs: DeliveryProof[] = run.runId
+    const facts = run.runId
       ? restoreFactWork(
           { workspace: ws, meeting: d.id, runId: run.runId },
           stage,
@@ -174,12 +176,12 @@ export function deliveryScopes(
           names: [n],
         });
         if (!(n.kind === 'project' ? ps : cs).includes(n.name)) continue;
-        (n.kind === 'project' ? projects : clients).add(n.name);
         accepted.add(n.name);
       }
       if (names.every((n) => accepted.has(n.name))) {
-        if (context) clients.add(context.commissioner.value);
-        proofs.push({
+        mandates.push({
+          turn: m.turn,
+          itemStart: m.itemStart,
           workspace: ws,
           meeting: d.id,
           key: m.key,
@@ -194,8 +196,12 @@ export function deliveryScopes(
         });
       }
     }
-    if (projects.size || clients.size || proofs.length)
-      result.set(d.id, { projects: [...projects], clients: [...clients], proofs });
+    const row = alignDeliveries(
+      mandates,
+      facts,
+      conditionalItems({ workspace: ws, meeting: d.id }, stage, run.snapshot),
+    );
+    if (row.projects.length || row.clients.length || row.proofs.length) result.set(d.id, row);
   }
   return result;
 }

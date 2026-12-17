@@ -323,7 +323,7 @@ export function deliveryGrowth(
       [p.context.commissioner.value, p.context.objective.value, p.context.acceptance.value].map(norm),
     );
   const permitted = (p: DeliveryProof) =>
-    roles.every((k) => {
+    !p.explicitOnly && roles.every((k) => {
       const name = roleName(p, k);
       return !name || allowed(p.meeting, k, name);
     });

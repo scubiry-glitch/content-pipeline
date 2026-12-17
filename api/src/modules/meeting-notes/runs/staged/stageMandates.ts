@@ -190,22 +190,45 @@ export function snapshotMandates(
   const ordered = items.map((i) => item.parse(i));
   return { version: 2, source: hash([source(ctx, stage), ordered]), items: ordered };
 }
+function verifiedItems(ctx: Identity, stage: Stage, raw: unknown) {
+  const parsed = schema.safeParse(raw);
+  if (!ctx.workspace || !ctx.meeting || !parsed.success) return;
+  const extended = parsed.data.items.some((i) => i.context);
+  if (extended !== (parsed.data.version === 2)) return;
+  const fingerprint = source(ctx, stage);
+  if (parsed.data.source !== (extended ? hash([fingerprint, parsed.data.items]) : fingerprint)) return;
+  return parsed.data.items;
+}
+
+// A withdrawn action cannot contribute facts. Its original item can only veto
+// inference from a second, less complete account of the same work.
+export function conditionalItems(ctx: Identity, stage: Stage, raw: unknown) {
+  const result = new Set<string>();
+  if (raw == null) return result;
+  const items = verifiedItems(ctx, stage, raw);
+  if (!items) return;
+  for (const d of items) {
+    if (!d.context) continue;
+    const quote = slice(turn(stage, d.turn), d.proof);
+    const name = quote && slice(quote, d.deliverable);
+    if (!name) return;
+    result.add(normalized(name)!);
+  }
+  return result;
+}
+
 export function restoreMandates(
   ctx: Identity,
   stage: Stage,
   raw: unknown,
   nodes: { key: string; originalAction?: boolean; quote?: string }[],
 ) {
-  const parsed = schema.safeParse(raw);
-  if (!ctx.workspace || !ctx.meeting || !parsed.success) return [];
-  const extended = parsed.data.items.some((i) => i.context);
-  if (extended !== (parsed.data.version === 2)) return [];
-  const fingerprint = source(ctx, stage);
-  if (parsed.data.source !== (extended ? hash([fingerprint, parsed.data.items]) : fingerprint)) return [];
+  const items = verifiedItems(ctx, stage, raw);
+  if (!items) return [];
   const active = new Map(
     nodes.filter((n) => n.originalAction).map((n) => [hash([ctx.workspace, ctx.meeting, n.key]), n]),
   );
-  return parsed.data.items.flatMap((d) => {
+  return items.flatMap((d) => {
     const node = active.get(d.node);
     if (!node?.quote || node.quote !== slice(turn(stage, d.anchor), d.action)) return [];
     const quote = slice(turn(stage, d.turn), d.proof);
@@ -221,7 +244,7 @@ export function restoreMandates(
     if (d.context && !context) return [];
     const m = mandateSchema.safeParse({ ...fields, turn: d.turn, quote, ...(context ? { context } : {}) });
     if (!m.success || !node.quote.includes(m.data.deliverable)) return [];
-    return [{ key: node.key, anchor: d.anchor, ...m.data }];
+    return [{ key: node.key, anchor: d.anchor, itemStart: d.proof[0] + d.deliverable[0], ...m.data }];
   });
 }
 
