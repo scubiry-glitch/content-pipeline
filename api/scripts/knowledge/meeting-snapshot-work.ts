@@ -113,7 +113,7 @@ function fragments(fields: string[], body: string, masked: string[]) {
   }
   return keys;
 }
-function prepare(input: SnapshotInput, first: boolean) {
+export function prepareSnapshots(input: SnapshotInput, first: boolean) {
   const { workspace, records, facts } = input;
   const docs = input.docs.filter((d) => d.workspace === workspace);
   const families = meetingFamilies(
@@ -198,6 +198,8 @@ function prepare(input: SnapshotInput, first: boolean) {
         d,
         r,
         family: families.get(d.id),
+        mask,
+        body,
         action,
         claim,
         named,
@@ -209,7 +211,7 @@ function prepare(input: SnapshotInput, first: boolean) {
   });
 }
 
-type Sample = ReturnType<typeof prepare>[number];
+type Sample = ReturnType<typeof prepareSnapshots>[number];
 function similarity(a: Set<string>, b: Set<string>) {
   if (!a.size || !b.size) return 0;
   let hits = 0;
@@ -247,7 +249,7 @@ function rankWork(x: Sample, all: Sample[], first: boolean) {
 export function snapshotStudy(input: SnapshotInput) {
   const grade = { ...input, roots: new Set<string>() };
   function pass(first: boolean) {
-    const prepared = prepare(input, first);
+    const prepared = prepareSnapshots(input, first);
     const baseline = { name: 'baseline', rows: input.base[first ? 'first' : 'back'] };
     function score(key: string, rows: Proposal[]) {
       const f = freezeStack(grade, [baseline, { name: key, rows }], first);

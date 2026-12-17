@@ -286,6 +286,7 @@ async function main() {
       ['--parallel-actions', 'parallel-actions'],
       ['--intake', 'intake'],
       ['--snapshot-work', 'snapshot-work'],
+      ['--work-transition', 'work-transition'],
       ['--project-language', 'project-language'],
       ['--project-witnesses', 'project-witnesses'],
       ['--branch-subjects', 'branch-subjects'],
