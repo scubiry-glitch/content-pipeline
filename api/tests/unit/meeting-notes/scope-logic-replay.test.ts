@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { relationHoldout } from '../../../scripts/knowledge/meeting-project-residual.js';
 import { logicStudy } from '../../../scripts/knowledge/meeting-story-logic.js';
 import { captureLogic } from '../../../src/modules/meeting-notes/runs/staged/stageLogic.js';
 import { replayLogic, type LogicInput } from '../../../src/modules/meeting-notes/scope/logicReplay.js';
@@ -182,6 +183,63 @@ describe('replay explicit Stage logic', () => {
   });
 });
 
+describe('withhold related history without inferring shared ownership', () => {
+  it.each([
+    ['branch_of', '东馆验收拆出照明专项', '拆出'],
+    ['caused_by', '东馆验收导致照明专项延期', '导致'],
+    ['depends_on', '东馆验收完成才可启动照明专项', '才可启动'],
+    ['conflicts_with', '东馆验收与照明专项无法并存', '无法并存'],
+  ])('excludes both ends of %s only while grounded', (kind, quote, cue) => {
+    const i = sample(kind, quote, cue);
+    expect(relationHoldout(i).get('2')).toEqual(new Set(['0']));
+    expect(relationHoldout(i).get('0')).toEqual(new Set(['2']));
+    i.nodes[0].turns = [2];
+    expect(relationHoldout(i).size).toBe(0);
+  });
+  it('does not join unrelated decisions in a meeting, but withholds siblings and the shared parent', () => {
+    const i = sample();
+    const link = (from: number, to: number) => ({
+      workspace: 'w',
+      meeting: String(from),
+      from: i.nodes[from].key,
+      to: i.nodes[to].key,
+      rel: 'based_on',
+      turns: [1],
+      quote: i.docs[from].text,
+      at: i.docs[from].when,
+      id: 'e' + from,
+    });
+    i.edges.push(link(1, 0), link(3, 2));
+    expect(relationHoldout(i).get('1')).toEqual(new Set(['0', '2', '3']));
+    i.nodes.push({ ...i.nodes[2], key: 'mn.decision:other' });
+    i.edges[1].to = 'mn.decision:other';
+    expect(relationHoldout(i).get('1')).toEqual(new Set(['0', '2']));
+    expect(relationHoldout(i).get('3')).toEqual(new Set(['2']));
+    i.edges[0].workspace = 'foreign';
+    expect(relationHoldout(i).has('1')).toBe(false);
+  });
+  it('two meeting-level reports are not evidence linking the reported tasks', () => {
+    const i = sample();
+    i.records = [];
+    for (const j of [0, 1]) {
+      const key = 'mn.commitment:' + j;
+      i.nodes.push({ ...i.nodes[j], key });
+      i.edges.push({
+        workspace: 'w',
+        meeting: '2',
+        from: 'mn.meeting:2',
+        to: key,
+        rel: 'progresses',
+        turns: [1],
+        quote: i.docs[2].text,
+        at: i.docs[2].when,
+        id: 'e' + j,
+      });
+    }
+    expect(relationHoldout(i).get('2')).toEqual(new Set(['0', '1']));
+    expect(relationHoldout(i).get('1')).toEqual(new Set(['2']));
+  });
+});
 describe('which earlier work is affected by a change', () => {
   function change(kind: string, quote: string, cue: string) {
     const i = sample(kind, quote, cue);

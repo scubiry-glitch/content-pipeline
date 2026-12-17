@@ -468,7 +468,10 @@ export async function auditBusiness(
     const sample = { ...evidence, subjects, runs: await readCaptured(db, ws, ids) };
     if (methodsOnly === 'project-residual') {
       const { residualStudy } = await import('./meeting-project-residual.js');
-      return residualStudy(sample, base);
+      const { readLogic } = await import('./meeting-story-logic.js');
+      const { readAlignmentRuns } = await import('./meeting-parallel-actions.js');
+      const { nodes, edges } = await readLogic(db, ws, ids);
+      return residualStudy(sample, base, { nodes, edges, records: await readAlignmentRuns(db, ws, ids) });
     }
     return languageStudy(sample, base);
   }

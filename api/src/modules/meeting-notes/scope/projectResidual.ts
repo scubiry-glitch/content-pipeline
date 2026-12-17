@@ -133,7 +133,23 @@ function stageQuery(x: LanguageInput, d: Doc, first: boolean) {
       if (hit && raw(f.quote, f.turns)?.turn === hit.turn) phrases.add(f.quote);
     }
   }
-  return [...phrases].join('\n');
+  // One utterance cannot corroborate itself, even if repeated in another turn.
+  const lines = (s?: string) =>
+    new Map(
+      (s ?? '')
+        .split('\n')
+        .map((t) => [norm(t).replace(/[^\p{L}\p{N}]/gu, ''), t] as const)
+        .filter(([k]) => !!k),
+    );
+  const decisions = lines(work?.decision);
+  const tasks = lines(work?.commitment);
+  const distinct = (a: Map<string, string>, b: Map<string, string>) =>
+    [...a].flatMap(([k, t]) => (b.has(k) ? [] : [t])).join('\n');
+  return {
+    combined: [...phrases].join('\n'),
+    decision: distinct(decisions, tasks),
+    commitment: distinct(tasks, decisions),
+  };
 }
 
 const hour = (v?: string) =>
@@ -180,9 +196,21 @@ export function residualIndex(x: LanguageInput) {
       };
     });
   const { scores, probe } = kernel(texts);
-  const stages = new Map<string, Float64Array>();
-  return (first: boolean, held = false) =>
-    docs.flatMap((d, i) => {
+  const stages = new Map<string, { combined: Float64Array; decision: string; commitment: string }>();
+  return (first: boolean, held = false, related?: ReadonlyMap<string, ReadonlySet<string>>) => {
+    if (first && related) throw Error('current links are for backfill stress testing only');
+    const excluded = new Map<string, Set<string>>();
+    for (const [id, peers] of related ?? []) {
+      const target = families.get(id);
+      if (!target) continue;
+      const others = excluded.get(target) ?? new Set<string>();
+      for (const peer of peers) {
+        const source = families.get(peer);
+        if (source) others.add(source);
+      }
+      excluded.set(target, others);
+    }
+    return docs.flatMap((d, i) => {
       const finished = x.finished.get(d.id);
       if (first && (!finished || finished < d.when)) return [];
       const projects = catalog.filter((s) => !first || (s.createdAt && s.createdAt < d.when));
@@ -190,7 +218,7 @@ export function residualIndex(x: LanguageInput) {
       const blockedHours = held ? hours.get(own) : undefined;
       const pool: { j: number; id: string }[] = [];
       for (const [k, list] of group) {
-        if (k === own || !validDay(d.day)) continue;
+        if (k === own || excluded.get(own)?.has(k) || !validDay(d.day)) continue;
         if (
           blockedHours &&
           (blockedHours.has('') || [...hours.get(k)!].some((h) => !h || blockedHours.has(h)))
@@ -226,11 +254,15 @@ export function residualIndex(x: LanguageInput) {
       const sum = (j: number) => projects.reduce((v, s) => v + s.score[j], 0) || 1;
       const denom = [...rows, i].map(sum);
       const key = JSON.stringify([first, d.id]);
-      if (!stages.has(key)) stages.set(key, probe(stageQuery(x, d, first)));
+      if (!stages.has(key)) {
+        const views = stageQuery(x, d, first);
+        stages.set(key, { ...views, combined: probe(views.combined) });
+      }
+      const views = stages.get(key)!;
       const weight = (q: Float64Array) =>
         enough ? ridgeWeights(scores, rows, q) : new Float64Array(rows.length);
       const body = weight(scores[i]),
-        stage = weight(stages.get(key)!);
+        stage = weight(views.combined);
       const candidates = projects.map((s) => {
         const name = s.score[i] / denom[rows.length];
         let ridge = 0,
@@ -264,17 +296,34 @@ export function residualIndex(x: LanguageInput) {
           weighted: name + (ridge - adjust) * (mass / (1 + mass)),
         };
       });
-      const top = (k: 'nearest' | 'name' | 'ridge' | 'joint' | 'stage' | 'weighted') => {
-        const [a, b] = [...candidates].sort((a, b) => b[k] - a[k]);
-        if (!b || a[k] <= 0 || a[k] - b[k] <= 1e-8 || x.deny.has(d.id + ':' + a.id)) return;
-        return { id: a.id, n: a.n, gap: a[k] - b[k] };
+      const winner = (value: (candidate: (typeof candidates)[number]) => number) => {
+        const [a, b] = [...candidates].sort((a, b) => value(b) - value(a));
+        if (!b || value(a) <= 0 || value(a) - value(b) <= 1e-8 || x.deny.has(d.id + ':' + a.id)) return;
+        return { id: a.id, n: a.n, gap: value(a) - value(b) };
       };
+      const top = (k: 'nearest' | 'name' | 'ridge' | 'joint' | 'stage' | 'weighted') => winner((c) => c[k]);
       const name = top('name')?.id,
         nearest = top('nearest')?.id,
         ridge = top('ridge'),
         joint = top('joint')?.id,
         stageId = top('stage')?.id;
       const same = ridge && joint === ridge.id && stageId === joint;
+      const stable = same && ridge.gap >= 0.3 && name === joint ? joint : undefined;
+      function corroborated(id: string) {
+        if (!views.decision || !views.commitment) return false;
+        const days = new Set(
+          pool.filter((p, l) => p.id === id && scores[i][p.j] > 0 && body[l] > 0).map((p) => docs[p.j].day),
+        );
+        if (days.size < 2) return false;
+        // Keep the historical pool fixed. Neither query contains the other
+        // action, directory scores, or the model's inferred subject.
+        return [views.decision, views.commitment].every((text) => {
+          const weights = weight(probe(text));
+          const totals = new Map<string, number>();
+          pool.forEach((p, l) => totals.set(p.id, (totals.get(p.id) ?? 0) + weights[l]));
+          return winner((c) => totals.get(c.id) ?? 0)?.id === id;
+        });
+      }
       return [
         {
           meeting: d.id,
@@ -288,8 +337,10 @@ export function residualIndex(x: LanguageInput) {
           weighted: top('weighted')?.id,
           few: ridge && ridge.n <= 2 ? ridge.id : undefined,
           agreed: same ? joint : undefined,
-          stable: same && ridge.gap >= 0.3 && name === joint ? joint : undefined,
+          stable,
+          separate: stable && corroborated(stable) ? stable : undefined,
         },
       ];
     });
+  };
 }

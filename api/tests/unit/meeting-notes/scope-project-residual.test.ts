@@ -64,6 +64,119 @@ function stage(x: LanguageInput) {
   x.docs[0].text += '\n\n商行负责验收。';
   return x;
 }
+function splitEvidence() {
+  const x = data();
+  const task = '交付防水涂层照片';
+  x.docs[0].text = a + '。\n\n' + task + '。';
+  x.docs.push({ ...x.docs[1], text: '船舱施工，' + task, id: '4', family: '4', day: '2026-02-05' });
+  x.refs.push({ ...x.refs[1], meetingId: '4' });
+  x.docs[0].nodes = ['mn.decision', 'mn.commitment'].map((kind, i) => ({
+    key: kind + ':x',
+    kind,
+    quote: i ? task : a,
+    originalAction: true,
+    sourceText: i ? task : a,
+    text: i ? task : a,
+  }));
+  x.anchors = x.docs[0].nodes.map((n, i) => ({
+    workspace: ws,
+    meeting: '0',
+    key: n.key,
+    at: '32',
+    turns: [i + 1],
+  }));
+  return x;
+}
+it('checks both utterances independently against prior projects, even without the target label', () => {
+  const x = splitEvidence();
+  x.refs.shift();
+  expect(pick(x)).toMatchObject({ stable: 'p0', separate: 'p0' });
+  expect(pick(x, false)?.separate).toBe('p0');
+});
+it.each(['decision', 'commitment'] as const)('does not let the body overrule a divergent %s', (kind) => {
+  const x = splitEvidence();
+  const n = x.docs[0].nodes[kind === 'decision' ? 0 : 1];
+  x.docs[0].text = x.docs[0].text.replace(n.quote!, b) + '\n\n' + a.repeat(5);
+  n.quote = b;
+  expect(pick(x)?.ridge).toBe('p0');
+  expect(pick(x)?.separate).toBeUndefined();
+});
+it.each(['missing', 'shared', 'sameWords', 'duplicate', 'sameDay', 'veto', 'foreign', 'withdrawn'] as const)(
+  'does not count %s support twice',
+  (mode) => {
+    const x = splitEvidence();
+    if (mode === 'missing') x.anchors.pop();
+    if (mode === 'shared') {
+      x.docs[0].text = x.docs[0].text.replace('\n\n', '');
+      x.anchors[1].turns = [1];
+    }
+    if (mode === 'sameWords') {
+      x.docs[0].text = a + '。\n\n' + a + '。';
+      x.docs[0].nodes[1].quote = a;
+    }
+    if (mode === 'duplicate') x.docs[4].family = '1';
+    if (mode === 'sameDay') x.docs[4].day = x.docs[1].day;
+    if (mode === 'veto') x.deny = new Set(['0:p0']);
+    if (mode === 'foreign') x.anchors[0].workspace = 'z';
+    if (mode === 'withdrawn') x.docs[0].nodes[0].originalAction = false;
+    expect(pick(x)?.separate).toBeUndefined();
+  },
+);
+it('admits later evidence only on backfill and reports the added project separately', () => {
+  const x = splitEvidence();
+  x.anchors[1].at = '36';
+  const result = residualStudy(x, { first: [], back: [] });
+  expect(result.first.separate.gain.hit).toBe(0);
+  expect(result.back.separate.gain.hit).toBe(1);
+  expect(result.heldBack.separate.gain.hit).toBe(0);
+});
+
+it('withholds the entire family on either side of a related meeting for the backfill stress test', () => {
+  const x = splitEvidence();
+  x.docs.push(
+    { ...x.docs[0], id: 'copy', text: '补充发言' },
+    { ...x.docs[4], id: 'other', text: '初次验收' },
+  );
+  const predict = residualIndex(x);
+  const linked = new Map([['copy', new Set(['other'])]]);
+  expect(predict(false, false, linked).find((t) => t.meeting === '0')).toMatchObject({
+    sources: 3,
+    separate: undefined,
+  });
+  expect(predict(false).find((t) => t.meeting === '0')?.separate).toBe('p0');
+  expect(() => predict(true, false, linked)).toThrow();
+});
+it('pairs predictions by meeting and reports losses only on baseline gaps', () => {
+  const x = splitEvidence();
+  x.docs[0].day = '2026-02-07';
+  x.refs.forEach((r, i) => {
+    r.boundAt = '2026-02-08T0' + i + ':00:00.000000Z';
+  });
+  const graph = {
+    nodes: ['0', '1'].map((meeting) => ({ workspace: ws, key: 'mn.decision:' + meeting, meeting, at: '31' })),
+    records: [],
+    edges: [
+      {
+        workspace: ws,
+        id: 'rel',
+        meeting: '0',
+        from: 'mn.decision:0',
+        to: 'mn.decision:1',
+        at: '32',
+        rel: 'based_on',
+        quote: a,
+        turns: [1],
+      },
+    ],
+  };
+  const report = residualStudy(x, { first: [], back: [] }, graph);
+  expect(report.paired?.relations).toMatchObject({ lost: 1, retained: 0, changed: 0, added: 0 });
+  expect(report.paired?.feedback).toMatchObject({ retained: 1, affected: 0 });
+  expect(JSON.stringify(report)).not.toMatch(/船舱|p0|mn\.decision/);
+  expect(
+    residualStudy(x, { first: [], back: [{ meeting: '0', scope: 'p0' }] }, graph).paired?.relations.lost,
+  ).toBe(0);
+});
 it('solves the regularized system and does not duplicate correlated evidence', () => {
   const K = [Float64Array.of(1, 1), Float64Array.of(1, 1)];
   const w = ridgeWeights(K, [0, 1], Float64Array.of(1, 1));

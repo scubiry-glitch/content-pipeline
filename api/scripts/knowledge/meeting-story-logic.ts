@@ -188,7 +188,8 @@ export function logicStudy(
   const dependencies: Record<'first' | 'back', GroundedDependency[]> = { first: [], back: [] };
   const explicit = records
     ? replayLogic({ ...input, records }, compare, (first, d) => {
-        dependencies[first ? 'first' : 'back'].push(d);
+        if (d.rel === 'branch_of' || d.rel === 'depends_on')
+          dependencies[first ? 'first' : 'back'].push({ ...d, rel: d.rel });
       })
     : undefined;
   function impact(first: boolean) {
