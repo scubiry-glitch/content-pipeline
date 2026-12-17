@@ -1,6 +1,6 @@
 # ADR-008 执行进度
 
-[架构 v2.1](008-unified-storylines.md) · [目标计划](008-execution-plan.md) · [项目总览](../../PROJECT_STATUS.md)
+[Scope 阶段复盘](008-scope-retrospective.md) · [架构 v2.1](008-unified-storylines.md) · [目标计划](008-execution-plan.md) · [项目总览](../../PROJECT_STATUS.md)
 
 - 基线 main @ 86040bb0，分支 feat/adr008-unified-storylines。2026-12-16 开始独立演进。
 - [S5.1 本地验收](008-local-acceptance.md)已完成。[S5.2 历史会议回归](008-pilot-plan.md)在 feat/adr008-evidence-budget 分支完成阶段对照后按用户要求暂停。三个工作区 434 场的回放基线为首次 65 场、回标 163 场。原工作区回标 41/45，首次 10/45。S1.4 的逐工作区 95% 门槛和跨工作区独立抽样均未通过。未切换生产路径。
