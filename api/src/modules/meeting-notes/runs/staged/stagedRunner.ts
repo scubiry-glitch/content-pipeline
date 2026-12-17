@@ -22,6 +22,7 @@ import type { Stage0Result } from './stage0.js';
 import { ENTITY_REGISTRY_TYPES, prepareStagedInput } from './stagedInput.js';
 import { WorkspaceLock } from '../workspaceLock.js';
 import { replayAfterBackfill, type ReplaySummary } from './stage2Replay.js';
+import { captureRelationVersions } from './relationVersion.js';
 import { snapshotActions } from './actionVersion.js';
 import { snapshotMandates, storeMandates } from './stageMandates.js';
 import { runStage1, type Stage1Result } from './stage1.js';
@@ -294,6 +295,16 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
             title: String(asset.title ?? ''),
           });
           stage2 = s2;
+          let versions: string[] | undefined;
+          let versionCaptureFailed: boolean | undefined;
+          if (!s2.skipped && !s2.errors.length && s2.stats.active > 0) {
+            try {
+              versions = await captureRelationVersions(deps.db, String(asset.workspace_id ?? ''), ctx.meetingId, ctx.runId);
+            } catch {
+              // Preserve the completed alignment, but never treat a failed capture as proof.
+              versionCaptureFailed = true;
+            }
+          }
           // 补导入较早的会议：对候选有交集的更晚会议重放 Stage 2（仍在锁内）
           let replay: ReplaySummary | null = null;
           if (!s2.skipped && s2.errors.length === 0) {
@@ -308,6 +319,8 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
             stage2: {
               promptVersion: s2.promptVersion,
               logic: s2.logic,
+              versions,
+              versionCaptureFailed,
               skipped: s2.skipped,
               ...s2.stats,
               written: s2.written,

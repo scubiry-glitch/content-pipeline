@@ -59,6 +59,7 @@ export async function auditBusiness(
     | 'business-memory'
     | 'memory-trial'
     | 'memory-search'
+    | 'relation-history'
     | 'memory-prediction'
     | 'memory-budget'
     | 'project-recall'
@@ -235,7 +236,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -496,12 +497,19 @@ export async function auditBusiness(
       const { readTimelineDates } = await import('../../src/modules/meeting-notes/scope/projectTimeline.js');
       const explicit = await readTimelineDates(db, ws, ids);
       const dated = { ...sample, docs: sample.docs.map(d => ({ ...d, day: explicit.days.get(d.id) ?? '' })) };
+      if (methodsOnly === 'relation-history') {
+        const { historyStudy } = await import('./meeting-relation-history.js');
+        return historyStudy(db, dated, base);
+      }
       if (methodsOnly === 'memory-prediction') {
         if (!attributionRoot) throw Error('prediction requires an offline model');
         const { predictionStudy } = await import('./meeting-memory-prediction.js');
         const { readEvolution } = await import('./meeting-evolution.js');
+        const { readRelationVersions } = await import('../../src/modules/meeting-notes/runs/staged/relationVersion.js');
         return predictionStudy(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers,
-          xs => localEvidenceJudge(attributionRoot, xs, 'memory-prediction'), await readEvolution(db, ws, ids));
+          xs => localEvidenceJudge(attributionRoot, xs, 'memory-prediction'), {
+            ...await readEvolution(db, ws, ids), versions: await readRelationVersions(db, ws, ids),
+          });
       }
       if (methodsOnly === 'memory-budget') {
         const { budgetTrial } = await import('./meeting-memory-budget.js');

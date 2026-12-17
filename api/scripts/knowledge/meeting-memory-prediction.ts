@@ -1,4 +1,6 @@
-import { evolutionGraph, type EvolutionInput } from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
+import { directHistory } from './meeting-relation-history.js';
+import type { RelationVersion } from '../../src/modules/meeting-notes/runs/staged/relationVersion.js';
+import type { EvolutionInput } from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
 import { businessMemory, type LocalEncoder } from '../../src/modules/meeting-notes/scope/businessMemory.js';
 import type { LanguageInput } from '../../src/modules/meeting-notes/scope/projectLanguage.js';
 import { recordFor } from './meeting-memory-trial.js';
@@ -41,7 +43,7 @@ export async function predictionStudy(
   encode: LocalEncoder,
   triggered: ReadonlySet<string>,
   reader: Reader,
-  observed?: Pick<EvolutionInput, 'nodes' | 'edges'>,
+  observed?: Pick<EvolutionInput, 'nodes' | 'edges'> & { versions?: RelationVersion[] },
 ) {
   const docs = new Map(input.docs.filter((d) => d.workspace === input.workspace).map((d) => [d.id, d]));
   // Retrieval sees neither the directory nor the time when a project was assigned.
@@ -133,21 +135,15 @@ export async function predictionStudy(
   const targets = new Map([...docs.keys()].map((id) => [id, truthFor(id)]));
   // Cross-meeting relations are a second, retrospective check. Restrict to
   // direct decisions and delivery updates with traceable transcript evidence.
+  const history = observed
+    ? directHistory(
+        { ...observed, workspace: input.workspace, docs: input.docs, runs: input.finished },
+        observed.versions ?? [],
+      )
+    : undefined;
   function followUps(first: boolean) {
     const result = new Map<string, Set<string>>();
-    if (!observed) return result;
-    const paths = evolutionGraph(
-      { ...observed, workspace: input.workspace, docs: input.docs, runs: input.finished },
-      first,
-    );
-    for (const e of paths) {
-      if (
-        e.ids.length !== 1 ||
-        !['progresses', 'completes', 'cancels', 'based_on', 'reaffirms', 'supersedes'].includes(
-          e.relations[0],
-        )
-      )
-        continue;
+    for (const e of (first ? history?.first : history?.back) ?? []) {
       const sources = result.get(e.meeting) ?? new Set<string>();
       sources.add(e.prior);
       result.set(e.meeting, sources);

@@ -171,7 +171,7 @@ describe('runStagedMode · Stage 0', () => {
 
   it('Stage 2：落库后召回历史候选并判定，L2 边写入 mn_relations；Stage 2 出错不让 run 失败', async () => {
     const sqls: Array<{ sql: string; params: any[] }> = [];
-    let failPool = false;
+    let failPool = false, failVersion = false;
     const query = vi.fn(async (sql: string, params: any[] = []) => {
       sqls.push({ sql, params });
       if (/FROM assets/i.test(sql) && !/content_entities/.test(sql) && /content IS NOT NULL/.test(sql)) {
@@ -181,6 +181,10 @@ describe('runStagedMode · Stage 0', () => {
       if (/FROM mn_commitments n/.test(sql)) {
         if (failPool) throw new Error('pool down');
         return { rows: [{ id: 'c-old', text: '张三负责签贝壳合同', meeting_id: 'm-old', meeting_date: '2026-04-01T00:00:00Z', person_id: 'u-z', extra: { state: 'on_track' } }] };
+      }
+      if (/SELECT DISTINCT fingerprint FROM versions/.test(sql)) {
+        if (failVersion) throw new Error('private details');
+        return { rows: [{ fingerprint: 'a'.repeat(64) }] };
       }
       if (/INSERT INTO mn_relations/.test(sql)) return { rows: [{ id: 'rel-1' }] };
       if (/INSERT INTO mn_commitments/.test(sql)) return { rows: [{ id: params[0] ?? 'c-new' }], rowCount: 1 };
@@ -209,9 +213,18 @@ describe('runStagedMode · Stage 0', () => {
     expect(l2[0].params).toEqual(expect.arrayContaining(['mn.meeting', M, 'mn.commitment', 'c-old', 'completes', 'stage2@v2']));
     const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
     const m2 = metas.find((m) => m.stage2)!.stage2;
-    expect(m2).toMatchObject({ logic: [], edges: 1, active: 1, recall: { pool: { commitment: 1 }, selected: { commitment: 1 } } });
+    expect(m2).toMatchObject({ versions: ['a'.repeat(64)], logic: [], edges: 1, active: 1, recall: { pool: { commitment: 1 }, selected: { commitment: 1 } } });
     expect(metas.find((m) => m.stage15)!.stage15.ids).toBeUndefined();
     expect(steps.some((s) => /Stage 2 完成/.test(s))).toBe(true);
+
+    failVersion = true;
+    sqls.length = 0;
+    await stagedRunner.runStagedMode(deps, { runId: 'run-missing', meetingId: M, writeStep: async () => {} });
+    const failed = sqls.filter(x => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql))
+      .map(x => JSON.parse(x.params[1])).find(m => m.stage2).stage2;
+    expect(failed).toMatchObject({ versionCaptureFailed: true, active: 1 });
+    expect(failed.versions).toBeUndefined();
+    expect(JSON.stringify(failed)).not.toContain('private details');
 
     // 召回 / 判定出错：run 照常完成，错误写进 metadata
     failPool = true;
