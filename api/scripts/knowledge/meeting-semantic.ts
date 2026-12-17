@@ -295,6 +295,7 @@ async function main() {
       ['--open-recall', 'open-recall'],
       ['--commission-contrast', 'commission-contrast'],
       ['--relation-history', 'relation-history'],
+      ['--reference-sources', 'reference-sources'],
       ['--activity-replay', 'activity-replay'],
       ['--activity-memory', 'activity-memory'],
       ['--project-recall', 'project-recall'],

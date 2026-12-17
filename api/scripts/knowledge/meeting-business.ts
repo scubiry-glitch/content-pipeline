@@ -62,6 +62,7 @@ export async function auditBusiness(
     | 'open-recall'
     | 'commission-contrast'
     | 'relation-history'
+    | 'reference-sources'
     | 'activity-replay'
     | 'activity-memory'
     | 'memory-prediction'
@@ -240,7 +241,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -333,6 +334,19 @@ export async function auditBusiness(
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
+    if (methodsOnly === 'reference-sources') {
+      if (!validation) throw Error('source audit requires validation');
+      const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
+      const { readSources, sourceAudit } = await import('./meeting-reference-sources.js');
+      const raw = await readIntakeSources(db, ws, ids);
+      return sourceAudit({
+        workspace: ws, refs, deny, base, sources: await readSources(db, ws, ids),
+        docs: input.map(m => ({
+          id: m.id, workspace: ws, when: m.ingestedAt ?? '', family: family(m), text: raw.get(m.id)?.text ?? '',
+        })),
+        catalog: scopes.map(s => ({ ...s, workspace: ws })),
+      });
     }
     if (methodsOnly === 'activity-replay' || methodsOnly === 'activity-memory') {
       if (!validation || !attributionRoot) throw Error('activity replay requires validation and an offline model');
