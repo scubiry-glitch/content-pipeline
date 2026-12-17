@@ -1,3 +1,4 @@
+import {BusinessBrief} from './BusinessBrief';
 import { basisLabel } from './IssueReview';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
@@ -47,6 +48,7 @@ export function IssueGroups({
       i === selected ||
       i.basis?.length ||
       i.evolution ||
+      i.brief?.events.some(e=>e.cross) ||
       (i.facts.length > 1 && i.facts.some((f) => f.kind === 'decision')),
   );
   const other = issues.filter((i) => !grouped.includes(i));
@@ -91,6 +93,7 @@ export function IssueGroups({
               </summary>
               {!!i.basis?.length && <small>组合依据为{basisLabel(i.basis)}，各项事实独立保留。</small>}
               {i.issueId && <Link to={issueLink(i.issueId)}>子议题链接</Link>}
+              {i.brief && <BusinessBrief title="子议题摘要" brief={i.brief} facts={i.facts.flatMap(f=>f.sources)} />}
               {i.evolution ? (
                 <>
                   <small>{i.evolution.replacedIds.length ? '含已被替代的决议' : '跨会证据记录'}</small>

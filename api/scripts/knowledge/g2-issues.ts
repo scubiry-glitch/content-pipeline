@@ -23,6 +23,38 @@ function snapshot(b: Board) {
     follow: b.followUps,
   });
 }
+// 汇总按关系去重，不导出业务内容、原文、责任人、日期或任何标识。
+function business(b: Board) {
+  if (!b.unassignedBrief) return;
+  const briefs = b.items.map((l) => l.brief!);
+  const groups = b.items.flatMap((l) => l.issues);
+  const all = [...briefs, b.unassignedBrief];
+  const unique = new Map(all.flatMap((l) => l.events.map((e) => [JSON.stringify(e), e] as const)));
+  const events = [...unique.values()];
+  const counts: Record<string, number> = {};
+  for (const e of events) {
+    const k = [e.status, e.cross ? 'cross' : 'local', e.rel].join('.');
+    counts[k] = (counts[k] ?? 0) + 1;
+  }
+  for (const l of b.items) {
+    const keys = l.current.map(id).sort();
+    if (JSON.stringify(keys) !== JSON.stringify([...l.brief!.current].sort())) throw Error('current');
+    const sources = l.issues.flatMap((i) => i.facts.flatMap((f) => f.sources));
+    const allowed = new Set([...sources, ...l.brief!.context].map(id));
+    if (l.brief!.events.some((e) => !allowed.has(e.to) || (e.from && !allowed.has(e.from))))
+      throw Error('endpoint');
+  }
+  return {
+    briefs: briefs.length,
+    issues: groups.filter((g) => g.brief).length,
+    decisions: briefs.filter((l) => l.current.length).length,
+    blocked: briefs.filter((l) => l.blockers.length).length,
+    actionable: briefs.filter((l) => l.next.length).length,
+    unassignedNext: b.unassignedBrief.next.length,
+    events: events.length,
+    counts,
+  };
+}
 function metrics(b: Board) {
   const groups = b.items.flatMap((l) => l.issues);
   const sources = new Set(b.unassigned.map(id));
@@ -42,6 +74,7 @@ function metrics(b: Board) {
       }, {});
   const { lines, sources: total, assigned, issues, singletons, evolving } = pilotCounts(b);
   return {
+    business: business(b),
     lines,
     total,
     assigned,

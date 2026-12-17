@@ -1,3 +1,5 @@
+import type { BusinessEdge } from '../../meeting-notes/index.js';
+import { businessBriefs } from '../storylines/businessBrief.js';
 import { storylineIssueModel } from '../../../config/storylineIssues.js';
 import { matchIssues, type IssueHint } from '../storylines/issueGrouping.js';
 import { encodeIssues } from '../storylines/issueEncoder.js';
@@ -39,10 +41,12 @@ export function buildBoard(
   since?: string,
   signalDecisions?: ReadonlyMap<string, string>,
   matcher?: import('../storylines/issueGrouping.js').IssueMatcher,
+  edges?: BusinessEdge[],
 ) {
   // 消歧字段只供内部使用，不进入证据和版本摘要。
   const hints = new Map(raw.map((f) => [idOf(f), f]));
   const byId = new Map<string, LineFact>(raw.map(({ agendaId, blockedLink, ...fact }) => [idOf(fact), fact]));
+  const briefFor = edges ? businessBriefs(byId, edges, now, since) : undefined;
   const assigned = new Set<string>();
   const related = new Map<string, string[]>();
   for (const f of raw) {
@@ -74,8 +78,17 @@ export function buildBoard(
       );
       const summary = summarizeLine(facts, now, since, undefined, matcher);
       const current = new Set(summary.current.map((f) => f.id));
+      const brief = briefFor?.(
+        summary.issues.flatMap((i) => i.facts),
+        current,
+      );
+      if (brief?.lastEvent && Date.parse(brief.lastEvent) > (Date.parse(summary.lastChange ?? '') || 0)) {
+        summary.lastChange = brief.lastEvent;
+        if (now.getTime() - Date.parse(brief.lastEvent) < 30 * 86400000) summary.stalled = false;
+      }
       const issues = summary.issues.map((issue) => ({
         ...issue,
+        brief: briefFor?.(issue.facts, current),
         ...issueReference(
           line.lineId,
           issue.facts.flatMap((f) => f.sources),
@@ -93,9 +106,13 @@ export function buildBoard(
         {
           ...line,
           ...summary,
-          ...(decisionLinks.length
-            ? { decisionLinks, version: digest([summary.version, decisionLinks]) }
-            : {}),
+          ...(decisionLinks.length ? { decisionLinks } : {}),
+          brief,
+          version: brief?.events.length
+            ? digest([summary.version, decisionLinks, brief.events, brief.context])
+            : decisionLinks.length
+              ? digest([summary.version, decisionLinks])
+              : summary.version,
           issues,
           urgency,
           sourceCount: keys.size,
@@ -124,7 +141,9 @@ export function buildBoard(
   );
   const reviewIssues =
     matcher?.review(unassigned).filter((g) => !alreadyShown.has(g.sources.join('|'))) ?? [];
+  const unassignedBrief = briefFor?.(unassigned);
   const version = digest([
+    ...(unassignedBrief?.events.length ? [unassignedBrief.events, unassignedBrief.context] : []),
     ...(reviewIssues.length ? [reviewIssues] : []),
     followUps,
     items.map((l) => [l.lineId, l.label, l.version]),
@@ -132,6 +151,7 @@ export function buildBoard(
   ]);
   return {
     version,
+    unassignedBrief,
     reviewIssues,
     followUps,
     items,
@@ -151,7 +171,9 @@ export async function readBoard(
   q: { scopeId?: string; since?: string; limit: number; offset: number; first?: string; source?: string },
   modelRoot = storylineIssueModel(),
 ) {
-  const { readStorylineLedger, readIssueLinks } = await import('../../meeting-notes/index.js');
+  const { readStorylineLedger, readIssueLinks, readBusinessRelations } = await import(
+    '../../meeting-notes/index.js'
+  );
   const ledger = await readStorylineLedger(db, ws, q.scopeId ?? null);
   const signalMeetings = [...new Set(p.nodes.flatMap((n) => n.meetingId ?? []))];
   const allowed = new Set(
@@ -223,6 +245,24 @@ export async function readBoard(
     hint.links = links.get(idOf(f));
     hint.vector = encoding.vectors.get(f.text);
   }
+  const edges = p.growth
+    ? await readBusinessRelations(
+        db,
+        ws,
+        q.scopeId ?? null,
+        raw.flatMap((f) => {
+          const hint = hints.get(idOf(f));
+          if (
+            !f.meetingId ||
+            hint?.blocked ||
+            f.blockedLink ||
+            (!hint && f.kind !== 'risk' && f.state !== 'superseded')
+          )
+            return [];
+          return [{ ...f, meetingId: f.meetingId, project: hint?.project }];
+        }),
+      )
+    : undefined;
   const board = buildBoard(
     lines,
     raw,
@@ -230,6 +270,7 @@ export async function readBoard(
     q.since,
     p.signalDecisions,
     p.growth ? matchIssues(raw, hints) : undefined,
+    edges,
   );
   const resolution = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;
   const first = board.items.findIndex((i) => i.key === resolution?.line?.key);

@@ -37,7 +37,7 @@ export async function readStorylineLedger(
  FROM v_commitment_ledger v JOIN mn_commitments x ON x.id=v.id
  WHERE v.workspace_id=$1 AND x.workspace_id=$1 AND x.confidentiality IN ('public','internal')
  AND x.retracted_at IS NULL AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))
- UNION ALL SELECT v.id,'question',v.text,v.first_meeting::text,v.updated_at,v.owner_name,NULL,v.status,NULL,x.anchor_turns,NULL
+ UNION ALL SELECT v.id,'question',v.text,v.first_meeting::text,v.updated_at,v.owner_name,v.due_at,v.status,NULL,x.anchor_turns,NULL
  FROM v_question_ledger v JOIN mn_open_questions x ON x.id=v.id
  WHERE v.workspace_id=$1 AND x.workspace_id=$1 AND x.confidentiality IN ('public','internal')
  AND x.retracted_at IS NULL AND ($2::uuid IS NULL OR $2=ANY(v.scope_ids))

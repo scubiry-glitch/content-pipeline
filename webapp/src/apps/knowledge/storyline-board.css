@@ -13,3 +13,11 @@
 .sl-board a,.sl-open { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .sl-board input,.sl-board select,.sl-board button { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 4px 8px; }
 .sl-topics details,.sl-other { margin-top: 8px; padding: 6px 0; border-top: 1px solid color-mix(in srgb,currentColor 12%,transparent); }
+.sl-brief { padding: 12px 14px; border-radius: 8px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.sl-brief dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 8px 0; }
+.sl-brief dt { font-size: 13px; opacity: .78; padding-top: 2px; }
+.sl-brief dd { margin: 0; }
+.sl-brief dd details { border: 0; margin: 0; padding: 0; }
+.sl-brief dd summary { font-size: 13px; }
+.sl-brief ol { padding-left: 20px; }
+.sl-brief > details { margin-top: 6px; }

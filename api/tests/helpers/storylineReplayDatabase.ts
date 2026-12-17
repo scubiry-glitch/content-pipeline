@@ -47,6 +47,7 @@ export async function installReplaySchema(db: Pool) {
     '061-scope-automation',
   ])
     await db.query(migration(file));
+  await db.query(migration('037-ceo-read-contract').match(/CREATE OR REPLACE FUNCTION mn_try_timestamptz[\s\S]*?\$\$;/)![0]);
   await db.query(migration('046-l3-views-view-meta').split('-- 6. v_judgment_reuse')[0]);
   for (const file of [
     '026-storyline-editorial',

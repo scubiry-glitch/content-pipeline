@@ -1,3 +1,5 @@
+import {DecisionLinks,RoleHistory} from './StorylineHistory';
+import {BusinessBrief,type Brief} from './BusinessBrief';
 import { IssueReview, type IssueBasis } from './IssueReview';
 import { IssueGroups } from './IssueGroups';
 import { useEffect, useState } from 'react';
@@ -23,6 +25,7 @@ export type Evidence = {
 };
 type Fact = Evidence & { sources: Evidence[] };
 export type Line = {
+  brief?:Brief;
   key: string;
   lineId: string;
   label: string;
@@ -33,6 +36,7 @@ export type Line = {
   current: Fact[];
   attention: Fact[];
   issues: {
+    brief?:Brief;
     key: string;
     label: string;
     facts: Fact[];
@@ -44,7 +48,7 @@ export type Line = {
   decisionLinks?: { id: string; priorId: string; rel: 'based_on' | 'reaffirms' | 'same_as' }[];
   changes: { id: string; kind: string; type: string }[];
 };
-type Profile = {
+export type Profile = {
   id: string;
   name: string;
   history: { role: string | null; date: string | null; meetingId: string; projects: string[]; matched: string }[];
@@ -58,6 +62,7 @@ export type BoardData = {
   version: string;
   totals: { sources: number; assigned: number; actions: number };
   unassigned: Evidence[];
+  unassignedBrief?:Brief;
   issueMode?: 'local' | 'stage' | 'fallback';
   reviewIssues?: { key: string; sources: string[]; basis: IssueBasis[]; meetingCount: number }[];
   followUps?: { decisionId: string; actions: { id: string; basis: 'implements' | 'turn' | 'agenda' }[] }[];
@@ -114,32 +119,6 @@ export function Rows({ facts }: { facts: Evidence[] }) {
     </ul>
   );
 }
-function DecisionLinks({ line }: { line: Line }) {
-  if (!line.decisionLinks?.length) return null;
-  const facts = line.issues.flatMap(i => i.facts.flatMap(f => f.sources));
-  const decisions = new Map(facts.filter(f => f.kind === 'decision').map(f => [f.id, f]));
-  const labels = { based_on: '基于', reaffirms: '重申', same_as: '同一事项' };
-  const links = line.decisionLinks.flatMap(({id, priorId, rel}) => {
-    const from = decisions.get(priorId), to = decisions.get(id);
-    return from && to ? [{from, to, rel}] : [];
-  });
-  if (!links.length) return null;
-  function source(f: Evidence) {
-    return f.meetingId ? <Link to={meetingTranscriptTurnLink(f.meetingId, f.anchors?.[0])}>{f.text}</Link> : f.text;
-  }
-  return (
-    <details>
-      <summary>跨会决策关系（{links.length}）</summary>
-      <ul>{links.map(({from, to, rel}) => (
-        <li key={from.id + ':' + to.id + ':' + rel}>
-          {links.some(l => l.from.id === from.id && l.to.id !== to.id) && <b>分支 </b>}
-          {links.some(l => l.to.id === to.id && l.from.id !== from.id) && <b>汇合 </b>}
-          {source(to)} · {labels[rel]} · {source(from)}
-        </li>
-      ))}</ul>
-    </details>
-  );
-}
 function Card({ line, view }: { line: Line; view: View }) {
   const [params] = useSearchParams();
   const targeted = [line.key, line.lineId].includes(params.get('line') ?? '');
@@ -166,6 +145,7 @@ function Card({ line, view }: { line: Line; view: View }) {
   const meetingOnly=detail.get('source')==='meeting';
   if(meetingOnly)detail.delete('source');
   const changes = new Map(line.changes.map((c) => [c.kind + ':' + c.id, c.type]));
+  const hasEvent = line.brief?.lastEvent && Date.parse(line.brief.lastEvent) > Date.parse(params.get('since')??'');
   const recent = line.issues
     .flatMap((i) => i.facts.flatMap((f) => f.sources))
     .flatMap((f) => {
@@ -187,23 +167,25 @@ function Card({ line, view }: { line: Line; view: View }) {
           <Rows facts={referenced} />
         </section>
       )}
+      {line.brief && <BusinessBrief brief={line.brief} facts={line.issues.flatMap(i=>i.facts.flatMap(f=>f.sources))} />}
       {params.has('since') && (
         <section>
           <strong>这段时间的变化</strong>
-          {recent.length ? <Rows facts={recent} /> : <p>没有实质变化</p>}
+          {hasEvent && <p>本期有关系更新，见管理摘要中的演变和依据。</p>}
+          {recent.length ? <Rows facts={recent} /> : !hasEvent && <p>没有实质变化</p>}
         </section>
       )}
-      {line.current.length > 0 && (
+      {!line.brief && line.current.length > 0 && (
         <section>
           <strong>当前决议</strong>
           <Rows facts={line.current} />
         </section>
       )}
       {line.attention.length > 0 && (
-        <section className="sl-action">
-          <strong>需要跟进</strong>
+        <details open={!line.brief} className="sl-action">
+          <summary>需要跟进（{line.attention.length}）</summary>
           <Rows facts={line.attention} />
-        </section>
+        </details>
       )}
       <DecisionLinks line={line} />
       <IssueGroups issues={line.issues} Rows={Rows} target={issue} issueLink={issueLink} />
@@ -217,29 +199,6 @@ function Card({ line, view }: { line: Line; view: View }) {
         )}
       </footer>
     </article>
-  );
-}
-function RoleHistory({ profile }: { profile: Profile }) {
-  const last = new Map<string, string | null>();
-  const changes = profile.history.filter((h) => {
-    const project = JSON.stringify(h.projects);
-    if (last.has(project) && (!h.role || h.role === last.get(project))) return false;
-    last.set(project, h.role);
-    return true;
-  });
-  return (
-    <section>
-      <strong>{profile.name}</strong>
-      <ul>
-        {changes.map((h) => (
-          <li key={h.meetingId}>
-            {h.date?.slice(0, 10)} {h.projects.join('、')} · {h.role ?? '首次提及'}
-            {h.matched !== profile.name && <small>（{h.matched}）</small>}
-            <Link to={meetingTranscriptTurnLink(h.meetingId)}> 原文</Link>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; view?: View }) {
@@ -271,8 +230,14 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
       </p>
       {data.availability&&<small>{(['signals','subjects','growth'] as const).map(k=>({signals:'会议信号',subjects:'主体发现',growth:'故事线生长'}[k]+' '+{enabled:'已开启',disabled:'未开启',unknown:'未知'}[data.availability![k]])).join(' · ')}</small>}
       {!data.total && <p role="status">尚未形成故事线，已有事项可在下方核对。</p>}
+      {!!data.unassigned.length && data.unassignedBrief && (
+        <details open={!data.total}>
+          <summary>未归线事项摘要（{data.unassignedBrief.next.length} 项待办与问题）</summary>
+          <BusinessBrief brief={data.unassignedBrief} facts={data.unassigned} title="未归线事项 · 分别核对" />
+        </details>
+      )}
       {groups.length > 0 && (
-        <details className="sl-action" open>
+        <details className="sl-action" open={!data.unassignedBrief}>
           <summary>
             未归线的决策与行动（{groups.length} 项决策，{shown.size} 项行动）
           </summary>

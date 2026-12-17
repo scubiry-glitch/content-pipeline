@@ -25,7 +25,7 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
-const semantic = randomUUID(), independent = randomUUID(),
+const reasoning = randomUUID(), business = randomUUID(), semantic = randomUUID(), independent = randomUUID(),
   evolving = randomUUID(),
   branching = randomUUID(),
   shadow = randomUUID(),
@@ -49,7 +49,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic]).has(ws))
+      if (!new Set<string>([cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -64,7 +64,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic]);
+  fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -72,7 +72,7 @@ beforeAll(async () => {
   CREATE TABLE mn_meeting_same_as(workspace_id uuid,meeting_id uuid,canonical_meeting_id uuid);
   CREATE TABLE content_entities(id uuid PRIMARY KEY,entity_type text,canonical_name text,aliases text[]);
   CREATE TABLE content_facts(id uuid PRIMARY KEY,asset_id text,subject text,predicate text,object text,context jsonb,confidence real,is_current boolean,created_at timestamptz DEFAULT now(),superseded_by uuid);`);
-  await fixture.pool.query(`UPDATE workspaces SET settings='{"storylineAutomation":{"backfill":true,"intake":true}}' WHERE id NOT IN ($1,$2,$3,$4,$5)`,[shadow,independent,evolving,branching,semantic]);
+  await fixture.pool.query(`UPDATE workspaces SET settings='{"storylineAutomation":{"backfill":true,"intake":true}}' WHERE id NOT IN ($1,$2,$3,$4,$5,$6,$7)`,[shadow,independent,evolving,branching,semantic,business,reasoning]);
   const { createRouter } = await import('../../../src/modules/meeting-notes/router.js');
   await app.register((await import('../../../src/modules/content-library/routes/knowledge.js')).knowledgeRoutes, {
     prefix: '/api/v1/content-library',
@@ -745,6 +745,7 @@ it('G1 · 不同措辞沿已生效跨会决策分支和汇合，撤销与隐藏�
   expect(grown.total).toBe(1);
   expect(grown.items[0]).toMatchObject({meetingCount:4,lineId:start.lineId});
   expect(grown.items[0].decisionLinks).toHaveLength(4);
+  expect(grown.items[0].brief.events.filter((e:any)=>e.rel==='based_on')).toHaveLength(4);
   expect((await board()).version).toBe(grown.version);
   await fixture.pool.query("UPDATE mn_decisions SET confidentiality='secret' WHERE workspace_id=$1 AND id=$2",[ws,ds[0].question]);
   const restricted=await board();
@@ -791,4 +792,127 @@ it('G2 · 双入口只组合可见且生效的同义问题，撤回及保密后�
   const restricted = await board();
   expect(restricted.reviewIssues).toEqual([]);
   expect(JSON.stringify(restricted)).not.toContain(a.question);
+});
+
+it('G3/G4 · 独立汇报会议提供履约证据，审批、撤回、隐藏后双入口同步', async () => {
+  selected = business;
+  await withWorkspaceTx(selected, (db) => bootstrapStorylines(db, selected, true, undefined, 'growth-only'));
+  const a = await meeting('会商', '2026-01-01', '交付联调报告', false, 'commitment');
+  const b = await meeting('交付', '2026-02-01', '谁来接收？');
+  const change = (status: 'proposed' | 'active' | 'retracted') =>
+    withWorkspaceTx(selected, async (db) => {
+      await upsertRelation(db, {
+        workspaceId: selected,
+        srcType: 'mn.meeting',
+        srcId: b.id,
+        dstType: 'mn.commitment',
+        dstId: a.question,
+        rel: 'completes',
+        layer: 'L2',
+        meetingId: b.id,
+        createdBy: 'human',
+        evidence: [{ turn: 8 }],
+        status,
+      });
+      await refreshDerived(db, [{ type: 'mn.commitment', id: a.question }]);
+    });
+  const key = 'commitment:' + a.question;
+  await change('proposed');
+  const before = await board();
+  expect(before.unassignedBrief.events[0]).toMatchObject({ status: 'proposed', to: key });
+  expect(before.unassignedBrief.next).toContain(key);
+  await change('active');
+  const after = await board();
+  expect(after.totals).toEqual(before.totals);
+  expect(after.unassignedBrief.next).not.toContain(key);
+  expect(after.unassignedBrief.events[0]).toMatchObject({
+    status: 'active',
+    to: key,
+    turn: 8,
+    meetingId: b.id,
+  });
+  expect((await board('&meetingOnly=true')).unassignedBrief).toEqual(after.unassignedBrief);
+  expect((await board('&source=meeting_question')).unassignedBrief.events).toEqual([]);
+  await change('retracted');
+  expect((await board()).unassignedBrief.next).toContain(key);
+  expect((await board()).unassignedBrief.events).toEqual([]);
+  await change('active');
+  await fixture.pool.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [
+    selected,
+    b.id,
+  ]);
+  const hidden = await board();
+  expect(hidden.unassignedBrief.events).toEqual([]);
+  expect(JSON.stringify(hidden)).not.toContain(b.id);
+});
+
+it('G3 · 最新 Stage 快照须双端原话复核，过期冲突和跨工作区关系均不展示', async () => {
+  const { captureLogic } = await import('../../../src/modules/meeting-notes/runs/staged/stageLogic.js');
+  const { buildStage0 } = await import('../../../src/modules/meeting-notes/runs/staged/stage0.js');
+  selected = reasoning;
+  await withWorkspaceTx(selected, (db) => bootstrapStorylines(db, selected, true, undefined, 'growth-only'));
+  const old = '采用整体验收',
+    next = '分批验收',
+    quote = '采用整体验收导致分批验收无法进行';
+  const a = await meeting('会商', '2026-01-01T12:00:00Z', old, false, 'decision');
+  const b = await meeting('复盘', '2026-02-01T12:00:00Z', next, false, 'decision');
+  const key = (node: typeof a) => 'mn.decision:' + node.question;
+  const body = (id: string, text: string) =>
+    fixture.pool.query('UPDATE assets SET content=$3 WHERE workspace_id=$1 AND id=$2', [selected, id, text]);
+  await body(a.id, old);
+  await body(b.id, quote);
+  const logic = captureLogic(
+    {
+      workspace: selected,
+      meeting: b.id,
+      day: '2026-02-01',
+      turns: buildStage0({ content: quote }).turns.map((t) => t.text),
+      current: [{ label: 'D1', key: key(b), text: next, turns: [1] }],
+      history: [
+        { label: 'H1', key: key(a), text: old, meeting: a.id, workspace: selected, day: '2026-01-01' },
+      ],
+    },
+    [{ src: 'D1', dst: 'H1', turn: 1, quote, kind: 'conflicts_with', old, next, cue: '无法进行' }],
+  );
+  expect(logic).toHaveLength(1);
+  const stage = (claims: unknown) =>
+    fixture.pool.query(
+      "INSERT INTO mn_runs(workspace_id,scope_id,module,state,metadata,finished_at) VALUES($1,$2,'mn','succeeded',$3,clock_timestamp())",
+      [selected, b.id, { staged: { stage2: { promptVersion: 'stage2@v2', errors: [], logic: claims } } }],
+    );
+  await stage(logic);
+  const events = async () => {
+    const result = await board();
+    return [...result.items.flatMap((l: any) => l.brief.events), ...result.unassignedBrief.events];
+  };
+  expect(await events()).toContainEqual(
+    expect.objectContaining({ rel: 'conflicts_with', status: 'clue', turn: 1 }),
+  );
+  await body(a.id, '早期讨论');
+  expect(await events()).toEqual([]);
+  await body(a.id, old);
+  const connect = (ws: string, rel: string) =>
+    withWorkspaceTx(ws, (db) =>
+      upsertRelation(db, {
+        workspaceId: ws,
+        srcType: 'mn.decision',
+        srcId: b.question,
+        dstType: 'mn.decision',
+        dstId: a.question,
+        rel,
+        layer: 'L2',
+        meetingId: b.id,
+        createdBy: 'human',
+      }),
+    );
+  await connect(cold, 'reaffirms');
+  expect((await events()).some((e) => e.rel === 'reaffirms')).toBe(false);
+  await stage([]);
+  expect(await events()).toEqual([]);
+  await stage(logic);
+  await connect(selected, 'supersedes');
+  await withWorkspaceTx(selected, (db) => refreshDerived(db, [{ type: 'mn.decision', id: a.question }]));
+  const after = await events();
+  expect(after.some((e) => e.rel === 'conflicts_with')).toBe(false);
+  expect(after.some((e) => e.rel === 'supersedes')).toBe(true);
 });

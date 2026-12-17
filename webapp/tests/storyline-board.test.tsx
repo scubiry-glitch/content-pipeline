@@ -305,3 +305,83 @@ it('G2 · 两端都展示跨会非决策议题，标明语义依据并保留各�
     expect(html).not.toContain('决策子议题');
   }
 });
+
+it('G3/G4 · 双端摘要回查汇报会与原行动，待核验不写成已完成，缺失端点不显示关系', () => {
+  const d = { kind: 'decision', id: 'd', text: '同意分期', meetingId: 'm1', anchors: [1] };
+  const c = {
+    kind: 'commitment',
+    id: 'c',
+    text: '签署补充合同',
+    meetingId: 'm1',
+    owner: '陈工',
+    due: '2026-06-01',
+    anchors: [3],
+  };
+  const event = {
+    rel: 'progresses',
+    to: 'commitment:c',
+    meetingId: 'm2',
+    turn: 8,
+    at: '2026-05-01',
+    status: 'active' as const,
+    cross: true,
+  };
+  const brief = {
+    current: ['decision:d'],
+    blockers: [],
+    next: ['commitment:c'],
+    latest: event,
+    context: [],
+    events: [
+      event,
+      { ...event, status: 'proposed' as const, rel: 'completes' },
+      { ...event, from: 'decision:hidden', rel: 'caused_by', status: 'clue' as const },
+    ],
+  };
+  const data: BoardData = {
+    version: 'v',
+    total: 1,
+    unassigned: [],
+    totals: { assigned: 2, sources: 2, actions: 1 },
+    items: [
+      {
+        key: 'k',
+        lineId: 'l',
+        label: '回款',
+        version: 'v',
+        meetingCount: 1,
+        sourceCount: 2,
+        stalled: false,
+        current: [],
+        attention: [],
+        changes: [],
+        brief,
+        issues: [{ key: 'i', label: '付款条件', brief, facts: [d, c].map((f) => ({ ...f, sources: [f] })) }],
+      },
+    ],
+  };
+  for (const view of ['knowledge', 'meeting'] as const) {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <BoardContent data={data} view={view} />
+      </MemoryRouter>,
+    );
+    for (const label of [
+      '管理摘要',
+      '当前结论',
+      '最新变化',
+      '阻塞与风险',
+      '下一步',
+      '陈工',
+      '2026-06-01',
+      '汇报进展',
+      '待核验',
+      'turn=8',
+      'turn=3',
+      '子议题摘要',
+    ])
+      expect(html).toContain(label);
+    expect(html).not.toContain('已完成');
+    expect(html).not.toContain('因果');
+  }
+});
