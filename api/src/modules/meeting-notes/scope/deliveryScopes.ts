@@ -1,3 +1,4 @@
+import { companyEvidence, companyNames, type CompanyEvidence } from './companyEvidence.js';
 import { alignDeliveries, type LocatedDelivery } from './deliveryAlignment.js';
 import { organizationSeries, readSeriesActivity, type SeriesFact } from './organizationSeries.js';
 import { readOrganizationActions, type OrganizationAction } from './organizationActions.js';
@@ -79,6 +80,7 @@ export type DeliveryIndex = Map<
     proofs?: DeliveryProof[];
     owners?: OrganizationAction[];
     series?: SeriesFact[];
+    company?: CompanyEvidence[];
   }
 >;
 
@@ -223,6 +225,7 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
   const ids = [...new Set([...roleIds, ...mandateIds])];
   const owners = await readOrganizationActions(db, ws, selected);
   let series: SeriesFact[] = [];
+  let company: CompanyEvidence[] = [];
   if (selected.length >= 2) {
     const { readStageRelations, readStageEndpoints } = await import('../../content-library/index.js');
     const headings = new Map(
@@ -252,7 +255,10 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     }
     const shortNames = named.filter((e) => e.name.length === 2).map((e) => e.meetingId);
     const withActivity = [...new Set([...multiple, ...shortNames])];
-    const candidates = [...new Set([...headingsOnly, ...withActivity])];
+    const companies = [...companyNames(endpoints)].filter(n => [...headings.values()].some(t => t.includes(n)));
+    const focused = [...headings].filter(([,t]) => companies.some(n => t.includes(n))).map(([id]) => id);
+    const sources = endpoints.filter(e => e.name && companies.includes(e.name.normalize('NFKC').trim().toLowerCase())).map(e => e.meetingId);
+    const candidates = [...new Set([...headingsOnly, ...withActivity, ...focused, ...sources])];
     if (candidates.length >= 2) {
       // Growth inputs have a 16K preview. Verify the original turn, including
       // speech beyond the preview, only for meetings with a named subject.
@@ -264,17 +270,19 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
       );
       const bodies = new Map(rows.map((x) => [x.id, x.content]));
       const source = meetings.flatMap((m) => (bodies.get(m.id) ? [{ ...m, text: bodies.get(m.id) }] : []));
+      const facts = await readStageRelations(db, ws, candidates);
+      if (companies.length) company = companyEvidence(ws, source, selected, facts, endpoints);
       series = organizationSeries(
         ws,
         source,
         selected,
-        await readStageRelations(db, ws, candidates),
+        facts,
         endpoints,
         await readSeriesActivity(db, ws, withActivity),
       );
     }
   }
-  if (!ids.length && !owners.length && !series.length) return new Map() as DeliveryIndex;
+  if (!ids.length && !owners.length && !series.length && !company.length) return new Map() as DeliveryIndex;
   const relations = roleIds.length
     ? await (await import('../../content-library/index.js')).readStageRelations(db, ws, roleIds)
     : [];
@@ -302,6 +310,11 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     first,
     relations,
   );
+  for (const c of company) {
+    const row = result.get(c.meeting) ?? { projects: [], clients: [] };
+    (row.company ??= []).push(c);
+    result.set(c.meeting, row);
+  }
   for (const s of series) {
     const row = result.get(s.meeting) ?? { projects: [], clients: [] };
     (row.series ??= []).push(s);

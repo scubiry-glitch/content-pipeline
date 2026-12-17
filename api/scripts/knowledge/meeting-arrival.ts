@@ -161,13 +161,14 @@ export function arrivalCatalog(
             prefix.flatMap((m) => {
               const row = clock?.firstDelivery?.get(m.id);
               if (!row) return [];
-              if (row.owners?.length || row.series?.length) {
+              if (row.owners?.length || row.series?.length || row.company?.length) {
+                const company = (row.company ?? []).filter((p) => p.at && p.at <= at);
                 const owners = (row.owners ?? []).filter((p) => p.at && p.at <= at);
                 const series = (row.series ?? []).filter((p) => p.at && p.at <= at);
                 if (row.proofs?.every((p) => p.at && p.at <= at))
-                  return [[m.id, { ...row, owners, series }] as const];
-                return owners.length || series.length
-                  ? [[m.id, { clients: [] as string[], projects: [] as string[], owners, series }] as const]
+                  return [[m.id, { ...row, owners, series, company }] as const];
+                return owners.length || series.length || company.length
+                  ? [[m.id, { clients: [] as string[], projects: [] as string[], owners, series, company }] as const]
                   : [];
               }
               return row.proofs?.every((p) => p.at && p.at <= at) ? [[m.id, row] as const] : [];

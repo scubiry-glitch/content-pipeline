@@ -1,3 +1,4 @@
+import { focusedCompanies } from './companyEvidence.js';
 import { corroboratedSeries, specificCompany } from './organizationSeries.js';
 import { eligibleCommission, type DeliveryIndex, type DeliveryProof } from './deliveryScopes.js';
 import type { MeetingClue } from './subjectGrowth.js';
@@ -21,7 +22,7 @@ type Scope = {
 export type DeliveryPolicy = {
   workspace: string;
   families: ReadonlyMap<string, string>;
-  reservations: { name: string; owner: string | null; role?: string; alias?: boolean; registeredAt?: string; future?: boolean }[];
+  reservations: { name: string; owner: string | null; role?: string; alias?: boolean; person?: boolean; registeredAt?: string; future?: boolean }[];
   deny: ReadonlySet<string>;
   manualProjects: ReadonlyMap<string, string>;
   cutoff?: string;
@@ -46,12 +47,12 @@ export async function readReservations(
  THEN substr(e.external_key,10) END AS owner
  FROM kernel_registry_entries e WHERE e.workspace_id=$1 AND e.kind='scope' AND e.state IN ('merged','rejected','confirmed')
  )
- SELECT e.name,e.owner,e."registeredAt",e.role,false AS alias FROM entries e
+ SELECT e.name,e.owner,e."registeredAt",e.role,false AS alias,false AS person FROM entries e
  WHERE NOT (e.state='merged' AND EXISTS (
    SELECT 1 FROM entries target JOIN kernel_registry_aliases a ON a.entry_id=target.id AND a.workspace_id=$1
    WHERE target.id=e.merged_into AND target.owner IS NOT NULL AND target.role=e.role AND a.alias=e.name))
- UNION SELECT a.alias,e.owner,NULL,e.role,true FROM kernel_registry_aliases a JOIN entries e ON e.id=a.entry_id WHERE a.workspace_id=$1
- UNION SELECT unnest(array_prepend(canonical_name,aliases)),NULL,NULL,NULL,false FROM mn_people
+ UNION SELECT a.alias,e.owner,NULL,e.role,true,false FROM kernel_registry_aliases a JOIN entries e ON e.id=a.entry_id WHERE a.workspace_id=$1
+ UNION SELECT unnest(array_prepend(canonical_name,aliases)),NULL,NULL,NULL,false,true FROM mn_people
  WHERE workspace_id=$1 AND metadata->>'is_person' IS DISTINCT FROM 'false'
  AND coalesce(metadata->>'person_kind','person')='person'`,
     [workspace],
@@ -285,20 +286,32 @@ export function deliveryGrowth(
       ('direct' in a && base.some((t) => t.kind === 'client' && !t.id && norm(t.name) === norm(a.name)))) &&
     allowed(a.meeting, 'owner', a.name, a.entity);
   const namesInUse = [...policy.reservations, ...institutions, ...base];
+  const compatible = (a: { name: string; meeting: string }, b: { meeting: string }) =>
+    !base.some(
+      (t) =>
+        t.kind === 'client' &&
+        !t.id &&
+        norm(t.name) === norm(a.name) &&
+        !t.meetings.includes(a.meeting) &&
+        !t.meetings.includes(b.meeting),
+    );
   const accepted = corroboratedSeries(
     series.filter((a) => permittedInstitution(a) && specificCompany(a, scopes, namesInUse)),
     families,
-    (a, b) =>
-      !base.some(
-        (t) =>
-          t.kind === 'client' &&
-          !t.id &&
-          norm(t.name) === norm(a.name) &&
-          !t.meetings.includes(a.meeting) &&
-          !t.meetings.includes(b.meeting),
-      ),
+    compatible,
   );
   for (const a of accepted) add(a.meeting, 'owner', a.name, a.entity);
+  const company = meetings.flatMap(m => (index.get(m.id)?.company ?? []).filter(c =>
+    c.workspace === policy.workspace && c.meeting === m.id && m.ingestedAt && c.at >= m.ingestedAt &&
+    (!policy.cutoff || c.at <= policy.cutoff)));
+  const focused = focusedCompanies(company, families, scopes, namesInUse, (meeting, name, entity) =>
+    !byNameOnly.has('project:' + name) &&
+    (!byNameOnly.has('client:' + name) ||
+      scopes.some(s => s.kind === 'client' && !s.deliveryOrigin && norm(s.name) === name) ||
+      base.some(t => t.kind === 'client' && !t.id && norm(t.name) === name)) &&
+    !institutions.some(a => (a.entity === entity) !== (norm(a.name) === name)) &&
+    allowed(meeting, 'owner', name, entity), compatible);
+  for (const a of focused) add(a.meeting, 'owner', a.name, a.entity);
   const eligibleOwners = owners.filter(permittedInstitution);
   for (const a of eligibleOwners) {
     if (

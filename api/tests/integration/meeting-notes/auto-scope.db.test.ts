@@ -689,6 +689,16 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     expect(await checkSeries()).toBe(0);
     expect((await reconcileTags(db, w)).changes).toBe(0);
+    // A second meeting can supply focus without an entity extraction of its own.
+    await db.query("INSERT INTO mn_people VALUES ($1,$2,'{}','{}')", [w,label+'赵经理']);
+    await db.query('UPDATE content_facts SET is_current=true WHERE asset_id=$1', [series[0]]);
+    await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1', [series[1]]);
+    await reconcileTags(db, w);
+    expect(await checkSeries()).toBe(2);
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query("UPDATE assets SET metadata=metadata-'originalTitle' WHERE id=$1", [series[1]]);
+    await reconcileTags(db, w);
+    expect(await checkSeries()).toBe(0);
     // A new, titleless business series relies only on the two original
     // actions and the distinct current facts, never the old auto group.
     const workGroup = randomUUID();
