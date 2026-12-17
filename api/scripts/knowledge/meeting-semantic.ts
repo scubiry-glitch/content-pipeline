@@ -288,6 +288,7 @@ async function main() {
       ['--snapshot-work', 'snapshot-work'],
       ['--work-transition', 'work-transition'],
       ['--business-memory', 'business-memory'],
+      ['--memory-trial', 'memory-trial'],
       ['--project-recall', 'project-recall'],
       ['--project-residual', 'project-residual'],
       ['--project-language', 'project-language'],
@@ -305,6 +306,9 @@ async function main() {
       ['--story-logic', 'story-logic'],
     ] as const);
     const trial = [...trials].find(([flag]) => args.includes(flag))?.[1];
+    const memory = args.filter(a => a.startsWith('--memory-model=')).map(a => a.slice('--memory-model='.length));
+    if (trial === 'memory-trial' ? memory.length !== 1 || !memory[0] : memory.length > 0)
+      throw Error('memory trial requires one local memory model');
     const peer = args.filter(a => a.startsWith('--fact-peer=')).map(a => a.slice('--fact-peer='.length));
     if (peer.length && (trial !== 'fact-roles' || peer.length !== 1 || !peer[0] || peer[0] === root))
       throw Error('fact peer requires fact roles and a different local encoder');
@@ -348,7 +352,7 @@ async function main() {
         speech?.slice('--speech-model='.length),
         brief?.slice('--brief-model='.length),
         trial ?? (stack ? 'stack' : archive ? 'archive' : search ? 'search' : intent ? 'intent' : transfer ? 'transfer' : pairs ? 'pairs' : forecast ? 'forecast' : evidence ? 'evidence' : args.includes('--turn-recovery') ? 'turns' : args.includes('--project-charters') ? 'charters' : args.includes('--responsibility') ? 'responsibility' : args.includes('--project-affinity') ? 'affinity' : args.includes('--dialogue-reach') ? 'reach' : dialogue ? 'dialogue' : formation ? 'formation' : args.includes('--contrast-check') ? 'contrast' : args.includes('--catalog-arrival') ? 'arrival' : args.includes('--project-neighbors') ? 'neighbors' : args.includes('--three-pass') ? 'three' : args.includes('--methods') ? 'rank' : false),
-        forecast ?? dialogue ?? formation ?? attribution,
+        memory[0] ?? forecast ?? dialogue ?? formation ?? attribution,
         args.includes('--project-cards'),
         args.includes('--project-definitions'),
         args.includes('--project-worklines'),

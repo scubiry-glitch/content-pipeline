@@ -200,7 +200,7 @@ export async function businessMemory(
       );
     return entry.get(b)!;
   }
-  return (first: boolean, held = false, original = false) => {
+  return (first: boolean, held = false, original = false, traceProjects = false) => {
     const views = original ? (first ? rawEarly : rawLate) : first ? early : late;
     return docs.map((target, i) => {
       const query = views[i];
@@ -323,6 +323,15 @@ export async function businessMemory(
               )
             : undefined;
         return {
+          // A replay may grade a chosen pointer only after the model has voted.
+          assignments:
+            traceProjects && kind === 'project'
+              ? new Map(
+                  episodes
+                    .filter((e) => links.shortlist.includes(e.meeting) && !veto(e.scope))
+                    .map((e) => [e.meeting, e.scope]),
+                )
+              : undefined,
           hearing,
           ...select(episodes, target.day, veto, first),
           corroborated: passages ? corroborateLinks(passages, episodes, veto) : undefined,
