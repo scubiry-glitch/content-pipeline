@@ -57,6 +57,10 @@ export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first:
       shortlist: links.shortlist,
     };
   });
+  const trace = traceDossiers(
+    rows,
+    new Map(input.docs.filter((d) => d.workspace === input.workspace).map((d) => [d.id, d.day])),
+  );
   const { refs, docs, active } = freezeStack({ ...input, roots: new Set<string>() }, [], first);
   const mentions = transcriptMentions(input);
   const projects = new Map<string, Set<string>>();
@@ -138,6 +142,7 @@ export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first:
     }
     return {
       total: sample.length,
+      dossiers: trace(sample, single),
       semanticSix: check('semanticSix'),
       unionSix: check('unionSix'),
       hearing,
@@ -158,4 +163,67 @@ export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first:
     };
   }
   return { all: group(rows), unnamed: group(unnamed), unregistered: group(unregistered) };
+}
+
+type Trace = Pick<LinkedMeeting, 'meeting' | 'bodyPool' | 'bodyShortlist'>;
+// Freeze one pair of related sources before revealing any project labels.
+// Both must qualify for this target, even if one retrieved the other earlier.
+export function traceDossiers(rows: Trace[], days: ReadonlyMap<string, string>) {
+  const byId = new Map(rows.map((r) => [r.meeting, r]));
+  const links = new Map(
+    rows.map((r) => {
+      const ids = [...new Set(r.bodyShortlist)].filter(
+        (id) =>
+          id !== r.meeting && r.bodyPool.includes(id) && days.get(id) && days.get(id) !== days.get(r.meeting),
+      );
+      const pairs = ids.flatMap((a, i) =>
+        ids
+          .slice(i + 1)
+          .filter(
+            (b) =>
+              days.get(a) !== days.get(b) &&
+              (byId.get(a)?.bodyShortlist.includes(b) || byId.get(b)?.bodyShortlist.includes(a)),
+          )
+          .map((b) => [a, b]),
+      );
+      return [r.meeting, pairs];
+    }),
+  );
+  return (sample: Trace[], single: (id: string) => string | undefined) => {
+    const c = {
+      total: sample.length,
+      anyDay: 0,
+      twoDays: 0,
+      inThree: 0,
+      supported: 0,
+      consistent: 0,
+      conflict: 0,
+      unknown: 0,
+      competing: 0,
+    };
+    for (const r of sample) {
+      const target = single(r.meeting);
+      const matches = (ids: string[]) =>
+        new Set(
+          ids
+            .filter(
+              (id) => target && single(id) === target && days.get(id) && days.get(id) !== days.get(r.meeting),
+            )
+            .map((id) => days.get(id)),
+        ).size;
+      const n = matches(r.bodyPool);
+      if (n) c.anyDay++;
+      if (n >= 2) c.twoDays++;
+      if (matches(r.bodyShortlist) >= 2) c.inThree++;
+      const pairs = links.get(r.meeting)!;
+      if (pairs.length > 1) c.competing++;
+      if (pairs.length !== 1) continue;
+      c.supported++;
+      const labels = [target, ...pairs[0].map(single)];
+      if (labels.includes(undefined)) c.unknown++;
+      else if (new Set(labels).size === 1) c.consistent++;
+      else c.conflict++;
+    }
+    return c;
+  };
 }

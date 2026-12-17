@@ -1,3 +1,4 @@
+import { traceDossiers } from '../../../scripts/knowledge/meeting-business-links.js';
 import { expect, it } from 'vitest';
 import { businessMemory } from '../../../src/modules/meeting-notes/scope/businessMemory.js';
 import { businessMemoryStudy } from '../../../scripts/knowledge/meeting-business-memory.js';
@@ -412,4 +413,58 @@ it('reports the equal-budget six-meeting trial without leaking actions or labels
   expect(r.links.first.unnamed.hearing.ready).toBe(1);
   expect(r.links.first.unnamed.hearing.supported).toBe(1);
   expect(JSON.stringify(r)).not.toMatch(/朝花|mn.decision|胶片|档案/);
+});
+
+it('only connects independent sources both visible to the target, and grades entire chains', () => {
+  const row = (meeting: string, bodyShortlist: string[] = [], bodyPool = bodyShortlist) => ({
+    meeting,
+    bodyShortlist,
+    bodyPool,
+  });
+  const rows = [
+    row('a'),
+    row('b', ['a']),
+    row('c', ['a', 'b']),
+    row('d', ['c', 'a']),
+    row('e', ['d', 'b']),
+    row('f', ['b', 'c']),
+    row('g', ['c', 'e']),
+    row('h', ['a', 'b']),
+  ];
+  const days = new Map(rows.map((r, i) => [r.meeting, '' + i]));
+  const labels = new Map([
+    ['a', 'x'],
+    ['b', 'x'],
+    ['c', 'x'],
+    ['d', 'x'],
+    ['e', 'x'],
+    ['f', 'y'],
+    ['g', 'y'],
+  ]);
+  const out = traceDossiers(rows, days);
+  const scores = out(rows, (id) => labels.get(id));
+  expect(scores).toMatchObject({ total: 8, supported: 4, consistent: 2, conflict: 1, unknown: 1 });
+  expect(out([rows[4]], (id) => labels.get(id)).supported).toBe(0);
+  expect(out(rows.slice().reverse(), (id) => labels.get(id))).toEqual(scores);
+});
+it('does not pick among competing histories or take same-day copies as two witnesses', () => {
+  const rows = ['a', 'b', 'c', 'd'].map((meeting, i) => ({
+    meeting,
+    bodyShortlist: [[], ['a'], ['a'], ['a', 'b', 'c']][i],
+    bodyPool: ['a', 'b', 'c'].slice(0, i),
+  }));
+  const days = new Map([
+    ['a', '1'],
+    ['b', '2'],
+    ['c', '2'],
+    ['d', '3'],
+  ]);
+  const result = traceDossiers(rows, days)([rows[3]], () => 'p');
+  expect(result).toMatchObject({ supported: 0, competing: 1, twoDays: 1 });
+  days.set('a', '2');
+  expect(traceDossiers(rows, days)([rows[3]], () => 'p')).toMatchObject({
+    supported: 0,
+    competing: 0,
+    twoDays: 0,
+  });
 });
