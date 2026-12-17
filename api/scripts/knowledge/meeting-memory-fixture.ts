@@ -182,6 +182,13 @@ export function memoryTrial() {
         .map((r) => r[0]),
     ]);
   return {
+    available(round: number, visible: ReadonlySet<number>) {
+      return answers[round].filter(([, ids]) => ids.length && ids.every((id) => visible.has(id))).length;
+    },
+    inputs(round: number) {
+      if (!Number.isInteger(round) || round < 0 || round >= tests.length) throw Error('invalid round');
+      return { catalog: [...catalog], history: history(round), questions: [...tests[round]] };
+    },
     update: (round: number, prior: Card[]) =>
       '你为虚构合同维护跨会业务记忆。仅输出 JSON 数组，每份合同一条 [合同字母,中文现状摘要,来源事件编号数组]。每条摘要最多120字，保留对象、角色、范围、验收标准、分支、别称和最新有效交接。保留仍有效的旧证据编号和更改依据，区分被否决的提议、借用、分工与合同移交。仅使用给定历史和新增记录。\n' +
       JSON.stringify({ 目录: catalog, 旧记忆: prior, 新增事件: history(round).slice(-6) }),
@@ -242,7 +249,7 @@ export function memoryTrial() {
       }
       return { complete, read };
     },
-    score(round: number, mode: Mode, cards: Card[], raw: unknown) {
+    score(round: number, mode: Mode, cards: Card[], raw: unknown, visible?: ReadonlySet<number>) {
       const items = ordered(raw);
       const seen = new Set(
         mode === 'blind'
@@ -264,7 +271,7 @@ export function memoryTrial() {
       };
       items.forEach(([, choice, used], i) => {
         const [expected, required] = answers[round][i];
-        const invalid = used.some((t) => !seen.has(t));
+        const invalid = used.some((t) => !seen.has(t) || (visible && !visible.has(t)));
         if (invalid) result.invented++;
         if (required.length) {
           if (choice === expected) {
