@@ -65,7 +65,14 @@ function subjectOf(f: LineFact) {
   return object?.[0] ?? value;
 }
 
-export function assembleIssues(input: LineFact[]) {
+export function assembleIssues(input: LineFact[], boundary?: (f: LineFact) => string | undefined) {
+  const projectOf = (f: LineFact) => boundary?.(f) ?? f.project;
+  // 被取代的决策已退出当前候选，可能只存在于可见账本。缺失历史提示不否决正式替代。
+  const canReplace = (current: LineFact, parent: LineFact) => {
+    const from = projectOf(current),
+      prior = projectOf(parent);
+    return from === prior || (parent.state === 'superseded' && !prior && !from?.startsWith('isolated:'));
+  };
   const records = [...new Map([...input].sort(compare).map((f) => [f.kind + ':' + f.id, f])).values()];
   const decisions = new Map(records.filter((f) => f.kind === 'decision').map((f) => [f.id, f]));
   // 只遍历当前可见集合。遇到循环时不用这条链推断归属。
@@ -85,7 +92,7 @@ export function assembleIssues(input: LineFact[]) {
       }
       seen.add(cursor.id);
       const parent = cursor.supersedes && decisions.get(cursor.supersedes);
-      if (!parent || cursor.project !== parent.project) {
+      if (!parent || !canReplace(cursor, parent)) {
         result = cursor;
         break;
       }
@@ -95,19 +102,40 @@ export function assembleIssues(input: LineFact[]) {
     return result ?? start;
   }
   const groups = new Map<string, { label: string; facts: Map<string, LineFact[]> }>();
+  const corroboration = new Map<string, Set<string>>();
+  const subjectKey = (f: LineFact) => digest([projectOf(f), subjectOf(f)]);
+  if (boundary)
+    for (const f of records) {
+      if (!f.meetingId || canonical(f.text).includes(':')) continue;
+      const key = subjectKey(f);
+      const meetings = corroboration.get(key) ?? new Set<string>();
+      meetings.add(f.meetingId);
+      corroboration.set(key, meetings);
+    }
   for (const source of records) {
     let f = source;
     if (source.kind === 'decision' && source.supersedes) {
       const parent = decisions.get(source.supersedes);
-      if (!parent || source.project !== parent.project || root(source) === source) {
+      if (!parent || !canReplace(source, parent) || root(source) === source) {
         const { supersedes, ...safe } = source;
         f = safe;
       }
     }
     const linked = f.kind === 'decision' ? source : decisions.get(f.implements ?? f.related ?? '');
-    const anchor = linked && (!f.project || !linked.project || f.project === linked.project) ? root(linked) : f;
-    const label = subjectOf(anchor);
-    const key = digest([anchor.project ?? f.project, label || anchor.id]);
+    const anchor =
+      linked && (!projectOf(f) || !projectOf(linked) || projectOf(f) === projectOf(linked))
+        ? root(linked)
+        : f;
+    // 普通冒号前面可能只是机构名或发言人。显式议题字段和有效决策引用仍优先。
+    const full = canonical(anchor.text);
+    const label =
+      boundary &&
+      full.includes(':') &&
+      !/^(议题|主题):/.test(full) &&
+      ![...(corroboration.get(subjectKey(anchor)) ?? [])].some((m) => m !== anchor.meetingId)
+        ? full
+        : subjectOf(anchor);
+    const key = digest([projectOf(anchor) ?? projectOf(f), label || anchor.id]);
     const group = groups.get(key) ?? { label: label || anchor.text, facts: new Map<string, LineFact[]>() };
     const id = factIdentity(f);
     const sources = group.facts.get(id) ?? [];
@@ -126,4 +154,6 @@ export function assembleIssues(input: LineFact[]) {
     })),
   }));
 }
-export type LineIssue = ReturnType<typeof assembleIssues>[number];
+export type LineIssue = ReturnType<typeof assembleIssues>[number] & {
+  basis?: import('./issueGrouping.js').IssueBasis[];
+};

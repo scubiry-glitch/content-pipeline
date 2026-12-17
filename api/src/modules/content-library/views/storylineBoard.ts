@@ -1,4 +1,7 @@
-import {resolveLine} from '../storylines/identity.js';
+import { storylineIssueModel } from '../../../config/storylineIssues.js';
+import { matchIssues, type IssueHint } from '../storylines/issueGrouping.js';
+import { encodeIssues } from '../storylines/issueEncoder.js';
+import { resolveLine } from '../storylines/identity.js';
 import { actionLinks } from '../storylines/actionLinks.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { summarizeLine } from '../storylines/changes.js';
@@ -6,8 +9,13 @@ import { digest, type LineFact } from '../storylines/issues.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import type { KnowledgeProjection } from './projection.js';
 
-type LineRef = { lineId: string; key: string; label: string; ids: string[];
-  decisionLinks?: {id:string;priorId:string;rel:string}[] };
+type LineRef = {
+  lineId: string;
+  key: string;
+  label: string;
+  ids: string[];
+  decisionLinks?: { id: string; priorId: string; rel: string }[];
+};
 const idOf = (fact: LineFact) => fact.kind + ':' + fact.id;
 // 标题只用于分组。引用限定在主线中，旧地址只从仍可见的决策重建。
 function issueReference(lineId: string, sources: LineFact[], current: Set<string>) {
@@ -30,6 +38,7 @@ export function buildBoard(
   now: Date,
   since?: string,
   signalDecisions?: ReadonlyMap<string, string>,
+  matcher?: import('../storylines/issueGrouping.js').IssueMatcher,
 ) {
   // 消歧字段只供内部使用，不进入证据和版本摘要。
   const hints = new Map(raw.map((f) => [idOf(f), f]));
@@ -60,9 +69,10 @@ export function buildBoard(
         return decision?.meetingId === fact.meetingId ? { ...fact, related: id } : fact;
       });
       for (const key of keys) assigned.add(key);
-      const decisionLinks = (links ?? []).filter(edge =>
-        keys.has('decision:' + edge.id) && keys.has('decision:' + edge.priorId));
-      const summary = summarizeLine(facts, now, since);
+      const decisionLinks = (links ?? []).filter(
+        (edge) => keys.has('decision:' + edge.id) && keys.has('decision:' + edge.priorId),
+      );
+      const summary = summarizeLine(facts, now, since, undefined, matcher);
       const current = new Set(summary.current.map((f) => f.id));
       const issues = summary.issues.map((issue) => ({
         ...issue,
@@ -83,7 +93,9 @@ export function buildBoard(
         {
           ...line,
           ...summary,
-          ...(decisionLinks.length ? {decisionLinks, version:digest([summary.version,decisionLinks])} : {}),
+          ...(decisionLinks.length
+            ? { decisionLinks, version: digest([summary.version, decisionLinks]) }
+            : {}),
           issues,
           urgency,
           sourceCount: keys.size,
@@ -105,9 +117,22 @@ export function buildBoard(
     unassigned.map((f) => hints.get(idOf(f))!),
     raw,
   );
-  const version = digest([followUps, items.map((l) => [l.lineId, l.label, l.version]), unassigned]);
+  const alreadyShown = new Set(
+    followUps.flatMap((g) =>
+      g.actions.map((a) => ['decision:' + g.decisionId, 'commitment:' + a.id].sort().join('|')),
+    ),
+  );
+  const reviewIssues =
+    matcher?.review(unassigned).filter((g) => !alreadyShown.has(g.sources.join('|'))) ?? [];
+  const version = digest([
+    ...(reviewIssues.length ? [reviewIssues] : []),
+    followUps,
+    items.map((l) => [l.lineId, l.label, l.version]),
+    unassigned,
+  ]);
   return {
     version,
+    reviewIssues,
     followUps,
     items,
     unassigned,
@@ -124,8 +149,9 @@ export async function readBoard(
   ws: string,
   p: KnowledgeProjection,
   q: { scopeId?: string; since?: string; limit: number; offset: number; first?: string; source?: string },
+  modelRoot = storylineIssueModel(),
 ) {
-  const { readStorylineLedger } = await import('../../meeting-notes/index.js');
+  const { readStorylineLedger, readIssueLinks } = await import('../../meeting-notes/index.js');
   const ledger = await readStorylineLedger(db, ws, q.scopeId ?? null);
   const signalMeetings = [...new Set(p.nodes.flatMap((n) => n.meetingId ?? []))];
   const allowed = new Set(
@@ -158,9 +184,15 @@ export async function readBoard(
   const visibleIds = new Set(visibleLedger.map(idOf));
   for (const node of p.nodes) {
     const kind =
-      node.kind === 'meeting_question' ? 'question' : node.kind === 'meeting_signal' ? node.signalType : node.kind;
-    if (!kind || (node.kind === 'meeting_signal' && (!node.meetingId || !allowed.has(node.meetingId)))) continue;
-    if (['decision', 'question', 'commitment'].includes(kind) && !visibleIds.has(kind + ':' + node.id)) continue;
+      node.kind === 'meeting_question'
+        ? 'question'
+        : node.kind === 'meeting_signal'
+          ? node.signalType
+          : node.kind;
+    if (!kind || (node.kind === 'meeting_signal' && (!node.meetingId || !allowed.has(node.meetingId))))
+      continue;
+    if (['decision', 'question', 'commitment'].includes(kind) && !visibleIds.has(kind + ':' + node.id))
+      continue;
     if (node.reviewReason) reasons.set(kind + ':' + node.id, node.reviewReason);
     sources.set(sourceKey(node), kind + ':' + node.id);
     if (kind !== 'decision' && kind !== 'question' && kind !== 'commitment')
@@ -173,10 +205,37 @@ export async function readBoard(
     decisionLinks: l.decisionLinks,
     ids: l.members.flatMap((m) => sources.get(sourceKey(m)) ?? []),
   }));
-  const board = buildBoard(lines, raw, new Date(), q.since, p.signalDecisions);
-  const resolution=q.first?resolveLine(ws,p.lines,q.first,p.aliases):undefined;
-  const first = board.items.findIndex(i=>i.key===resolution?.line?.key);
-  const choices=resolution?.choices?.flatMap(key=>board.items.filter(i=>i.key===key).map(i=>({lineId:i.lineId,label:i.label})));
+  const hints = new Map<string, IssueHint>();
+  for (const f of raw) {
+    const hint = p.issueHints?.get(idOf(f));
+    if (hint) hints.set(idOf(f), { ...hint, blocked: hint.blocked || f.blockedLink });
+  }
+  const eligible = new Set([...hints].filter(([, h]) => !h.blocked).map(([key]) => key));
+  const links = p.growth ? await readIssueLinks(db, ws, eligible) : new Map<string, string[]>();
+  const encoding = await encodeIssues(
+    ws,
+    p.growth ? modelRoot : undefined,
+    raw.filter((f) => eligible.has(idOf(f))).map((f) => f.text),
+  );
+  for (const f of raw) {
+    const hint = hints.get(idOf(f));
+    if (!hint) continue;
+    hint.links = links.get(idOf(f));
+    hint.vector = encoding.vectors.get(f.text);
+  }
+  const board = buildBoard(
+    lines,
+    raw,
+    new Date(),
+    q.since,
+    p.signalDecisions,
+    p.growth ? matchIssues(raw, hints) : undefined,
+  );
+  const resolution = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;
+  const first = board.items.findIndex((i) => i.key === resolution?.line?.key);
+  const choices = resolution?.choices?.flatMap((key) =>
+    board.items.filter((i) => i.key === key).map((i) => ({ lineId: i.lineId, label: i.label })),
+  );
   if (first > 0) board.items.unshift(...board.items.splice(first, 1));
   const total = board.items.length;
   const meetings = new Set(raw.flatMap((f) => f.meetingId ?? []));
@@ -187,7 +246,9 @@ export async function readBoard(
   return {
     data: {
       ...board,
-      availability:p.availability, choices,
+      issueMode: p.growth ? encoding.mode : undefined,
+      availability: p.availability,
+      choices,
       unassigned: board.unassigned.map((f) => ({ ...f, reviewReason: reasons.get(idOf(f)) })),
       profiles,
       total,

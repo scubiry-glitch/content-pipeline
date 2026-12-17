@@ -89,3 +89,23 @@ export async function readStorylineLedger(
       : {}),
   }));
 }
+
+// 已有同一性和解答关系只支持同题展示，不据此改变决定状态、来源归属或权限。
+export async function readIssueLinks(db: SuggestDb, ws: string, visible: ReadonlySet<string>) {
+  const links = new Map<string, string[]>();
+  if (visible.size < 2) return links;
+  const { rows } = await db.query(
+    `SELECT substr(src_type,4)||':'||src_id AS src,substr(dst_type,4)||':'||dst_id AS dst
+    FROM mn_relations WHERE workspace_id=$1 AND status='active'
+      AND ((rel='same_as' AND src_type=dst_type AND src_type LIKE 'mn.%')
+        OR (rel='resolves' AND src_type='mn.decision' AND dst_type='mn.question'))
+      AND src_id::text=ANY($2::text[]) AND dst_id::text=ANY($2::text[])`,
+    [ws, [...visible].map((k) => k.slice(k.indexOf(':') + 1))],
+  );
+  for (const { src, dst } of rows) {
+    if (!visible.has(src) || !visible.has(dst) || src === dst) continue;
+    if (!links.has(src)) links.set(src, []);
+    links.get(src)!.push(dst);
+  }
+  return links;
+}

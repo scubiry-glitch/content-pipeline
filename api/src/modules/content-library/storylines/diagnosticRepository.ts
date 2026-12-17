@@ -100,7 +100,8 @@ export async function readDiagnosedAggregation(
     };
   });
   const byLine = new Map(lines.map(line => [line.key,line.routeId]));
-  return { inputs, view, catalog, aliases: mergedLineKeys([...stored.values()]), diagnostics: diagnoseGrowth(lines, routes, now), byLine };
+  const excluded = new Set(decisions.filter(e => !e.included).map(sourceKey));
+  return { inputs, view, catalog, excluded, aliases: mergedLineKeys([...stored.values()]), diagnostics: diagnoseGrowth(lines, routes, now), byLine };
 }
 
 export async function readStorylineDiagnostics(

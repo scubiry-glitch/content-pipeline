@@ -137,4 +137,4 @@ export { readMeetingSignals } from './researchSignals.js';
 
 export { pilotMeetings } from './scope/autoScope.js';
 export { readStorylineContext } from './scope/subjectGrowth.js';
-export { readStorylineLedger } from './l3/storylineLedger.js';
+export { readStorylineLedger, readIssueLinks } from './l3/storylineLedger.js';

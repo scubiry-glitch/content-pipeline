@@ -1,3 +1,4 @@
+import { IssueReview, type IssueBasis } from './IssueReview';
 import { IssueGroups } from './IssueGroups';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -35,6 +36,7 @@ export type Line = {
     key: string;
     label: string;
     facts: Fact[];
+    basis?: IssueBasis[];
     issueId?: string;
     issueAliases?: string[];
     evolution?: { meetingCount: number; currentIds: string[]; replacedIds: string[] };
@@ -56,6 +58,8 @@ export type BoardData = {
   version: string;
   totals: { sources: number; assigned: number; actions: number };
   unassigned: Evidence[];
+  issueMode?: 'local' | 'stage' | 'fallback';
+  reviewIssues?: { key: string; sources: string[]; basis: IssueBasis[]; meetingCount: number }[];
   followUps?: { decisionId: string; actions: { id: string; basis: 'implements' | 'turn' | 'agenda' }[] }[];
 };
 type View = 'meeting' | 'knowledge';
@@ -286,6 +290,8 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
           <Rows facts={critical} />
         </details>
       )}
+      {data.issueMode === 'fallback' && <small role="status">本次未使用本地语义模型，已按会议证据归组。</small>}
+      <IssueReview data={data} Rows={Rows} />
       {!!data.profiles?.length && (
         <details>
           <summary>主体与角色变化（{data.profiles.length}）</summary>

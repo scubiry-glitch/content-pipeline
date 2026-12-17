@@ -61,7 +61,7 @@ export async function loadKnowledgeProjection(
   source?: SourceKind,
   meetingOnly = false,
 ) {
-  const { inputs, view, catalog, diagnostics, byLine, aliases } = await readDiagnosedAggregation(
+  const { inputs, view, catalog, diagnostics, byLine, aliases, excluded } = await readDiagnosedAggregation(
     db,
     ws,
     scope,
@@ -165,6 +165,14 @@ export async function loadKnowledgeProjection(
     aliases,
     nodes,
     nodeByKey,
+    // 仅供同一可见投影内的议题归组使用，不作为成员字段返回。
+    issueHints: new Map(records.flatMap(n => {
+      const kind = n.kind === 'meeting_question' ? 'question' : n.kind === 'meeting_signal' ? n.signalType : undefined;
+      if (!kind || !n.meetingId) return [];
+      const key = sourceKey(n);
+      const blocked = !!n.projectConflict || excluded?.has(key) || review.get(key) === 'protected';
+      return [[kind + ':' + n.id, { project: n.project, agendaId: n.agendaId, blocked }] as const];
+    })),
     signalDecisions: new Map(records.flatMap(n =>
       n.kind === 'meeting_signal' && n.decision && !n.projectConflict &&
       ['assumption', 'tension', 'judgment', 'counterfactual'].includes(n.signalType)

@@ -268,3 +268,40 @@ it('跨会决策显示分支、汇合及原文入口，不显示缺失端点',()
   expect(html).toContain('汇合');
   expect(html).not.toContain('hidden');
 });
+
+it('G2 · 待核对组合保留原话、标明依据，不能伪造归线或显示不完整组合', () => {
+  const data: BoardData = {
+    total: 0, items: [], version: '1', totals: { assigned: 0, actions: 0, sources: 2 },
+    unassigned: [
+      { id: 'x', kind: 'question', text: '可否提货？', meetingId: 'm1' },
+      { id: 'y', kind: 'decision', text: '下周出库', meetingId: 'm2' },
+    ],
+    reviewIssues: [{ key: 'g', sources: ['question:x','decision:y'], basis: ['relation'], meetingCount: 2 }],
+  };
+  const render = () => renderToStaticMarkup(<MemoryRouter><BoardContent data={data}/></MemoryRouter>);
+  const html = render();
+  expect(html).toContain('待核对议题');
+  expect(html).toContain('已生效关系');
+  expect(html).toContain('0 / 2 条证据已归线');
+  expect(html).toContain('下周出库');
+  data.unassigned.pop();
+  expect(render()).not.toContain('待核对议题');
+});
+
+it('G2 · 两端都展示跨会非决策议题，标明语义依据并保留各自原文', () => {
+  const facts = ['首批何时装车？', '车队几点来提货？'].map((text,i) => {
+    const q={id:String(i),kind:'question',text,meetingId:'m'+i};
+    return {...q,sources:[q]};
+  });
+  const data: BoardData = { version: 'v', total: 1, totals: {assigned: 2, actions: 0, sources: 2},
+    unassigned: [], items: [{key: 'k',lineId: 'L',label:'提货',version:'v',meetingCount:2,sourceCount:2,stalled:false,
+      attention:[],current:[],changes:[],issues:[{key:'i',label:'车辆到达时间',facts,basis:['semantic']}]}]};
+  for(const view of ['knowledge','meeting'] as const){
+    const html=renderToStaticMarkup(<MemoryRouter><BoardContent data={data} view={view}/></MemoryRouter>);
+    expect(html).toContain('跨 2 场会议');
+    expect(html).toContain('语义相近且有共同业务词');
+    expect(html).toContain('首批何时装车');
+    expect(html).toContain('车队几点来提货');
+    expect(html).not.toContain('决策子议题');
+  }
+});
