@@ -14,6 +14,27 @@ const rev = 'a'.repeat(64);
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGMQMgmrmLUHAAYnAmsO3tV6AAAAAElFTkSuQmCC';
 
 describe('一笺一画：按内容提炼脱敏宋画意象并缓存单卡配画', () => {
+  it('画风放宽：允许远景小小身影或背影，不再一概无人物；文字题跋水印照禁', () => {
+    expect(SONG_CARD_ART_STYLE).toContain('远景小小身影或背影');
+    expect(SONG_CARD_ART_STYLE).toContain('不刻画面目');
+    expect(SONG_CARD_ART_STYLE).not.toContain('无人物');
+    expect(SONG_CARD_ART_STYLE).toMatch(/文字|题跋|水印/u);
+  });
+
+  it('主客对坐、远客身影类定制画意照常进入提示词并保留原有构图约束', () => {
+    const custom = '粉墙月洞门内的庭院，石案两侧主客两个身影相对而坐，案上双盏青瓷茶瓯热气微升，旁植芭蕉与太湖石，午后暖金微光';
+    const scene = composeMomentCardScene({
+      kind: 'echo',
+      title: '他们为什么而来',
+      quote: '真正留住人的是产品。',
+      body: '把视线挪到对方那一侧。',
+      customScene: custom,
+    });
+    expect(scene).toContain(custom);
+    expect(scene).toMatch(/一近一远、虚实对照/u);
+    expect(scene).not.toMatch(/[A-Za-z0-9]/u);
+  });
+
   it('不同内容的信笺提炼出不同的宋画器物与空间意象，且绝不泄露机构名、人名或数字', () => {
     const portalScene = composeMomentCardScene({
       kind: 'echo',

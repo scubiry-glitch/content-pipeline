@@ -118,6 +118,42 @@ describe('GLM 评论句子本身的稿子一律退回，保留规则文案', () 
   });
 });
 
+describe('画意派生规则：图与内容一眼挂钩（content-derived scene v2）', () => {
+  const base = { title: '他们为什么而来', body: '把视线挪到客户那一侧：真正留住人的，是问题被解决了。' };
+
+  it('写作指令携带五条画意规则：核心意象、写状态不写行进、雅词庭院、远景匿名身影、暖光防萧瑟', () => {
+    for (const p of Object.values(momentWritingPrompts)) {
+      expect(p).toContain('一眼可读的意象');
+      expect(p).toMatch(/已至门前|相对而坐|双盏已备/u);
+      expect(p).toMatch(/背影被读作离开|读作离开/u);
+      expect(p).toMatch(/月洞门|粉墙/u);
+      expect(p).toContain('远景小小身影或背影');
+      expect(p).not.toContain('无人物');
+    }
+  });
+
+  it('放行五轮实弹迭代产出的四类画意：远客身影、素白待墨、双盏一稳一待、主客对坐', () => {
+    for (const scene of [
+      '庭院深处一树老梅盛放，一个远客身影立于花前凝望，石径自月洞门蜿蜒而至，午后暖金微光',
+      '长案上一册线装书已翻过数页，余下册页素白待墨，旁置未磨的砚墨与竹笔，窗外天光清朗',
+      '石案上一盏青瓷茶瓯热气已定，另一盏空盏静静覆置案角，茶壶余温未散，光影柔和克制',
+      '粉墙月洞门内的庭院，石案两侧主客两个身影相对而坐，案上双盏青瓷茶瓯热气微升，旁植芭蕉与太湖石，午后暖金微光',
+    ]) {
+      expect(parseMomentWriting(JSON.stringify({ ...base, scene }))).toEqual({ ...base, scene });
+    }
+  });
+
+  it('远景匿名身影放行；正脸人物、机构名、数字画意照旧拦截', () => {
+    for (const badScene of [
+      '一位眉目清晰面带笑意的女子立于月洞门前',
+      '两个游人正走向西湖边的银行大厦',
+      '青瓷茶瓯上刻着二零二六年的字样',
+    ]) {
+      expect(parseMomentWriting(JSON.stringify({ ...base, scene: badScene }))).toBeNull();
+    }
+  });
+});
+
 describe('GLM 同步产出脱敏宋画构图描述 scene', () => {
   const base = { title: '先有数，再动手', body: '先拿到数，判断才有底。下一个决定，手里有它需要的那组数吗？' };
 

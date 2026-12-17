@@ -6,7 +6,7 @@ import { meetingJoin, revision, sourceType, visible } from './sources.js';
 import type { MomentKind } from './types.js';
 
 export const SONG_CARD_ART_STYLE =
-  '宋代院体小景，绢本设色，细笔勾勒，低饱和石青、赭石与温润米白。横幅三比二，物象主次分明，画面通透留白。无人物、文字、题跋、印章字样、水印或边框。';
+  '宋代院体小景，绢本设色，细笔勾勒，低饱和石青、赭石与温润米白。横幅三比二，物象主次分明，画面通透留白。人物仅作远景小小身影或背影，不刻画面目与服饰细节；无文字、题跋、印章字样、水印或边框。';
 
 const CJK_SUPP_MAP: Readonly<Record<string, string>> = Object.freeze({
   '⺂': '乛', '⺇': '几', '⺞': '歹', '⺟': '母', '⺠': '民', '⺡': '氵', '⺰': '纟',
