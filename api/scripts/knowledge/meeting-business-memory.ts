@@ -1,5 +1,6 @@
 import { businessMemory, type LocalEncoder } from '../../src/modules/meeting-notes/scope/businessMemory.js';
 import type { LanguageInput } from '../../src/modules/meeting-notes/scope/projectLanguage.js';
+import { projectAccess } from './meeting-project-access.js';
 import { gradeLinks } from './meeting-business-links.js';
 import { transcriptMentions } from './meeting-project-recall.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
@@ -129,9 +130,11 @@ export async function businessMemoryStudy(
       corroborated: score('corroborated'),
     };
   }
+  const frozen = predict(true, true, true, 'pool');
+  const refreshed = predict(false, true, true, 'pool');
   function run(first: boolean, held = false) {
     const stage = predict(first, held);
-    const body = predict(first, held, true);
+    const body = held ? (first ? frozen : refreshed) : predict(first, held, true);
     return {
       stage: pass(first, stage),
       raw: pass(first, body),
@@ -144,6 +147,7 @@ export async function businessMemoryStudy(
     heldBack = run(false, true);
   return {
     total: input.docs.filter((d) => d.workspace === input.workspace).length,
+    access: projectAccess(input, base, frozen, refreshed),
     first: first.stage,
     back: back.stage,
     heldFirst: heldFirst.stage,

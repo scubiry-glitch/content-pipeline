@@ -200,7 +200,7 @@ export async function businessMemory(
       );
     return entry.get(b)!;
   }
-  return (first: boolean, held = false, original = false, traceProjects = false) => {
+  return (first: boolean, held = false, original = false, traceProjects: boolean | 'pool' = false) => {
     const views = original ? (first ? rawEarly : rawLate) : first ? early : late;
     return docs.map((target, i) => {
       const query = views[i];
@@ -328,7 +328,12 @@ export async function businessMemory(
             traceProjects && kind === 'project'
               ? new Map(
                   episodes
-                    .filter((e) => links.shortlist.includes(e.meeting) && !veto(e.scope))
+                    .filter(
+                      (e) =>
+                        (traceProjects === 'pool'
+                          ? scores.has(e.meeting)
+                          : links.shortlist.includes(e.meeting)) && !veto(e.scope),
+                    )
                     .map((e) => [e.meeting, e.scope]),
                 )
               : undefined,

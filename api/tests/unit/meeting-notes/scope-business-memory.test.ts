@@ -468,3 +468,103 @@ it('does not pick among competing histories or take same-day copies as two witne
     twoDays: 0,
   });
 });
+
+async function accessTrial(x: LanguageInput, target = '3') {
+  const other = x.docs.filter((d) => d.id !== target).map((d) => ({ meeting: d.id, scope: 'z' }));
+  const r = await businessMemoryStudy(
+    x,
+    { first: other, back: other },
+    byBatch,
+    new Set(x.docs.map((d) => d.id)),
+  );
+  return r.access;
+}
+it('keeps the original three sources when their project is registered later even if they fall out of the top three', async () => {
+  const x = data();
+  x.catalog[0].createdAt = '2025-03-08T00:00:00.000000Z';
+  for (const r of x.refs)
+    if (r.scopeId === 'x') r.boundAt = '2025-03-09T' + '0' + r.meetingId + ':00:00.000000Z';
+  const report = await accessTrial(x, '1');
+  expect(report.unnamedFirstBlank).toMatchObject({
+    total: 1,
+    notRegistered: 1,
+    first: { same: 1, possible: 0, hit: 0 },
+    delayed: { possible: 1, hit: 1 },
+    gainedWaiting: 1,
+  });
+  const predict = await businessMemory(x, byBatch, new Set(x.docs.map((d) => d.id)));
+  expect(predict(false, true, true).find((r) => r.meeting === '1')!.links.shortlist).not.toContain('0');
+  expect(JSON.stringify(report)).not.toMatch(/朝花|2025|档案|胶片/);
+});
+it('isolates perfect reordering from binding time and records disagreement for an incorrect nearest project', async () => {
+  const x = data();
+  x.refs[4].scopeId = 'y';
+  const report = await accessTrial(x);
+  expect(report.firstBlank).toMatchObject({
+    total: 1,
+    first: { possible: 1, hit: 0, conflict: 1 },
+    gainedWaiting: 0,
+  });
+});
+it('measures recovery from a new search separately from waiting for the same source', async () => {
+  const x = data();
+  const report = await accessTrial(x, '0');
+  expect(report.firstBlank).toMatchObject({
+    total: 1,
+    first: { possible: 0 },
+    delayed: { possible: 0 },
+    back: { possible: 1 },
+    gainedSearch: 1,
+  });
+});
+it('does not manufacture agreement from absent or multiple project references', async () => {
+  const x = data();
+  x.refs = x.refs.filter((r) => r.meetingId !== '3' || r.kind !== 'project');
+  const report = await accessTrial(x);
+  expect(report.firstBlank).toMatchObject({ total: 1, noReference: 1, first: { possible: 0, unknown: 1 } });
+  expect(report.unnamedFirstBlank.total).toBe(0);
+  x.refs.push(
+    ...['x', 'y'].map((scopeId) => ({ ...x.refs[0], meetingId: '3', scopeId, boundAt: x.docs[3].when })),
+  );
+  expect((await accessTrial(x)).firstBlank).toMatchObject({
+    multiple: 1,
+    first: { possible: 0, unknown: 1 },
+  });
+});
+it('keeps feedback held out and vetoed projects unavailable when projecting later assignments', async () => {
+  const x = data();
+  for (const r of x.refs) if (r.scopeId === 'x' && r.meetingId !== '3') r.boundAt = x.refs[6].boundAt;
+  const report = await accessTrial(x);
+  expect(report.firstBlank).toMatchObject({
+    first: { possible: 0 },
+    delayed: { possible: 0 },
+    back: { possible: 0 },
+  });
+  x.deny = new Set(['3:x']);
+  expect((await accessTrial(x)).backBlank.noReference).toBe(1);
+});
+
+it('keeps a correct but lower ranked source in the pool and reports displacement after refresh', async () => {
+  const x = data();
+  for (const r of x.refs) if (r.kind === 'project' && !['0', '1'].includes(r.meetingId)) r.scopeId = 'y';
+  const a = await accessTrial(x, '1');
+  expect(a.firstBlank).toMatchObject({
+    first: { possible: 1 },
+    delayed: { possible: 1 },
+    back: { possible: 0, pool: 1 },
+    lostSearch: 1,
+  });
+  expect(a.firstBlank.total).toBe(1);
+});
+it('treats the first and back baselines as independent and counts no trigger as an abstention', async () => {
+  const x = data();
+  const r = await businessMemoryStudy(
+    x,
+    { first: [], back: [{ meeting: '1', scope: 'z' }] },
+    byBatch,
+    new Set(),
+  );
+  expect(r.access.firstBlank).toMatchObject({ total: 7, first: { abstain: 7 }, delayed: { abstain: 7 } });
+  expect(r.access.backBlank.total).toBe(6);
+  expect(r.access.backBlank.back.possible).toBeGreaterThan(0);
+});
