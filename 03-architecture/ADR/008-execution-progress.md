@@ -2,7 +2,7 @@
 
 [Scope 阶段复盘](008-scope-retrospective.md) · [架构 v2.1](008-unified-storylines.md) · [目标计划](008-execution-plan.md) · [项目总览](../../PROJECT_STATUS.md)
 
-- 2026-12-18 [会议归属与跟进接口交接](../../04-development/meeting-scope-api-handoff.md)已整理为需求稿。首批建议先隔离手动刷新，再接入按场审核和故事线只读核对。尚未开发或部署，自动化实验仍暂停。
+- 2026-12-18 [会议归属与跟进接口交接](../../04-development/meeting-scope-api-handoff.md)首批 A–E 完成本地实现与 [01–12 验收](../../04-development/meeting-scope-api-acceptance.md)。按场审核、幂等决定、建议刷新隔离与故事线回查已联调。F 留待下一批，S1.4 / S5.2 仍暂停，未部署。
 - 基线 main @ 86040bb0，分支 feat/adr008-unified-storylines。2026-12-16 开始独立演进。
 - [S5.1 本地验收](008-local-acceptance.md)已完成。[S5.2 历史会议回归](008-pilot-plan.md)在 feat/adr008-evidence-budget 分支完成阶段对照后按用户要求暂停。三个工作区 434 场的回放基线为首次 65 场、回标 163 场。原工作区回标 41/45，首次 10/45。S1.4 的逐工作区 95% 门槛和跨工作区独立抽样均未通过。未切换生产路径。
 - ADR-006 的人工抽样、旧引擎退役和租户隔离仍按原计划。ADR-007 已按收窄范围完成。本线不替代上述验收。

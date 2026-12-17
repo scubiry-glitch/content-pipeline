@@ -102,7 +102,10 @@ export async function loadRoutingInputs(
   const resolve = (names: string[], text: string) => [...new Set([...registered(names,text), ...inferred(names,text)])].sort();
   const enabled = policy.rows[0]?.enabled === true;
   // 会议信号默认跟随工作区开关；未设置 = 不加载。已写入的信号成员此时只是隐藏（不在可见候选里），不删。
-  const signalTypes = kinds.includes('meeting_signal') ? (options.signalTypes ?? signalTypesEnabled((config?.paused || outsidePilot) && config.initializedSignals ? false : policy.rows[0]?.signals ?? !!automation?.pilotScopeId)) : [];
+  const configured = options.signalTypes ?? signalTypesEnabled((config?.paused || outsidePilot) && config.initializedSignals ? false : policy.rows[0]?.signals ?? !!automation?.pilotScopeId);
+  const signalTypes = kinds.includes('meeting_signal') ? configured : [];
+  const status=(value:boolean)=>!policy.rows.length?'unknown':value?'enabled':'disabled';
+  const availability={signals:status(configured.length>0),subjects:status(automation?.subjects===true),growth:status(automation?.growth===true)};
   const candidates: RoutingCandidate[] = [];
   if (kinds.includes('document')) {
     // Only cited public candidates are released from the archive phase. Re-check current visibility at read time.
@@ -139,7 +142,10 @@ export async function loadRoutingInputs(
     const questions = await db.query(`SELECT q.id, q.text AS title, q.first_meeting::text AS meeting_id,
         m.title AS meeting, to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at, ${scopeColumns}
       FROM v_question_ledger q LEFT JOIN v_mn_meeting m ON m.workspace_id=q.workspace_id AND m.id::text=q.first_meeting::text
-      WHERE q.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids)) ORDER BY q.id`, [workspaceId, scopeId]);
+      WHERE q.workspace_id=$1 AND ($2::uuid IS NULL OR $2=ANY(q.scope_ids))
+      AND (q.first_meeting IS NULL OR EXISTS(SELECT FROM assets visible WHERE visible.workspace_id=$1 AND visible.id=m.id::text
+        AND visible.is_hidden IS NOT TRUE AND visible.is_deleted IS NOT TRUE AND visible.confidentiality IN ('internal','public')
+        AND visible.metadata->>'archived' IS DISTINCT FROM 'true')) ORDER BY q.id`, [workspaceId, scopeId]);
     for (const row of questions.rows) {
       const scopes = Array.isArray(row.scopes) ? row.scopes.filter((s: unknown) => typeof s === 'string') : [];
       candidates.push({ kind: 'meeting_question', id: row.id, title: row.title, at: row.at,
@@ -196,7 +202,7 @@ export async function loadRoutingInputs(
     return true;
   });
   const { kept, excluded } = gateSignals(visible, enabled);
-  return { rules, profiles, growth: automation?.growth === true, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
+  return { rules, profiles, availability, growth: automation?.growth === true, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
 }
 
 export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[], changed = planSubjectRoutes(rules, candidates).changed) {

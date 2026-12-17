@@ -33,6 +33,7 @@ export interface MeetingText {
 
 export interface Reason {
   signal: Signal;
+  sources?: string[];
   text: string;
   /** 该信号归一后的贡献（0–1） */
   weight: number;
@@ -93,7 +94,7 @@ export function buildSuggestContext(inputs: SuggestInputs): SuggestContext {
   };
 }
 
-type Raw = Map<string, { value: number; text: string }>;
+type Raw = Map<string, { value: number; text: string; sources?: string[] }>;
 
 function mentionSignal(ctx: SuggestContext, m: MeetingText): Raw {
   const out: Raw = new Map();
@@ -142,14 +143,14 @@ function peopleSignal(ctx: SuggestContext, m: MeetingText): Raw {
   for (const [sid, d] of detail) {
     const names = [...d.persons].sort(byText).map((p) => ctx.personNames[p] ?? '未命名');
     const who = names.length > 3 ? `${names.slice(0, 3).join('、')} 等 ${names.length} 人` : names.join('、');
-    out.set(sid, { value: d.value, text: `参会人 ${who} 参加过该分组的 ${d.meetings.size} 场会议` });
+    out.set(sid, { value: d.value, sources:[...d.meetings].sort(), text: `参会人 ${who} 参加过该分组的 ${d.meetings.size} 场会议` });
   }
   return out;
 }
 
 function storylineSignal(ctx: SuggestContext, m: MeetingText): Raw {
   const out: Raw = new Map();
-  const parts = new Map<string, { value: number; best: { value: number; text: string }; lines: number }>();
+  const parts = new Map<string, { value: number; best: { value: number; text: string }; lines: number; sources:Set<string> }>();
   for (const i of ctx.linesByMeeting.get(m.id) ?? []) {
     const line = ctx.lines[i];
     const mine = line.meetingIds.filter((x) => x === m.id).length;
@@ -171,14 +172,15 @@ function storylineSignal(ctx: SuggestContext, m: MeetingText): Raw {
     for (const [sid, n] of dist) {
       const value = (mine * n) / Math.max(1, total);
       const text = `问题所在故事线「${line.label}」里 ${distinct.get(sid)!.size}/${boundOthers.size} 场已归类会议属于该分组`;
-      const p = parts.get(sid) ?? parts.set(sid, { value: 0, best: { value: -1, text }, lines: 0 }).get(sid)!;
+      const p = parts.get(sid) ?? parts.set(sid, { value: 0, best: { value: -1, text }, lines: 0, sources:new Set<string>() }).get(sid)!;
       p.value += value;
       p.lines += 1;
+      distinct.get(sid)?.forEach(id=>p.sources.add(id));
       if (value > p.best.value) p.best = { value, text };
     }
   }
   for (const [sid, p] of parts)
-    out.set(sid, { value: p.value, text: p.lines > 1 ? `${p.best.text}（另有 ${p.lines - 1} 条线）` : p.best.text });
+    out.set(sid, { value: p.value, sources:[...p.sources].sort(), text: p.lines > 1 ? `${p.best.text}（另有 ${p.lines - 1} 条线）` : p.best.text });
   return out;
 }
 
@@ -201,7 +203,7 @@ export function scoreMeeting(ctx: SuggestContext, m: MeetingText): ScopeScore[] 
       const weight = r.value / max;
       const s = scores.get(sid) ?? scores.set(sid, { scopeId: sid, kind: scope.kind, score: 0, reasons: [] }).get(sid)!;
       s.score += weight;
-      s.reasons.push({ signal, text: r.text, weight });
+      s.reasons.push({ signal, text: r.text, ...(r.sources?{sources:r.sources}:{}), weight });
     }
   }
   for (const s of scores.values()) s.reasons.sort((a, b) => b.weight - a.weight);

@@ -1,3 +1,4 @@
+import {resolveLine} from '../storylines/identity.js';
 import { actionLinks } from '../storylines/actionLinks.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { summarizeLine } from '../storylines/changes.js';
@@ -168,7 +169,9 @@ export async function readBoard(
     ids: l.members.flatMap((m) => sources.get(sourceKey(m)) ?? []),
   }));
   const board = buildBoard(lines, raw, new Date(), q.since, p.signalDecisions);
-  const first = board.items.findIndex((i) => i.lineId === q.first || i.key === q.first);
+  const resolution=q.first?resolveLine(ws,p.lines,q.first,p.aliases):undefined;
+  const first = board.items.findIndex(i=>i.key===resolution?.line?.key);
+  const choices=resolution?.choices?.flatMap(key=>board.items.filter(i=>i.key===key).map(i=>({lineId:i.lineId,label:i.label})));
   if (first > 0) board.items.unshift(...board.items.splice(first, 1));
   const total = board.items.length;
   const meetings = new Set(raw.flatMap((f) => f.meetingId ?? []));
@@ -179,6 +182,7 @@ export async function readBoard(
   return {
     data: {
       ...board,
+      availability:p.availability, choices,
       unassigned: board.unassigned.map((f) => ({ ...f, reviewReason: reasons.get(idOf(f)) })),
       profiles,
       total,

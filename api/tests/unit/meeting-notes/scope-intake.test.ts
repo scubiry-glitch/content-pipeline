@@ -45,13 +45,13 @@ function database(policy: object) {
 }
 it('skips paused, disabled, unready and pilot workspaces without loading documents', async () => {
   for (const p of [{ paused: true }, { automatic: false }, { ready: false }, { limited: true }]) {
-    const h = database({ automatic: true, ready: true, ...p });
+    const h = database({ automatic: true, intake:true, ready: true, ...p });
     await classifyIntake(ws, [id], h.tx as never);
     expect(h.query).toHaveBeenCalledTimes(1);
   }
 });
 it('never reconciles other meetings or withdraws tags when an import event is redelivered', async () => {
-  const h = database({ automatic: true, ready: true });
+  const h = database({ automatic: true, intake:true, ready: true });
   await classifyIntake(ws, ['invalid', id, id], h.tx as never);
   const calls = h.query.mock.calls;
   const read = calls.find(([sql]) => sql.includes('FROM v_mn_meeting v JOIN assets'))!;

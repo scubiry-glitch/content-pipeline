@@ -1,3 +1,4 @@
+import {ScopeInbox} from '../../../prototype/meeting/ScopeInbox';
 import { CalendarDays, ChevronRight, CircleHelp, Clock3, Lightbulb } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { MeetingTodayBucket, MeetingTodayItem, MeetingTodayStats } from '../../../api/meetingNotes';
@@ -141,6 +142,7 @@ function TodayView({ date, workspace }: { date: Date; workspace: string }) {
     <div className="mt-content">
       <header>
         <div className="mt-context">{calendar.format(date)} <span>·</span> {workspace} · 全库</div>
+        <ScopeInbox/>
         <h1>今天先跟进什么</h1>
         {stats.status === 'ready' && <p className="mt-summary">
           {stats.data.commitments.total} 项承诺待跟进，{stats.data.openQuestions.total} 个问题未解决。

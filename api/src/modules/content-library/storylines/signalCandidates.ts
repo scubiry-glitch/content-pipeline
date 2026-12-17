@@ -43,6 +43,8 @@ export async function loadSignalCandidates(
       ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')
         AND (${ownScope}) ORDER BY s.name) AS scopes
     FROM ${source.table} x JOIN v_mn_meeting m ON m.workspace_id=$1 AND m.id::text=x.${source.meeting}::text
+    JOIN assets a ON a.workspace_id=$1 AND a.id=m.id::text AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
+      AND a.confidentiality IN ('internal','public') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
     WHERE ($2::uuid IS NULL OR ${inScope})${source.lifecycle ? " AND x.node_status='active'" : ''}${source.valid ? ` AND ${source.valid}` : ''}
     ORDER BY x.id::text`;
   const rows = await db.query(sql, [workspaceId, scopeId]);

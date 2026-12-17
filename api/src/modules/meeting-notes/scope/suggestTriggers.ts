@@ -1,3 +1,4 @@
+import { visibleAsset } from './visibility.js';
 import { publish } from '../../../kernel/events/index.js';
 import { pilotMeetings, reconcileTags } from './autoScope.js';
 // ADR-006 阶段 2b：分组建议的两个触发点
@@ -5,6 +6,7 @@ import { pilotMeetings, reconcileTags } from './autoScope.js';
 //   · 每日故事线重整之后（jobs/registry.ts 的 storyline-reorg 任务）→ 逐个工作区全量刷新
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import {
+  SuggestionError,
   refreshScopeSuggestions,
   type LineLoader,
   type SuggestDb,
@@ -33,25 +35,37 @@ export async function refreshWorkspaceSuggestions(
 ) {
   const tx = deps.tx ?? withWorkspaceTx;
   // 分类和建议分开提交，第二个事务重新检查试点集合。
-  await tx(ws, async (db) => {
-    const p = await scopePolicy(db, ws);
-    if (p?.automatic !== true || p.paused === true || !p.ready) return;
-    if (p.limited && typeof p.pilot !== 'string') return;
-    await reconcileTags(db, ws, p.limited ? p.pilot : undefined);
-  });
+  if (opts.source !== 'manual')
+    await tx(ws, async (db) => {
+      const p = await scopePolicy(db, ws);
+      if (p?.automatic !== true || p.backfill !== true || p.paused === true || !p.ready) return;
+      if (p.limited && typeof p.pilot !== 'string') return;
+      await reconcileTags(db, ws, p.limited ? p.pilot : undefined);
+    });
   return tx(ws, async (db) => {
     const p = await scopePolicy(db, ws);
-    let meetingIds = opts.meetingIds;
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['scope-automation:' + ws]);
+    let meetingIds = opts.meetingIds && [...new Set(opts.meetingIds.map((id) => id.toLowerCase()))];
+    if (opts.source === 'manual' && meetingIds) {
+      const allowed = await db.query(
+        `SELECT v.id FROM v_mn_meeting v JOIN assets a ON a.id=v.id AND a.workspace_id=$1
+        WHERE v.workspace_id=$1 AND v.id=ANY($2::text[]) AND ${visibleAsset('a')} FOR SHARE OF a`,
+        [ws, meetingIds],
+      );
+      if (allowed.rows.length !== meetingIds.length) throw new SuggestionError('NOT_FOUND', '会议不可用');
+    }
+    const empty = { meetings: 0, suggested: 0, written: 0, removed: 0, rows: [] };
+    if (p?.paused === true) return empty;
     if (p?.limited) {
       const allowed = await pilotMeetings(db, ws, p.pilot);
-      meetingIds = allowed.filter((id) => !opts.meetingIds || opts.meetingIds.includes(id));
-      if (!meetingIds.length || p.paused)
-        return { meetings: 0, suggested: 0, written: 0, removed: 0, rows: [] };
+      meetingIds = allowed.filter((id) => !meetingIds || meetingIds.includes(id));
+      if (!meetingIds.length) return empty;
     }
-    if (p?.growth === true && p.paused !== true) {
+    if (opts.source !== 'manual' && p?.growth === true && p.paused !== true) {
       const { recordStorylineGrowth } = await import('../../content-library/index.js');
       await recordStorylineGrowth(db, ws);
     }
+    if (p?.suggestions === false) return empty;
     return refreshScopeSuggestions(db, ws, {
       source: opts.source,
       apply: true,
@@ -66,6 +80,9 @@ export async function scopePolicy(db: SuggestDb, ws: string) {
     await db.query(
       `SELECT
     settings#>'{storylineAutomation,scopes}' AS automatic,
+    settings#>'{storylineAutomation,intake}' AS intake,
+    settings#>'{storylineAutomation,backfill}' AS backfill,
+    settings#>'{storylineAutomation,suggestions}' AS suggestions,
     settings#>'{storylineAutomation,growth}' AS growth,
     settings#>'{storylineAutomation,paused}' AS paused,
     settings#>'{storylineAutomation,pilotScopeId}' AS pilot,
@@ -83,7 +100,12 @@ const feedbackEvent = 'mn.scope.feedback';
 async function canRecheck(db: SuggestDb, ws: string) {
   const p = await scopePolicy(db, ws);
   return (
-    p?.automatic === true && p.paused !== true && p.limited === false && p.ready === true && p.outbox === true
+    p?.automatic === true &&
+    p.backfill === true &&
+    p.paused !== true &&
+    p.limited === false &&
+    p.ready === true &&
+    p.outbox === true
   );
 }
 

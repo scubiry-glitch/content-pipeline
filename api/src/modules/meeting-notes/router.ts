@@ -155,6 +155,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       // request.url 包含 query string, 先剥掉
       const fullUrl = (request.url || '').split('?')[0];
       // 去掉挂载 prefix; 保险起见允许任意前缀, 用 indexOf 查找最后一个集合段
+      // Review routes enforce strict workspace visibility in the same snapshot as the response.
+      if (/\/meetings\/[^/]+\/scope-(review|decisions)$/.test(fullUrl)) return;
       const seg = fullUrl.split('/').filter(Boolean); // [api, v1, meeting-notes, meetings, <id>, detail?]
       const idxId = seg.indexOf(id);
       if (idxId <= 0) return;
@@ -302,8 +304,8 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
            ) AS duration_min,
            (SELECT row_to_json(rr) FROM (
              SELECT id, state, axis, finished_at, error_message
-             FROM mn_runs WHERE scope_kind='meeting' AND scope_id::text = a.id::text
-             ORDER BY created_at DESC LIMIT 1
+             FROM mn_runs WHERE workspace_id=a.workspace_id AND module='mn' AND scope_kind='meeting' AND scope_id::text = a.id::text
+             ORDER BY created_at DESC,id DESC LIMIT 1
            ) rr) AS last_run,
            COALESCE(
              (SELECT json_agg(json_build_object(
@@ -311,7 +313,7 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
              ) ORDER BY sm.bound_at DESC)
              FROM mn_scope_members sm
             JOIN mn_scopes s ON s.id::text = sm.scope_id::text
-             WHERE sm.meeting_id::text = a.id::text),
+             WHERE sm.meeting_id::text = a.id::text AND sm.workspace_id=a.workspace_id AND s.workspace_id=a.workspace_id AND s.status='active'),
              '[]'::json
            ) AS scope_bindings
          FROM assets a
@@ -1501,64 +1503,6 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
       const ok = await engine.scopes.delete(id);
       if (!ok) { reply.status(404); return { error: 'Not Found' }; }
       return { success: true };
-    });
-
-    // Scope membership
-    fastify.post('/scopes/:id/bindings', { preHandler: authenticate }, async (request, reply) => {
-      const { id } = request.params as { id: string };
-      const body = request.body as { meetingId?: string; reason?: string; replace?: boolean };
-      if (!body?.meetingId) {
-        reply.status(400);
-        return { error: 'Bad Request', message: 'meetingId is required' };
-      }
-      await engine.scopes.bindMeeting(id, body.meetingId, { reason: body.reason, replace: body.replace });
-      return { success: true };
-    });
-
-    fastify.delete('/scopes/:id/bindings/:meetingId', { preHandler: authenticate }, async (request, reply) => {
-      const { id, meetingId } = request.params as { id: string; meetingId: string };
-      const ok = await engine.scopes.unbindMeeting(id, meetingId);
-      if (!ok) { reply.status(404); return { error: 'Not Found' }; }
-      return { success: true };
-    });
-
-    fastify.get('/scopes/:id/meetings', { preHandler: authenticate }, async (request) => {
-      const { id } = request.params as { id: string };
-      const meetingIds = await engine.scopes.listMeetings(id);
-      if (meetingIds.length === 0) return { meetingIds, items: [] };
-      const r = await engine.deps.db.query(
-        `SELECT a.id::text AS id,
-                COALESCE(a.title, a.metadata->>'title', 'Untitled') AS title,
-                a.metadata->>'meeting_kind' AS meeting_kind,
-                COALESCE(a.metadata->>'occurred_at', a.metadata->'analysis'->>'date') AS occurred_at,
-                a.created_at,
-                COALESCE((a.metadata->>'archived')::boolean, false) AS archived
-           FROM assets a
-          WHERE a.id::text = ANY($1::text[])
-          ORDER BY COALESCE(a.metadata->>'occurred_at', a.metadata->'analysis'->>'date', a.created_at::text) DESC`,
-        [meetingIds],
-      );
-      return { meetingIds, items: r.rows };
-    });
-
-    /**
-     * GET /meetings/:id/scope-bindings
-     * 该会议被绑到了哪些 scope（project/client/topic/library）。
-     * Participants 手动合并到项目人物的 UI 用：拿到本会议所属的 project scope
-     * 后再调 GET /scopes/:scopeId/people 取候选合并目标。
-     */
-    fastify.get('/meetings/:id/scope-bindings', { preHandler: authenticate }, async (request) => {
-      const { id } = request.params as { id: string };
-      if (!UUID_RE.test(id)) return { items: [] };
-      const r = await engine.deps.db.query(
-        `SELECT s.id::text AS "scopeId", s.kind, s.name, s.slug, sm.bound_at
-           FROM mn_scope_members sm
-           JOIN mn_scopes s ON s.id::text = sm.scope_id::text
-          WHERE sm.meeting_id::text = $1
-          ORDER BY sm.bound_at DESC`,
-        [id],
-      );
-      return { items: r.rows };
     });
 
     /**

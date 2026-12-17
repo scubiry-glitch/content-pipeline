@@ -5,8 +5,8 @@ import { Pending, useRead } from '../../apps/knowledge/useKnowledgeRead';
 import { ReviewSummary } from './ReviewSummary';
 import { Icon } from './_atoms';
 
-function ReplaceGroup({ row, onCancel, onSave, busy }: {
-  row: ScopeSuggestion; onCancel: () => void; onSave: (scopeId: string, name: string) => void; busy: boolean;
+export function ReplaceGroup({ row, onCancel, onSave, busy }: {
+  row: Pick<ScopeSuggestion,'kind'|'scopeId'>; onCancel: () => void; onSave: (scopeId: string, name: string) => void; busy: boolean;
 }) {
   const [target, setTarget] = useState('');
   const result = useRead(useCallback((signal: AbortSignal) => meetingNotesApi.replacementScopes(row.kind, signal), [row.kind]));
@@ -22,7 +22,7 @@ function ReplaceGroup({ row, onCancel, onSave, busy }: {
         </select>
       </label> : <Pending error={result?.error} />}
       <div className="review-actions">
-        <button className="review-button primary" disabled={busy || !chosen} onClick={() => chosen && onSave(chosen.id, chosen.name)}>确认更换并绑定</button>
+        <button className="review-button primary" disabled={busy || !chosen} onClick={() => chosen && onSave(chosen.id, chosen.name)}>{row.scopeId?'确认更换并绑定':'确认绑定'}</button>
         <button className="review-button quiet" disabled={busy} onClick={onCancel}>取消</button>
       </div>
     </div>

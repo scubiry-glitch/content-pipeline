@@ -1,4 +1,5 @@
-import type { SuggestDb } from './suggestRepository.js';
+import {visibleMeeting} from './visibility.js';
+import { SuggestionError,type SuggestDb } from './suggestRepository.js';
 // scope/scopeService.ts — mn_scopes + mn_scope_members CRUD
 //
 // Scope = project / client / topic 三种聚合容器（参见 migration 001）
@@ -73,7 +74,7 @@ function mapScope(row: Record<string, any>): ScopeRow {
 }
 
 export class ScopeService {
-  constructor(private readonly deps: MeetingNotesDeps) {}
+  constructor(private readonly deps: MeetingNotesDeps,private readonly expectedProjectId?:string) {}
 
   async list(filter: { kind?: ScopeKind; status?: ScopeStatus; workspaceId?: string; dirty?: boolean } = {}): Promise<ScopeRow[]> {
     const where: string[] = [];
@@ -197,6 +198,11 @@ export class ScopeService {
   // Membership (scope × meeting)
   // ============================================================
 
+  async bindTopic(ws:string,id:string,meetingId:string,actor:string,reason?:string){
+        await this.deps.db.query(`INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id,bound_by,reason)
+         VALUES($1,$2,$3,$4,$5) ON CONFLICT(scope_id,meeting_id) DO NOTHING`,[ws,id,meetingId,actor,reason??null]);
+  }
+
   async bindMeeting(
     scopeId: string,
     meetingId: string,
@@ -245,18 +251,27 @@ export class ScopeService {
     actor?: string,
     reason?: string,
   ) {
-    if (!ws || !reason || (reason !== 'suggestion-accepted' && !reason.startsWith('suggestion-replaced:')))
+    if (!ws || !reason || (reason !== 'review-assigned' && reason !== 'suggestion-accepted' && !reason.startsWith('suggestion-replaced:')))
       throw Error('invalid scope confirmation');
     const db = this.deps.db;
     const selected = await db.query(
       `SELECT s.kind FROM mn_scopes s JOIN v_mn_meeting v ON v.workspace_id=$1 AND v.id=$3::text
-       WHERE s.workspace_id=$1 AND s.id=$2 AND s.status='active' AND s.kind IN ('project','client')
+       WHERE s.workspace_id=$1 AND s.id=$2 AND ${visibleMeeting('$3')} AND s.status='active' AND s.kind IN ('project','client')
        FOR NO KEY UPDATE OF s`,
       [ws, scopeId, meetingId],
     );
-    if (!selected.rows.length) throw Error('scope confirmation unavailable');
+    if (!selected.rows.length) throw new SuggestionError('NOT_FOUND','目标不可用');
+    const blocked=await db.query(`SELECT 1 WHERE
+      (SELECT event FROM mn_scope_tag_events WHERE workspace_id=$1 AND meeting_id=$2 AND scope_id=$3 ORDER BY id DESC LIMIT 1)='excluded'
+      OR EXISTS(SELECT FROM mn_scope_suggestions WHERE workspace_id=$1 AND meeting_id=$2 AND scope_id=$3 AND state='rejected')`,[ws,meetingId,scopeId]);
+    if(blocked.rows.length)throw new SuggestionError('INVALID_TARGET','目标已排除');
     const changed = [scopeId];
     if (selected.rows[0].kind === 'project') {
+      const current=await db.query(`SELECT s.id,s.metadata->>'locked' AS locked FROM mn_scope_members m
+        JOIN mn_scopes s ON m.scope_id=s.id AND s.workspace_id=$1
+        WHERE m.workspace_id=$1 AND m.meeting_id=$2 AND s.kind='project' AND s.status='active' FOR UPDATE OF m,s`,[ws,meetingId]);
+      if(current.rows.length>1||current.rows.some(p=>p.locked==='true'||(p.id!==scopeId&&p.id!==this.expectedProjectId)))
+        throw new SuggestionError('PROJECT_CONFLICT','请先核对现有项目');
       const old = await db.query(
         `DELETE FROM mn_scope_members m USING mn_scopes s
          WHERE m.workspace_id=$1 AND s.workspace_id=$1 AND m.scope_id=s.id AND s.kind='project'
@@ -270,8 +285,7 @@ export class ScopeService {
        VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (scope_id,meeting_id) DO UPDATE
        SET bound_by=excluded.bound_by, reason=excluded.reason, bound_at=now()
-       WHERE mn_scope_members.workspace_id=$1 AND mn_scope_members.bound_by IS NULL
-       AND mn_scope_members.reason='adr008:classification:v1'`,
+       WHERE mn_scope_members.workspace_id=$1 AND mn_scope_members.bound_by IS NULL AND mn_scope_members.reason='adr008:classification:v1'`,
       [ws, scopeId, meetingId, actor ?? null, reason],
     );
     await db.query(

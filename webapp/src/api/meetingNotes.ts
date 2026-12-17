@@ -178,12 +178,12 @@ async function jget<T>(path: string, signal?: AbortSignal): Promise<T> {
   return r.json();
 }
 
-async function jpost<T>(path: string, body?: any): Promise<T> {
+async function jpost<T>(path: string, body?: any, key?: string): Promise<T> {
   const hasBody = body !== undefined && body !== null;
   const r = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     credentials: 'include',
-    headers: hasBody ? jsonHeaders() : authHeader(),
+    headers: key ? { ...jsonHeaders(), 'Idempotency-Key': key } : hasBody ? jsonHeaders() : authHeader(),
     body: hasBody ? JSON.stringify(body) : undefined,
   });
   if (!r.ok) await throwHttpError('POST', path, r);
@@ -282,7 +282,97 @@ export interface ScopeSuggestion extends SuggestionChoice {
   reasons: { text: string }[];
 }
 
+type ResponseView<T> = { data: T; meta: import('../shared/viewMeta').ViewMeta };
+type ScopeKindReview = 'project' | 'client';
+type AnalysisStatus = {
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'missing';
+  runId: string | null;
+  stale: boolean;
+};
+type Summary = { id: string; name: string };
+type MeetingSummary = { meetingId: string; title: string; meetingDate: string | null };
+export type ScopeAction = {
+  kind: ScopeKindReview;
+  action: 'assign' | 'replace' | 'accept' | 'reject' | 'defer' | 'resume';
+  suggestionId?: string;
+};
+export type ScopeDecision = ScopeAction & {
+  scopeId?: string;
+  reviewVersion: string;
+  expectedProjectId?: string;
+  reasonCode?:
+    | 'confirmed_work'
+    | 'only_mentioned'
+    | 'shared_team'
+    | 'handover'
+    | 'insufficient_evidence'
+    | 'other';
+};
+type ReviewState = {
+  reviewVersion: string;
+  deferredKinds: ScopeKindReview[];
+  bindings: {
+    scopeId: string;
+    name: string;
+    kind: ScopeKindReview;
+    origin: 'manual' | 'automatic' | 'unknown';
+    locked: boolean;
+  }[];
+};
+type ScopeReview = ReviewState & {
+  meeting: MeetingSummary;
+  analysis: AnalysisStatus;
+  allowedActions: ScopeAction[];
+  conflicts: { code: string; suggestionIds: string[]; evidenceIds: string[] }[];
+  suggestions: {
+    kind: ScopeKindReview;
+    id: string;
+    scopeId: string;
+    name: string;
+    rank: number;
+    score: number;
+    reasons: { signal: string; text: string; weight: number }[];
+    evidenceIds: string[];
+  }[];
+  evidence: {
+    id: string;
+    meetingId: string;
+    sourceId: string;
+    type: string;
+    anchors: number[];
+    occurredAt: string | null;
+    excerpt: string | null;
+    stance: string;
+  }[];
+};
+type Inbox = {
+  counts: Record<string, number>;
+  total: number;
+  limit: number;
+  offset: number;
+  items: (MeetingSummary & {
+    analysis: AnalysisStatus;
+    project: Summary | null;
+    clients: Summary[];
+    pending: Record<ScopeKindReview, number>;
+    flags: string[];
+    deferredKinds: ScopeKindReview[];
+  })[];
+};
 export const meetingNotesApi = {
+  scopeInbox: (filter: string, q: string, offset: number, signal: AbortSignal) =>
+    jget<ResponseView<Inbox>>(
+      '/scope-inbox?' + new URLSearchParams({ filter, q, offset: String(offset) }),
+      signal,
+    ),
+  scopeReview: (id: string, signal: AbortSignal) =>
+    jget<ResponseView<ScopeReview>>('/meetings/' + id + '/scope-review', signal),
+  scopeDecision: (id: string, d: ScopeDecision, key: string) =>
+    jpost<
+      ResponseView<
+        ReviewState & { decisionId: string; meetingId: string; action: string; feedback: 'disabled' | 'queued' }
+      >
+    >('/meetings/' + id + '/scope-decisions', d, key),
   archiveStatus: () => jget<MeetingArchiveStatus>('/archive/status'),
   scopeCandidates: (signal: AbortSignal) => jget<{ items: {id: string; name: string; kind: 'project'|'client'; parentId: string|null; meetings: string[]}[] }>('/scope-candidates', signal),
   decideCandidate: (id: string, action: string, scopeId?: string) =>
@@ -994,8 +1084,8 @@ export const meetingNotesApi = {
   updateScope: (id: string, body: { name?: string; status?: 'active' | 'archived'; description?: string; stewardPersonIds?: string[]; metadata?: Record<string, unknown> }) =>
     jput<any>(`/scopes/${id}`, body),
   deleteScope: (id: string) => jdelete<{ success: boolean }>(`/scopes/${id}`),
-  bindMeeting: (scopeId: string, meetingId: string, reason?: string) =>
-    jpost<any>(`/scopes/${scopeId}/bindings`, { meetingId, reason }),
+  bindMeeting: (scopeId: string, meetingId: string, reason?: string, expectedProjectId?: string) =>
+    jpost<any>(`/scopes/${scopeId}/bindings`, { meetingId, reason, expectedProjectId }),
   listScopeMeetings: (scopeId: string) => jget<{
     meetingIds: string[];
     items?: Array<{

@@ -37,7 +37,7 @@ export async function classifyIntake(
   await tx(ws, async (db) => {
     const p = await scopePolicy(db, ws);
     // Pilot membership is pre-existing and manual. Never extend that boundary at intake.
-    if (p?.automatic !== true || p.paused === true || !p.ready || p.limited) return;
+    if (p?.automatic !== true || p.intake !== true || p.paused === true || !p.ready || p.limited) return;
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['scope-automation:' + ws]);
     const raw = await db.query(
       `SELECT v.id,coalesce(a.metadata->>'originalTitle',CASE WHEN a.metadata->>'titleSource' IS DISTINCT FROM 'summary' THEN a.title END,'') AS title,coalesce(left(a.content,16384),'') AS text,

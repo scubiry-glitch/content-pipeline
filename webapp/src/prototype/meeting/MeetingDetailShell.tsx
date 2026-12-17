@@ -1,3 +1,4 @@
+import {ScopeInbox} from './ScopeInbox';
 // MeetingDetailShell — /meeting/:id/{a,b,c} 的外层
 // 顶栏显示 meeting 元数据 + A/B/C tab 切换 + 导航回库
 // 真正内容由子路由 VariantEditorial / VariantThreads / VariantReview 提供
@@ -429,6 +430,7 @@ export function MeetingDetailShell() {
                 >Claude CLI</span>
               )}
             </>}
+            {canUseLive&&<ScopeInbox id={id} onChange={()=>setRetry(n=>n+1)}/>}
             <VersionsButton meetingId={id} disabled={!UUID_RE.test(id) || apiState !== 'ok'} iconOnly={isMobile} />
             <AskButton label={isMobile ? '问' : '提问'} title="就这场会提问"
               style={{ padding: '5px 12px', fontSize: 13, borderRadius: 'var(--ui-radius)', fontWeight: 600 }} />

@@ -27,7 +27,7 @@ function fakeDb(fixture: Partial<Record<'scopes' | 'bindings' | 'participants' |
       calls.push({ sql, params });
       if (sql.includes("to_regclass('mn_scope_suggestions')")) return { rows: [{ ready: fixture.ready ?? true }] };
       if (sql.includes('FROM mn_scopes s') && sql.includes('kernel_registry_entries')) return { rows: fixture.scopes ?? [] };
-      if (sql.includes('FROM mn_scope_members')) return { rows: fixture.bindings ?? [] };
+      if (sql.includes('FROM mn_scope_members m JOIN mn_scopes')) return { rows: fixture.bindings ?? [] };
       if (sql.includes('FROM mn_meeting_participants')) return { rows: fixture.participants ?? [] };
       if (sql.includes('FROM v_question_ledger')) return { rows: fixture.questions ?? [] };
       if (sql.includes('left(coalesce(a.content')) return { rows: fixture.meetings ?? [] };
@@ -48,7 +48,7 @@ const scopes = [
 ];
 const noLines = async () => ({ lines: [] });
 const writes = (db: ReturnType<typeof fakeDb>) =>
-  db.calls.filter((c) => /^\s*(INSERT|DELETE|UPDATE)/.test(c.sql)).map((c) => c.sql.trim().split(/\s+/).slice(0, 3).join(' '));
+  db.calls.filter((c) => /^\s*(INSERT|DELETE|UPDATE)/.test(c.sql)).map((c) => c.sql.trim().replace('mn_scope_suggestions g SET','mn_scope_suggestions SET').split(/\s+/).slice(0, 3).join(' '));
 
 describe('loadSuggestInputs', () => {
   it('别名去掉 slug 形式与单字；故事线成员按问题映射回会议', async () => {

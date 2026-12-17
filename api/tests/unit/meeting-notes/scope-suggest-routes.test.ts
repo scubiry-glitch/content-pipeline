@@ -114,7 +114,7 @@ describe('分组建议接口', () => {
     triggers.refreshWorkspaceSuggestions.mockResolvedValue({ meetings: 1, suggested: 1, written: 2, removed: 0, rows: [{}, {}] });
     const res = await (await app()).inject({ method: 'POST', url: '/scope-suggestions/refresh', payload: { meetingIds: [M1] } });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ meetings: 1, suggested: 1, written: 2, removed: 0 });
+    expect(res.json()).toMatchObject({ meta: {display_state:'ok'}, meetings: 1, suggested: 1, written: 2, removed: 0 });
     expect(triggers.refreshWorkspaceSuggestions).toHaveBeenCalledWith(WS, { source: 'manual', meetingIds: [M1] });
   });
 
@@ -147,4 +147,22 @@ describe('分组建议接口', () => {
     expect(res.statusCode).toBe(403);
     expect(repo.listScopeSuggestions).not.toHaveBeenCalled();
   });
+});
+
+it('收件箱空集、降级、无权与读取失败使用不同契约',async()=>{
+ const a=await app();
+ tx.query.mockReset().mockResolvedValueOnce({rows:[]});
+ const empty=await a.inject('/scope-inbox');
+ expect(empty.json()).toMatchObject({data:{total:0},meta:{display_state:'empty'}});
+ expect(empty.headers['cache-control']).toBe('no-store');
+ tx.query.mockResolvedValueOnce({rows:[{meetingId:M1,bindings:[],events:[],decisions:[],analysis:{state:'missing',runId:null},
+  choices:[{id:SID,state:'pending',kind:'project',reasons:[]}]}]});
+ const partial=await a.inject('/meetings/'+M1+'/scope-review');
+ expect(partial.json()).toMatchObject({meta:{display_state:'degraded',missing:['evidence']}});
+ tx.query.mockRejectedValueOnce(new Error('private source'));
+ const failed=await a.inject('/scope-inbox');
+ expect(failed.statusCode).toBe(503);
+ expect(failed.json()).toMatchObject({requestId:expect.any(String),code:'UNAVAILABLE'});
+ expect(failed.body).not.toContain('private source');
+ expect((await (await app({via:'api-key'})).inject('/scope-inbox')).statusCode).toBe(403);
 });

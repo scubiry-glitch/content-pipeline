@@ -107,7 +107,7 @@ describe('每日：逐个有会议的工作区刷新', () => {
 });
 
 describe('事务内登记人工反馈，提交后按最新策略重算', () => {
-  const ready = { automatic: true, paused: false, ready: true, limited: false, outbox: true };
+  const ready = { backfill:true, automatic: true, paused: false, ready: true, limited: false, outbox: true };
   beforeEach(() => {
     vi.clearAllMocks();
     txDb.query.mockReset();
@@ -164,4 +164,25 @@ describe('事务内登记人工反馈，提交后按最新策略重算', () => {
     reconcile.mockRejectedValueOnce(Error('retry'));
     await expect(b.fire('mn.scope.feedback', { workspaceId: WS, version: 1 })).rejects.toThrow('retry');
   });
+});
+
+it('手工重算只维护待审项，即使允许历史分类也不执行', async () => {
+  const {refreshWorkspaceSuggestions}=await import('../../../src/modules/meeting-notes/scope/suggestTriggers.js');
+  reconcile.mockReset();
+  txDb.query.mockResolvedValue({rows:[{id:M1,automatic:true,backfill:true,ready:true}]});
+  repo.refreshScopeSuggestions.mockResolvedValue({rows:[]});
+  await refreshWorkspaceSuggestions(WS,{source:'manual',meetingIds:[M1,M1]},{tx,loadLines});
+  expect(reconcile).not.toHaveBeenCalled();
+  expect(repo.refreshScopeSuggestions).toHaveBeenLastCalledWith(txDb,WS,expect.objectContaining({meetingIds:[M1]}));
+});
+
+it('旧 scopes 开关单独存在时不回标，也不投递历史回标任务',async()=>{
+ const policy={automatic:true,ready:true,outbox:true,limited:false};
+ txDb.query.mockReset().mockResolvedValue({rows:[policy]});
+ reconcile.mockReset();
+ const {refreshWorkspaceSuggestions}=await import('../../../src/modules/meeting-notes/scope/suggestTriggers.js');
+ await refreshWorkspaceSuggestions(WS,{source:'nightly'},{tx,loadLines});
+ await enqueueScopeFeedback(txDb,WS);
+ expect(reconcile).not.toHaveBeenCalled();
+ expect(txDb.query.mock.calls.every(([sql])=>!sql.includes('INSERT'))).toBe(true);
 });

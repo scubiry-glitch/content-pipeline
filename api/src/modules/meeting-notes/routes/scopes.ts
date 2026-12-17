@@ -1,3 +1,5 @@
+import { registerBindings } from './scopeBindings.js';
+import { registerReviewRoutes } from './scopeReview.js';
 // api/src/modules/meeting-notes/routes/scopes.ts
 // Scope 域子路由骨架（ADR-006 P2.1，新 Scope 端点落在此处，router.ts 只出不进）
 // ADR-006 阶段 2b：分组建议——会议库「待确认建议」的列表、统计、刷新、采纳、驳回。
@@ -8,7 +10,10 @@ import { authenticate } from '../../../middleware/auth.js';
 import { requireWorkspaceId, withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import {
   SuggestionError,
-  pendingChoices, replacementScopes, replaceScopeSuggestion, decideSuggestionBatch,
+  pendingChoices,
+  replacementScopes,
+  replaceScopeSuggestion,
+  decideSuggestionBatch,
   acceptScopeSuggestion,
   listScopeSuggestions,
   rejectScopeSuggestion,
@@ -29,20 +34,29 @@ const listQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 const refreshBody = z.object({ meetingIds: z.array(uuid).min(1).max(500).optional() }).strict();
-const ERROR_STATUS: Record<string, number> = { NOT_FOUND: 404, NOT_PENDING: 409, SCOPE_ARCHIVED: 409, INVALID_TARGET: 422, PROJECT_CONFLICT: 409 };
+const ERROR_STATUS: Record<string, number> = {
+  NOT_FOUND: 404,
+  NOT_PENDING: 409,
+  SCOPE_ARCHIVED: 409,
+  INVALID_TARGET: 422,
+  PROJECT_CONFLICT: 409,
+};
 
 function fail(reply: FastifyReply, e: unknown) {
   if (e instanceof z.ZodError) return reply.status(400).send({ error: 'Bad Request', issues: e.issues });
-  if (e instanceof SuggestionError) return reply.status(ERROR_STATUS[e.code] ?? 400).send({ error: e.message, code: e.code });
+  if (e instanceof SuggestionError)
+    return reply.status(ERROR_STATUS[e.code] ?? 400).send({ error: e.message, code: e.code });
   throw e;
 }
 
 export function registerScopesRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx): void {
+  registerReviewRoutes(fastify, { engine });
+  registerBindings(fastify, { engine });
   const db = engine.deps.db;
   const transaction = db.withWorkspace ?? withWorkspaceTx;
   // Serialize with reconciliation before taking any membership or scope row locks.
   function decide<T>(ws: string, apply: (tx: DatabaseAdapter) => Promise<T>, changed = (_result: T) => true) {
-    return transaction(ws, async tx => {
+    return transaction(ws, async (tx) => {
       await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['scope-automation:' + ws]);
       const result = await apply(tx);
       if (changed(result)) await enqueueScopeFeedback(tx, ws);
@@ -52,27 +66,33 @@ export function registerScopesRoutes(fastify: FastifyInstance, { engine }: Meeti
   const userOf = (id: unknown) => (typeof id === 'string' && UUID_RE.test(id) ? id : null);
 
   fastify.get('/scope-candidates', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
-    return withWorkspaceTx(ws, async tx => ({ items: (await listCandidates(tx, ws)).rows }));
+    return withWorkspaceTx(ws, async (tx) => ({ items: (await listCandidates(tx, ws)).rows }));
   });
   fastify.post('/scope-candidates/refresh', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     // 手动重算：抽取受每日上限约束，没新会议时只重新聚合；模型中途失败以 error 字段返回，不整条失败
     return refreshCandidates(ws, engine.deps);
   });
   fastify.post('/scope-candidates/:id/decide', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     try {
-      const id = uuid.parse((request.params as {id: string}).id);
+      const id = uuid.parse((request.params as { id: string }).id);
       const ok = await decideCandidate(ws, id, verdict.parse(request.body), engine.deps);
-      return ok ? { ok } : reply.code(409).send({message: '候选或目标分组已变更，请刷新'});
-    } catch (e) { return fail(reply, e); }
+      return ok ? { ok } : reply.code(409).send({ message: '候选或目标分组已变更，请刷新' });
+    } catch (e) {
+      return fail(reply, e);
+    }
   });
 
   fastify.get('/scope-suggestions', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     try {
@@ -84,54 +104,95 @@ export function registerScopesRoutes(fastify: FastifyInstance, { engine }: Meeti
   });
 
   fastify.get('/scope-suggestions/selection', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     return { items: await pendingChoices(db, ws) };
   });
 
   fastify.get('/scope-suggestions/targets', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     try {
       const { kind } = z.object({ kind: z.enum(['project', 'client']) }).parse(request.query);
       return { items: await replacementScopes(db, ws, kind) };
-    } catch (e) { return fail(reply, e); }
+    } catch (e) {
+      return fail(reply, e);
+    }
   });
 
   fastify.post('/scope-suggestions/batch', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     try {
-      const { ids, action } = z.object({ ids: z.array(uuid).min(1).max(50), action: z.enum(['accept','reject']) }).strict().parse(request.body);
-      return await decide(ws, tx => decideSuggestionBatch(tx, new ScopeService({ ...engine.deps, db: tx }),
-        ws, [...new Set(ids)], action, userOf(request.auth?.user?.id)), result => result.processed > 0);
-    } catch (e) { return fail(reply, e); }
+      const { ids, action } = z
+        .object({ ids: z.array(uuid).min(1).max(50), action: z.enum(['accept', 'reject']) })
+        .strict()
+        .parse(request.body);
+      return await decide(
+        ws,
+        (tx) =>
+          decideSuggestionBatch(
+            tx,
+            new ScopeService({ ...engine.deps, db: tx }),
+            ws,
+            [...new Set(ids)],
+            action,
+            userOf(request.auth?.user?.id),
+          ),
+        (result) => result.processed > 0,
+      );
+    } catch (e) {
+      return fail(reply, e);
+    }
   });
 
   fastify.post('/scope-suggestions/:id/replace', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     try {
-      const id = uuid.parse((request.params as {id: string}).id);
+      const id = uuid.parse((request.params as { id: string }).id);
       const { scopeId } = z.object({ scopeId: uuid }).strict().parse(request.body);
-      return await decide(ws, tx => replaceScopeSuggestion(tx, new ScopeService({ ...engine.deps, db: tx }),
-        ws, id, userOf(request.auth?.user?.id), scopeId));
-    } catch (e) { return fail(reply, e); }
+      return await decide(ws, (tx) =>
+        replaceScopeSuggestion(
+          tx,
+          new ScopeService({ ...engine.deps, db: tx }),
+          ws,
+          id,
+          userOf(request.auth?.user?.id),
+          scopeId,
+        ),
+      );
+    } catch (e) {
+      return fail(reply, e);
+    }
   });
 
   fastify.get('/scope-suggestions/stats', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     return scopeSuggestionStats(db, ws);
   });
 
   fastify.post('/scope-suggestions/refresh', { preHandler: authenticate }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ws = requireWorkspaceId(request, reply);
     if (!ws) return reply;
     try {
       const { meetingIds } = refreshBody.parse(request.body ?? {});
       const { rows: _rows, ...counts } = await refreshWorkspaceSuggestions(ws, { source: 'manual', meetingIds });
-      return counts;
+      return {
+        ...counts,
+        meta: {
+          source: 'staged',
+          freshness: new Date().toISOString(),
+          display_state: counts.meetings ? 'ok' : 'empty',
+        },
+      };
     } catch (e) {
       return fail(reply, e);
     }
@@ -139,14 +200,17 @@ export function registerScopesRoutes(fastify: FastifyInstance, { engine }: Meeti
 
   for (const action of ['accept', 'reject'] as const) {
     fastify.post(`/scope-suggestions/:id/${action}`, { preHandler: authenticate }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
       const ws = requireWorkspaceId(request, reply);
       if (!ws) return reply;
       try {
         const id = uuid.parse((request.params as { id?: string }).id);
         const user = userOf(request.auth?.user?.id);
-        const suggestion = await decide(ws, tx => action === 'accept'
-          ? acceptScopeSuggestion(tx, new ScopeService({ ...engine.deps, db: tx }), ws, id, user)
-          : rejectScopeSuggestion(tx, ws, id, user));
+        const suggestion = await decide(ws, (tx) =>
+          action === 'accept'
+            ? acceptScopeSuggestion(tx, new ScopeService({ ...engine.deps, db: tx }), ws, id, user)
+            : rejectScopeSuggestion(tx, ws, id, user),
+        );
         return { suggestion };
       } catch (e) {
         return fail(reply, e);

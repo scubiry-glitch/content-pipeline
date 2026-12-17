@@ -144,7 +144,7 @@ describe('ScopeService.bindMeeting · client 多绑定（049）', () => {
 
 it('确认工作区建议时仅允许升级同工作区未锁定的自动关系', async () => {
   const { deps, query } = mockDeps();
-  query.mockResolvedValue({ rows: [scopeRow()] });
+  query.mockResolvedValueOnce({ rows: [scopeRow()] }).mockResolvedValue({rows:[]});
   await new ScopeService(deps).bindMeeting('s1', 'm1', {
     workspaceId: 'w',
     reason: 'suggestion-accepted',

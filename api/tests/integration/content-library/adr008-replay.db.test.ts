@@ -60,6 +60,13 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
 beforeAll(async () => {
   fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot, shadow]);
   await installReplaySchema(fixture.pool);
+  await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
+  ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
+  ALTER TABLE mn_agenda_items ADD workspace_id uuid, ADD title text,ADD id uuid,ADD created_at timestamptz,ADD quote text,ADD anchor_turns int[];
+  CREATE TABLE mn_meeting_same_as(workspace_id uuid,meeting_id uuid,canonical_meeting_id uuid);
+  CREATE TABLE content_entities(id uuid PRIMARY KEY,entity_type text,canonical_name text,aliases text[]);
+  CREATE TABLE content_facts(id uuid PRIMARY KEY,asset_id text,subject text,predicate text,object text,context jsonb,confidence real,is_current boolean,created_at timestamptz DEFAULT now(),superseded_by uuid);`);
+  await fixture.pool.query(`UPDATE workspaces SET settings='{"storylineAutomation":{"backfill":true,"intake":true}}' WHERE id<>$1`,[shadow]);
   const { createRouter } = await import('../../../src/modules/meeting-notes/router.js');
   await app.register((await import('../../../src/modules/content-library/routes/knowledge.js')).knowledgeRoutes, {
     prefix: '/api/v1/content-library',
@@ -416,7 +423,12 @@ it('冻结八场原始文本：同义接续、条件性反对和正式替代', a
   expect(line.changes.find((c: any) => c.id === ids.get('d8')).type).toBe('replaced');
   expect(line.attention.find((a: any) => a.id === ids.get('c3')).reasons).toContain('unowned');
   expect(last.unassigned.map((s: any) => s.kind).sort()).toEqual(['decision', 'question', 'risk']);
-  expect((await board('&meetingOnly=true')).version).toBe(last.version);
+  const meetings = await board('&meetingOnly=true&since=2026-01-01T00:00:00Z');
+  expect(meetings.version).toBe(last.version);
+  expect(meetings.items).toEqual(last.items);
+  expect(meetings.availability).toMatchObject({growth:'enabled',subjects:'enabled',signals:'enabled'});
+  expect((await board('&offset=1')).totals).toEqual(last.totals);
+  expect((await app.inject('/api/v1/knowledge/storylines/board?meetingOnly=true&source=document')).statusCode).toBe(400);
   expect(last.totals).toMatchObject({ sources: 9, assigned: 6, actions: 1 });
 });
 
@@ -554,9 +566,6 @@ it('未绑定会议可只读识别跨会主体与项目，重复文档不增证�
     await db.query(
       "INSERT INTO mn_scope_suggestions(workspace_id,meeting_id,scope_id,scope_kind,rank,score,source) VALUES($1,$2,$3,'project',1,1,'meeting')",
       [shadow, today.id, project],
-    );
-    await db.query(
-      'CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id text,trigger_meeting_id uuid,module text,state text,created_at timestamptz default now())',
     );
     await db.query("INSERT INTO mn_runs(workspace_id,scope_id,module,state) VALUES($1,$2,'mn','running')", [
       shadow,

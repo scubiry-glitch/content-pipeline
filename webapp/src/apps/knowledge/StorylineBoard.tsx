@@ -47,6 +47,8 @@ type Profile = {
   history: { role: string | null; date: string | null; meetingId: string; projects: string[]; matched: string }[];
 };
 export type BoardData = {
+  availability?:Record<'signals'|'subjects'|'growth','enabled'|'disabled'|'unknown'>;
+  choices?:{lineId:string,label:string}[];
   profiles?: Profile[];
   items: Line[];
   total: number;
@@ -130,6 +132,8 @@ function Card({ line, view }: { line: Line; view: View }) {
   detail.delete('view');
   detail.delete('tab');
   detail.delete('q');
+  const meetingOnly=detail.get('source')==='meeting';
+  if(meetingOnly)detail.delete('source');
   const changes = new Map(line.changes.map((c) => [c.kind + ':' + c.id, c.type]));
   const recent = line.issues
     .flatMap((i) => i.facts.flatMap((f) => f.sources))
@@ -175,7 +179,7 @@ function Card({ line, view }: { line: Line; view: View }) {
         {view === 'meeting' && issue && (
           <Link to={boardLink('knowledge', params, line.lineId)}>在知识库查看子议题</Link>
         )}
-        <Link to={'/kb/storylines?' + detail}>知识脉络与证据</Link>
+        <Link to={'/kb/storylines?' + detail}>{meetingOnly?'切换到综合来源查看知识脉络与证据':'知识脉络与证据'}</Link>
         {view === 'knowledge' && params.has('scopeId') && (
           <Link to={boardLink('meeting', targeted ? params : detail, line.lineId)}>在会议中查看</Link>
         )}
@@ -233,6 +237,7 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
         {data.total} 条故事线 · {data.totals.assigned} / {data.totals.sources} 条证据已归线 · {data.totals.actions}{' '}
         项承诺
       </p>
+      {data.availability&&<small>{(['signals','subjects','growth'] as const).map(k=>({signals:'会议信号',subjects:'主体发现',growth:'故事线生长'}[k]+' '+{enabled:'已开启',disabled:'未开启',unknown:'未知'}[data.availability![k]])).join(' · ')}</small>}
       {!data.total && <p role="status">尚未形成故事线，已有事项可在下方核对。</p>}
       {groups.length > 0 && (
         <details className="sl-action" open>
@@ -290,6 +295,12 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
   q.set('offset', String(page * 20));
   const request = '/knowledge/storylines/board?' + q;
   const [retry, setRetry] = useState(0);
+  useEffect(()=>{
+    if(typeof window==='undefined')return;
+    const refresh=()=>{setResult(undefined);setRetry(n=>n+1)};
+    window.addEventListener('mn-scope-changed',refresh);
+    return ()=>window.removeEventListener('mn-scope-changed',refresh);
+  },[]);
   const [result, setResult] = useState<{ request: string; data?: BoardData; failed?: boolean }>();
   useEffect(() => {
     if (!workspaceId) return;
@@ -357,6 +368,8 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
           {!page && params.has('version') && !current.data.items.some((i) => i.lineId === first) && (
             <p role="status">当前范围内无法查看该规划引用。</p>
           )}
+          {!!current.data.choices?.length&&<p role="status">旧链接对应多条故事线，请重选。{current.data.choices.map(c=><button key={c.lineId} onClick={()=>change('line',c.lineId)}>{c.label}</button>)}</p>}
+          <button onClick={()=>{setResult(undefined);setRetry(n=>n+1)}}>重新读取故事线</button>
           <BoardContent data={current.data} view={view} />
           <footer>
             {page > 0 && <button onClick={() => change('boardPage', String(page - 1))}>上一页</button>}

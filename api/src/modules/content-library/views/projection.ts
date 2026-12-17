@@ -145,6 +145,7 @@ export async function loadKnowledgeProjection(
   const graphCatalog = await readGraphDomains(db, ws, usedSubjects);
   return {
     lines,
+    availability: inputs.availability,
     growth: inputs.growth,
     profiles: inputs.profiles,
     aliases,

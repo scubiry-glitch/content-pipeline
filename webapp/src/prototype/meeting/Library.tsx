@@ -1,3 +1,4 @@
+import {ScopeInbox} from './ScopeInbox';
 // Library.tsx — 会议纪要库
 // 原型来源：/tmp/mn-proto/library.jsx Library / FolderNode / MeetingCard / PreviewPanel
 // 三栏：左侧文件夹树 · 中间会议卡片 · 右侧详情预览
@@ -882,6 +883,7 @@ function LibraryContent() {
   const [apiMeetings, setApiMeetings] = useState<Meeting[] | null>(() => initialHit ?? null);
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error'>(() => (initialHit ? 'ok' : 'loading'));
   const [reloadTick, setReloadTick] = useState(0);
+  const [reviewTick,reloadSuggestions]=useState(0);
   const reloadLibrary = () => {
     viewCache?.invalidate('meeting:library:');
     setReloadTick((t) => t + 1);
@@ -986,7 +988,9 @@ function LibraryContent() {
     }
     try {
       // 049: 相关方拖拽 = 添加（后端对 client 不再替换旧绑定）；项目/主题仍替换
-      await meetingNotesApi.bindMeeting(scopeId, meetingId, groupBy === 'client' ? '由 library 拖拽添加相关方' : '由 library 拖拽');
+      const expected=groupBy==='project'?meet?.groups.project||undefined:undefined;
+      if(expected&&!window.confirm('确认将这场会议移到所选项目？'))return;
+      await meetingNotesApi.bindMeeting(scopeId, meetingId, groupBy === 'client' ? '由 library 拖拽添加相关方' : '由 library 拖拽',expected);
       reloadLibrary();
     } catch (e: any) {
       alert(`绑定失败：${e?.message ?? e}`);
@@ -1077,11 +1081,9 @@ function LibraryContent() {
     if (scopeId === currentScopeId) { setMoveModalMeeting(null); return; }
     try {
       setBusyAction('move');
-      // 先解再绑（后端无原子换绑接口）
-      if (currentScopeId && UUID_RE.test(currentScopeId)) {
-        try { await meetingNotesApi.unbindScope(currentScopeId, meet.id); } catch { /* 旧绑可能不存在 */ }
-      }
-      await meetingNotesApi.bindMeeting(scopeId, meet.id, '由 library modal 移动');
+      const expected=groupBy==='project'&&currentScopeId&&UUID_RE.test(currentScopeId)?currentScopeId:undefined;
+      if(expected&&!window.confirm('确认将这场会议移到所选项目？'))return;
+      await meetingNotesApi.bindMeeting(scopeId, meet.id, '由 library modal 移动',expected);
       reloadLibrary();
       setMoveModalMeeting(null);
     } catch (e: any) {
@@ -1204,6 +1206,7 @@ function LibraryContent() {
               : showArchived ? '已归档会议' : activeNode?.name ?? '全部会议'}</h2>
             {isMobile ? archiveSwitch : total}
           </div>
+          {!showArchived&&<ScopeInbox revision={reloadTick} onChange={()=>{reloadSuggestions(n=>n+1);reloadLibrary()}}/>}
           <MeetingSearch key={[activeGroup, groupBy, blocked, showArchived, reloadTick].join(':')}
             query={searchQuery} setQuery={setSearchQuery} meetings={grouped} />
           {isMobile && <>
@@ -1269,7 +1272,7 @@ function LibraryContent() {
           )}
           {!showArchived && !blocked && (
             <section className="library-review" aria-label="会议分组审核">
-              <SuggestionReview onChange={reloadLibrary} />
+              <SuggestionReview key={reviewTick} onChange={reloadLibrary} />
               {apiScopes && !scopeFailures.length && <CandidateReview scopes={apiScopes} onChange={reloadLibrary} />}
             </section>
           )}

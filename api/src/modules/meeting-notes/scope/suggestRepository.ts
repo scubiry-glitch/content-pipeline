@@ -1,3 +1,4 @@
+import {visibleAsset,visibleMeeting,visibleSuggestion,visibleSources} from './visibility.js';
 // ADR-006 阶段 2b：分组建议的数据库读写。只建议，人确认后才绑定；驳回的不再出现。
 import {
   buildSuggestContext,
@@ -35,28 +36,28 @@ export async function loadSuggestInputs(db: SuggestDb, ws: string, loadLines: Li
        FROM mn_scopes s
        LEFT JOIN kernel_registry_entries r
               ON r.workspace_id = s.workspace_id AND r.kind = 'scope' AND r.external_key = 'mn_scope:' || s.id::text
-       LEFT JOIN kernel_registry_aliases a ON a.entry_id = r.id
+       LEFT JOIN kernel_registry_aliases a ON a.entry_id = r.id AND a.workspace_id=$1
       WHERE s.workspace_id = $1 AND s.kind IN ('project','client') AND s.status = 'active'
-      GROUP BY s.id ORDER BY s.name`,
+      GROUP BY s.id ORDER BY s.name,s.id`,
     [ws],
   );
   const bindings = await db.query(
     `SELECT m.meeting_id::text AS meeting_id, m.scope_id::text AS scope_id
        FROM mn_scope_members m JOIN mn_scopes s ON s.id = m.scope_id
-      WHERE s.workspace_id = $1 AND s.kind IN ('project','client')`,
+      WHERE s.workspace_id = $1 AND m.workspace_id=$1 AND ${visibleMeeting('m.meeting_id')} AND s.kind IN ('project','client')`,
     [ws],
   );
   const participants = await db.query(
     `SELECT DISTINCT p.meeting_id, p.confirmed_person_id::text AS person_id, pe.canonical_name AS name
        FROM mn_meeting_participants p
        JOIN v_mn_meeting v ON v.id = p.meeting_id
-       LEFT JOIN mn_people pe ON pe.id = p.confirmed_person_id
-      WHERE v.workspace_id = $1 AND p.confirmed_person_id IS NOT NULL`,
+       LEFT JOIN mn_people pe ON pe.id = p.confirmed_person_id AND pe.workspace_id=$1
+      WHERE v.workspace_id = $1 AND pe.id IS NOT NULL AND p.confirmed_person_id IS NOT NULL AND ${visibleMeeting('p.meeting_id')}`,
     [ws],
   );
   const questions = await db.query(
     `SELECT id::text AS id, first_meeting::text AS meeting_id FROM v_question_ledger
-      WHERE workspace_id = $1 AND first_meeting IS NOT NULL`,
+      WHERE workspace_id = $1 AND first_meeting IS NOT NULL AND ${visibleMeeting('first_meeting')}`,
     [ws],
   );
   const questionMeeting = new Map<string, string>(questions.rows.map((q) => [q.id, q.meeting_id]));
@@ -86,7 +87,7 @@ export async function loadSuggestInputs(db: SuggestDb, ws: string, loadLines: Li
 export async function loadMeetingTexts(db: SuggestDb, ws: string, meetingIds: string[] | null): Promise<MeetingText[]> {
   const r = await db.query(
     `SELECT v.id, COALESCE(v.title, '') AS title, left(coalesce(a.content, ''), ${BODY_CHARS}) AS body
-       FROM v_mn_meeting v LEFT JOIN assets a ON a.id = v.id
+       FROM v_mn_meeting v JOIN assets a ON a.id = v.id AND a.workspace_id=$1 AND ${visibleAsset('a')}
       WHERE v.workspace_id = $1${meetingIds ? ' AND v.id = ANY($2::text[])' : ''}
       ORDER BY v.meeting_date DESC NULLS LAST, v.id`,
     meetingIds ? [ws, meetingIds] : [ws],
@@ -122,7 +123,10 @@ export async function refreshScopeSuggestions(db: SuggestDb, ws: string, opts: R
   const decidedRows = ready
     ? await db.query(
         `SELECT meeting_id::text AS meeting_id, scope_id::text AS scope_id FROM mn_scope_suggestions
-          WHERE workspace_id = $1 AND state <> 'pending'`,
+          WHERE workspace_id = $1 AND state <> 'pending'
+          UNION SELECT meeting_id::text,scope_id::text FROM mn_scope_tag_events e
+          WHERE workspace_id=$1 AND event='excluded' AND NOT EXISTS (SELECT FROM mn_scope_tag_events x
+          WHERE x.workspace_id=$1 AND x.meeting_id=e.meeting_id AND x.scope_id=e.scope_id AND x.id>e.id)`,
         [ws],
       )
     : { rows: [] };
@@ -173,7 +177,9 @@ export async function refreshScopeSuggestions(db: SuggestDb, ws: string, opts: R
          ON CONFLICT (workspace_id, meeting_id, scope_id) DO UPDATE
            SET rank = EXCLUDED.rank, score = EXCLUDED.score, lead = EXCLUDED.lead, reasons = EXCLUDED.reasons,
                source = EXCLUDED.source, updated_at = EXCLUDED.updated_at
-         WHERE mn_scope_suggestions.state = 'pending'`,
+         WHERE mn_scope_suggestions.state = 'pending' AND
+          (mn_scope_suggestions.rank,mn_scope_suggestions.score,mn_scope_suggestions.lead,mn_scope_suggestions.reasons)
+          IS DISTINCT FROM (EXCLUDED.rank,EXCLUDED.score,EXCLUDED.lead,EXCLUDED.reasons)`,
         [ws, json, opts.source, opts.now ?? new Date()],
       );
       written = ins.rowCount ?? rows.length;
@@ -192,7 +198,7 @@ export interface ListFilters {
 
 export async function listScopeSuggestions(db: SuggestDb, ws: string, f: ListFilters) {
   const params: unknown[] = [ws, f.state];
-  let where = 'g.workspace_id = $1 AND g.state = $2';
+  let where = `g.workspace_id = $1 AND g.state = $2 AND ${visibleSuggestion}`;
   if (f.kind) where += ` AND g.scope_kind = $${params.push(f.kind)}`;
   if (f.meetingId) where += ` AND g.meeting_id = $${params.push(f.meetingId)}::uuid`;
   const total = await db.query(`SELECT count(DISTINCT g.meeting_id)::int AS meetings, count(*)::int AS suggestions FROM mn_scope_suggestions g WHERE ${where}`, params);
@@ -201,11 +207,13 @@ export async function listScopeSuggestions(db: SuggestDb, ws: string, f: ListFil
   const items = await db.query(
     `SELECT g.id::text AS id, g.meeting_id::text AS "meetingId", v.title AS "meetingTitle", v.meeting_date AS "meetingDate",
             g.scope_id::text AS "scopeId", s.name AS "scopeName", g.scope_kind AS kind, p.name AS "parentName",
-            g.rank, g.score, g.lead, g.reasons, g.state, g.source, g.updated_at AS "updatedAt", g.decided_at AS "decidedAt"
+            g.rank, g.score, g.lead, COALESCE((SELECT jsonb_agg(jsonb_build_object('signal',r->>'signal','weight',r->'weight','text',CASE r->>'signal'
+              WHEN 'mention' THEN '标题或正文提及' WHEN 'people' THEN '共同参会人' ELSE '同一故事线' END)) FROM jsonb_array_elements(g.reasons) r
+              WHERE r->>'signal'='mention' OR jsonb_array_length(r->'sources')>0),'[]') AS reasons, g.state, g.source, g.updated_at AS "updatedAt", g.decided_at AS "decidedAt"
        FROM mn_scope_suggestions g
-       JOIN mn_scopes s ON s.id = g.scope_id
-       LEFT JOIN mn_scopes p ON p.id = s.parent_scope_id
-       LEFT JOIN v_mn_meeting v ON v.id = g.meeting_id::text
+       JOIN mn_scopes s ON s.id = g.scope_id AND s.workspace_id=$1
+       LEFT JOIN mn_scopes p ON p.id = s.parent_scope_id AND p.workspace_id=$1
+       LEFT JOIN v_mn_meeting v ON v.id = g.meeting_id::text AND v.workspace_id=$1
       WHERE ${where}
       ORDER BY v.meeting_date DESC NULLS LAST, g.meeting_id, g.scope_kind DESC, g.rank
       LIMIT $${limit} OFFSET $${offset}`,
@@ -226,7 +234,7 @@ export interface PendingChoice {
 export async function pendingChoices(db: SuggestDb, ws: string, ids?: string[]): Promise<PendingChoice[]> {
   const r = await db.query(
     `SELECT id, meeting_id AS "meetingId", scope_id AS "scopeId", scope_kind AS kind, rank
-       FROM mn_scope_suggestions WHERE workspace_id = $1 AND state = 'pending'
+       FROM mn_scope_suggestions g WHERE workspace_id = $1 AND state = 'pending' AND ${visibleSuggestion}
        ${ids ? 'AND id = ANY($2::uuid[])' : ''}
       ORDER BY meeting_id, scope_kind, rank, id`, ids ? [ws, ids] : [ws],
   );
@@ -267,8 +275,8 @@ export function summarizeSuggestionStats(rows: StatRow[]) {
 
 export async function scopeSuggestionStats(db: SuggestDb, ws: string) {
   const r = await db.query(
-    `SELECT scope_kind, state, rank, count(*)::int AS n FROM mn_scope_suggestions
-      WHERE workspace_id = $1 GROUP BY 1, 2, 3`,
+    `SELECT scope_kind, state, rank, count(*)::int AS n FROM mn_scope_suggestions g
+      WHERE workspace_id = $1 AND ${visibleSuggestion} GROUP BY 1, 2, 3`,
     [ws],
   );
   return summarizeSuggestionStats(r.rows);
@@ -291,7 +299,7 @@ async function findSuggestion(db: SuggestDb, ws: string, id: string) {
             s.status AS scope_status
        FROM mn_scope_suggestions g JOIN mn_scopes s ON s.id=g.scope_id AND s.workspace_id=g.workspace_id
        JOIN v_mn_meeting v ON v.id=g.meeting_id::text AND v.workspace_id=g.workspace_id
-      WHERE g.id = $1 AND g.workspace_id = $2 FOR UPDATE OF g`,
+      WHERE g.id = $1 AND g.workspace_id = $2 AND ${visibleMeeting('g.meeting_id','$2')} AND ${visibleSources} AND s.kind=g.scope_kind FOR UPDATE OF g`,
     [id, ws],
   );
   const row = r.rows[0];
@@ -302,8 +310,8 @@ async function findSuggestion(db: SuggestDb, ws: string, id: string) {
 
 async function markDecided(db: SuggestDb, ws: string, id: string, state: 'accepted' | 'rejected', userId: string | null) {
   const r = await db.query(
-    `UPDATE mn_scope_suggestions SET state = $3, decided_at = now(), decided_by = $4, updated_at = now()
-      WHERE id = $1 AND workspace_id = $2 AND state = 'pending'
+    `UPDATE mn_scope_suggestions g SET state = $3, decided_at = now(), decided_by = $4, updated_at = now()
+      WHERE id = $1 AND workspace_id = $2 AND state = 'pending' AND ${visibleSuggestion}
       RETURNING id::text AS id, meeting_id::text AS "meetingId", scope_id::text AS "scopeId", scope_kind AS kind, state`,
     [id, ws, state, userId],
   );
@@ -315,7 +323,7 @@ export interface ScopeBinder {
   bindMeeting(scopeId: string, meetingId: string, opts: { workspaceId: string; boundBy?: string; reason?: string }): Promise<void>;
 }
 
-async function clearPendingProjects(db: SuggestDb, ws: string, meetingId: string) {
+export async function clearPendingProjects(db: SuggestDb, ws: string, meetingId: string) {
   await db.query(
     `DELETE FROM mn_scope_suggestions WHERE workspace_id=$1 AND meeting_id=$2 AND scope_kind='project' AND state='pending'`,
     [ws, meetingId],
@@ -364,8 +372,8 @@ export async function decideSuggestionBatch(
 ) {
   if (action === 'reject') {
     const result = await db.query(
-      `UPDATE mn_scope_suggestions SET state='rejected', decided_at=now(), decided_by=$3, updated_at=now()
-        WHERE workspace_id=$1 AND id = ANY($2::uuid[]) AND state='pending' RETURNING id`, [ws, ids, userId],
+      `UPDATE mn_scope_suggestions g SET state='rejected', decided_at=now(), decided_by=$3, updated_at=now()
+        WHERE workspace_id=$1 AND id = ANY($2::uuid[]) AND state='pending' AND ${visibleSuggestion} RETURNING id`, [ws, ids, userId],
     );
     return { processed: result.rows.length, skipped: ids.length - result.rows.length };
   }
@@ -377,12 +385,15 @@ export async function decideSuggestionBatch(
   let processed = 0;
   // pendingChoices 按会议 ID 排序，重叠批次按相同顺序加锁。
   for (const row of pending) {
+    await db.query('SAVEPOINT scope_choice');
     try {
       await acceptScopeSuggestion(db, scopes, ws, row.id, userId);
       processed++;
     } catch (error) {
       if (!(error instanceof SuggestionError)) throw error;
+      await db.query('ROLLBACK TO SAVEPOINT scope_choice');
     }
+    await db.query('RELEASE SAVEPOINT scope_choice');
   }
   return { processed, skipped: ids.length - processed };
 }

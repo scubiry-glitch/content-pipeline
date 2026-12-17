@@ -119,7 +119,7 @@ it('最近会议请求失败可单独重试，不会重取跟进数据和整页�
   await render();
   expect(text()).toContain('解析记录暂时无法加载');
   expect(text()).toContain('发出验收清单');
-  await act(async () => root.root.findByType('button').props.onClick());
+  await act(async () => root.root.findAllByType('button').find(b => b.children.includes('重试'))!.props.onClick());
   expect(text()).toContain('例会');
   expect(links()).toContain('/meeting/' + first + '/a');
   expect(getRecentMeetings).toHaveBeenCalledTimes(2);
