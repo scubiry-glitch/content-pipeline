@@ -16,6 +16,7 @@ type Scope = {
   deliveryOrigin?: boolean;
   ownerEntity?: string;
   entityId?: string | null;
+  parentId?: string | null;
   id: string;
   name: string;
   kind: Kind;
@@ -262,7 +263,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
   const { meetings, profiles } = await readGrowthInputs(db, ws, pilotScopeId ?? null);
   const scopes = (
     await db.query(
-      `SELECT id,kind,name,status,description,entity_id::text AS "entityId",metadata->>'ownerEntity' AS "ownerEntity",metadata->>'origin'='adr008-delivery' AS "deliveryOrigin"
+      `SELECT id,kind,name,status,description,parent_scope_id::text AS "parentId",entity_id::text AS "entityId",metadata->>'ownerEntity' AS "ownerEntity",metadata->>'origin'='adr008-delivery' AS "deliveryOrigin"
        FROM mn_scopes WHERE workspace_id=$1 AND kind IN ('project','client')`,
       [ws],
     )

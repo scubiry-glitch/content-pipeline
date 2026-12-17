@@ -1,4 +1,4 @@
-import { corroboratedSeries } from './organizationSeries.js';
+import { corroboratedSeries, specificCompany } from './organizationSeries.js';
 import { eligibleCommission, type DeliveryIndex, type DeliveryProof } from './deliveryScopes.js';
 import type { MeetingClue } from './subjectGrowth.js';
 import { meetingNames } from './subjectGrowth.js';
@@ -16,6 +16,7 @@ type Scope = {
   deliveryOrigin?: boolean;
   ownerEntity?: string;
   entityId?: string | null;
+  parentId?: string | null;
 };
 export type DeliveryPolicy = {
   workspace: string;
@@ -283,8 +284,9 @@ export function deliveryGrowth(
       scopes.some((s) => s.kind === 'client' && !s.deliveryOrigin && norm(s.name) === norm(a.name)) ||
       ('direct' in a && base.some((t) => t.kind === 'client' && !t.id && norm(t.name) === norm(a.name)))) &&
     allowed(a.meeting, 'owner', a.name, a.entity);
+  const namesInUse = [...policy.reservations, ...institutions, ...base];
   const accepted = corroboratedSeries(
-    series.filter(permittedInstitution),
+    series.filter((a) => permittedInstitution(a) && specificCompany(a, scopes, namesInUse)),
     families,
     (a, b) =>
       !base.some(

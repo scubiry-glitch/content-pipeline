@@ -40,7 +40,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       predicate text,object text,context jsonb,confidence real,is_current boolean,
       created_at timestamptz DEFAULT now(),superseded_by uuid);
  CREATE TABLE kernel_registry_aliases(entry_id uuid,workspace_id uuid,alias text);
- CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,entity_id uuid,created_at timestamptz DEFAULT now(),slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
+ CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,parent_scope_id uuid,entity_id uuid,created_at timestamptz DEFAULT now(),slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
  CREATE TABLE mn_scope_members(scope_id uuid,meeting_id uuid,workspace_id uuid,reason text,bound_by uuid,bound_at timestamptz default now(),primary key(scope_id,meeting_id));`);
     await db.query('INSERT INTO workspaces(id) VALUES ($1),($2)', [w, other]);
     const migrate = (f: string) =>
@@ -799,6 +799,46 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     ]);
     await classifyIntake(w, [chosen], (_ws, fn) => fn(db));
     expect((await db.query('SELECT * FROM mn_scope_members WHERE meeting_id=$1', [chosen])).rowCount).toBe(1);
+    // Reuse a quoted company and a named task, then invalidate both sides on cancellation.
+    const shortCompany = randomUUID(), shortName = '青帆', pair = [randomUUID(), randomUUID()];
+    await db.query("INSERT INTO content_entities VALUES($1,'company',$2,'{}')", [shortCompany, shortName]);
+    const shortLinks = async () => (await db.query(
+      `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
+       WHERE m.workspace_id=$1 AND s.name=$2 AND s.kind='client' AND s.metadata->>'ownerEntity'=$3`,
+      [w, shortName, shortCompany],
+    )).rowCount;
+    for (const [i, id] of pair.entries()) {
+      const runId = randomUUID(), task = '联系青帆核对图纸';
+      const quote = i ? '青帆今天确认了灯箱。' : '青帆周四验收展板。';
+      const action = '明天需要核对图纸。';
+      const analysis = { _generated: { by: 'staged', runId }, summary: { actionItems: [{ what: task }] } };
+      await db.query(
+        "INSERT INTO assets(id,workspace_id,title,content,metadata) VALUES($1,$2,'跟进',$3,$4)",
+        [id, w, [quote, action, '青帆提出交付要求。'].join('\n\n'), JSON.stringify({ analysis })],
+      );
+      await db.query(
+        `INSERT INTO content_facts(id,asset_id,subject,predicate,object,context,is_current)
+         VALUES(gen_random_uuid(),$1,$2,'确认','工作安排',$3,true)`,
+        [id, shortName, JSON.stringify({
+          meetingId: id, source: 'staged', runId, subjectEntityId: shortCompany, anchorTurns: [1], quote,
+        })],
+      );
+      if (i) await db.query(
+        `INSERT INTO mn_commitments(id,workspace_id,meeting_id,text,source,anchor_turns,
+          evidence_refs,created_at,updated_at,node_status,confidentiality,state)
+          VALUES(gen_random_uuid(),$1,$2,$3,'staged','{2}',$4,now(),now(),'active','internal','on_track')`,
+        [w, id, task, JSON.stringify([{ turn: 2, quote: action }])],
+      );
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())", [
+        runId, w, id, JSON.stringify({ staged: { stage3: { groups: 4, failedGroups: 0 }, stage5: { analysis: 'written' } } }),
+      ]);
+      await reconcileTags(db, w);
+      expect(await shortLinks()).toBe(i ? 2 : 0);
+    }
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query("UPDATE mn_commitments SET state='cancelled' WHERE workspace_id=$1 AND meeting_id=$2", [w, pair[1]]);
+    await reconcileTags(db, w);
+    expect(await shortLinks()).toBe(0);
     // A reviewed alias leaves a merged candidate behind. A renamed primary does not grant an alias.
     const owner = randomUUID(),
       entry = randomUUID(),

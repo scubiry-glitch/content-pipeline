@@ -231,7 +231,11 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     const endpoints = await readStageEndpoints(db, ws, [...headings.keys()]);
     const named = endpoints.filter(
       (e) =>
-        e.side === 'subject' && e.name?.length >= 3 && ['company', 'organization'].includes(e.entityType),
+        e.side === 'subject' &&
+        !!e.name &&
+        (e.entityType === 'company'
+          ? e.name.length >= 2
+          : e.entityType === 'organization' && e.name.length >= 3),
     );
     const headingsOnly = new Set(
       named
@@ -246,7 +250,9 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
       seen.add(e.entity);
       subjects.set(e.meetingId, seen);
     }
-    const candidates = [...new Set([...headingsOnly, ...multiple])];
+    const shortNames = named.filter((e) => e.name.length === 2).map((e) => e.meetingId);
+    const withActivity = [...new Set([...multiple, ...shortNames])];
+    const candidates = [...new Set([...headingsOnly, ...withActivity])];
     if (candidates.length >= 2) {
       // Growth inputs have a 16K preview. Verify the original turn, including
       // speech beyond the preview, only for meetings with a named subject.
@@ -264,7 +270,7 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
         selected,
         await readStageRelations(db, ws, candidates),
         endpoints,
-        await readSeriesActivity(db, ws, [...multiple]),
+        await readSeriesActivity(db, ws, withActivity),
       );
     }
   }
