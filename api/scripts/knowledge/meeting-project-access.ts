@@ -4,7 +4,20 @@ import { transcriptMentions } from './meeting-project-recall.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
 type Rows = ReturnType<Awaited<ReturnType<typeof businessMemory>>>;
-const counts = () => ({ hit: 0, conflict: 0, unknown: 0, abstain: 0, same: 0, possible: 0, pool: 0 });
+const counts = () => ({
+  hit: 0,
+  conflict: 0,
+  unknown: 0,
+  abstain: 0,
+  same: 0,
+  possible: 0,
+  indexed: 0,
+  pool: 0,
+});
+
+export function searchIndex(shortlist: string[], pool: string[]) {
+  return shortlist.length ? pool.filter((id) => !shortlist.includes(id)).slice(0, 12) : [];
+}
 
 // Retrospective diagnostics only. Never return a proposal, source pointer or label.
 // Hold out the same feedback batches and freeze the retrieval order before grading.
@@ -45,6 +58,7 @@ export function projectAccess(
         vote,
         same: !!truth && shortlist.some((source) => single(source) === truth),
         possible: shortlist.some(match),
+        indexed: shortlist.some(match) || searchIndex(shortlist, pool).some(match),
         pool: pool.some(match),
       } as const;
     }
@@ -83,6 +97,7 @@ export function projectAccess(
         out[k][a.vote]++;
         if (a.same) out[k].same++;
         if (a.possible) out[k].possible++;
+        if (a.indexed) out[k].indexed++;
         if (a.pool) out[k].pool++;
       }
       if (!r.first.possible && r.delayed.possible) out.gainedWaiting++;
