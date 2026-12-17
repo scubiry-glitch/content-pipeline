@@ -93,6 +93,7 @@ export async function auditBusiness(
     | 'open-recall'
     | 'commission-contrast'
     | 'relation-history'
+    | 'clarify'
     | 'feedback-free'
     | 'reference-sources'
     | 'activity-replay'
@@ -206,7 +207,7 @@ export async function auditBusiness(
   const banned = (s: { name: string; kind: string }) =>
     blocked.some((x) => x.role === s.kind && norm(x.name) === norm(s.name));
   for (const s of scopes) if (banned(s)) s.status = 'blocked';
-  const blind = methodsOnly === 'feedback-free';
+  const blind = methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
   if (blind && !validation) throw Error('feedback-free replay requires validation');
   const loadFeedback = async () => readReplayFeedback(db, ws);
   const { refs, deny, hasEvents } = blind
@@ -252,7 +253,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -345,6 +346,20 @@ export async function auditBusiness(
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
+    }
+    if (methodsOnly === 'clarify') {
+      const { clarify } = await import('./meeting-clarification.js');
+      const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
+      const { readStageRelations } = await import('../../src/modules/content-library/index.js');
+      const raw = await readIntakeSources(db, ws, ids);
+      return clarify({
+        workspace: ws, base, runs: captured, finished: timing.finished,
+        facts: await readStageRelations(db, ws, ids),
+        docs: input.map(m => ({
+          id: m.id, workspace: ws, when: m.ingestedAt ?? '', family: family(m), text: raw.get(m.id)?.text ?? '',
+        })),
+        catalog: scopes.map(s => ({ ...s, workspace: ws })),
+      }, loadFeedback);
     }
     if (blind) {
       const { feedbackFreeReport } = await import('./meeting-feedback-free.js');
