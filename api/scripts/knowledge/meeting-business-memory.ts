@@ -65,7 +65,7 @@ export async function businessMemoryStudy(
       }
       return out;
     }
-    function score(key: 'nearest' | 'before' | 'after' | 'latest' | 'paired' | 'grounded') {
+    function score(key: 'nearest' | 'before' | 'after' | 'latest' | 'paired' | 'grounded' | 'corroborated') {
       const proposals = rows.flatMap((r) =>
         kinds.flatMap((k) => (r[k][key] ? [{ meeting: r.meeting, scope: r[k][key]! }] : [])),
       );
@@ -126,6 +126,7 @@ export async function businessMemoryStudy(
       latest: score('latest'),
       bracketed: score('paired'),
       both: score('grounded'),
+      corroborated: score('corroborated'),
     };
   }
   function run(first: boolean, held = false) {

@@ -3,6 +3,13 @@ import type { LanguageInput } from '../../src/modules/meeting-notes/scope/projec
 import { transcriptMentions } from './meeting-project-recall.js';
 import { freezeStack } from './meeting-stack.js';
 
+// Probability of seeing at least one verified peer in up to three uniform draws.
+export function randomHit(total: number, matches: number) {
+  let miss = 1;
+  for (let i = 0; i < Math.min(total, 3); i++) miss *= Math.max(0, total - matches - i) / (total - i);
+  return 1 - miss;
+}
+
 type Rows = ReturnType<Awaited<ReturnType<typeof businessMemory>>>;
 type LinkedMeeting = {
   meeting: string;
@@ -11,6 +18,10 @@ type LinkedMeeting = {
   actor?: string;
   agreed?: string;
   shortlist: string[];
+  work: string[];
+  mixed: string[];
+  lexical: string[];
+  diverse: string[];
   stagePool: string[];
   bodyShortlist: string[];
   bodyPool: string[];
@@ -19,11 +30,15 @@ type LinkedMeeting = {
 // A match measures whether the held-out meetings share a project. It does
 // not imply that the historical project name was available for assignment.
 export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first: boolean) {
-  const originals = new Map(body.map((r) => [r.meeting, r.links]));
+  const originals = new Map(body.map((r) => [r.meeting, r]));
   const rows: LinkedMeeting[] = stage.map(({ meeting, links }) => {
-    const original = originals.get(meeting)!;
+    const { links: original, passages } = originals.get(meeting)!;
     return {
       meeting,
+      work: passages?.work ?? [],
+      mixed: passages?.mixed ?? [],
+      lexical: passages?.lexical ?? [],
+      diverse: passages?.diverse ?? [],
       body: original.nearest,
       bodyShortlist: original.shortlist,
       bodyPool: original.pool,
@@ -71,8 +86,27 @@ export function gradeLinks(input: LanguageInput, stage: Rows, body: Rows, first:
       }
       return counts;
     }
+    let expected = 0;
+    const delta = { recovered: 0, displaced: 0, retained: 0 };
+    for (const r of sample) {
+      const target = single(r.meeting);
+      if (!target) continue;
+      expected += randomHit(r.bodyPool.length, r.bodyPool.filter((id) => single(id) === target).length);
+      const found = (ids: string[]) => ids.some((id) => single(id) === target);
+      const base = found(r.bodyShortlist),
+        now = found(r.mixed);
+      if (base && now) delta.retained++;
+      else if (base) delta.displaced++;
+      else if (now) delta.recovered++;
+    }
     return {
       total: sample.length,
+      delta,
+      expected,
+      work: check('work'),
+      mixed: check('mixed'),
+      lexical: check('lexical'),
+      diverse: check('diverse'),
       body: check('body'),
       bodyShortlist: check('bodyShortlist'),
       bodyPool: check('bodyPool'),

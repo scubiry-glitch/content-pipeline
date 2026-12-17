@@ -1,3 +1,4 @@
+import { passageIndex, corroborateLinks } from './businessPassages.js';
 import { stageQuery } from './projectResidual.js';
 import { subjectsOf, feedbackBatches, type LanguageInput } from './projectLanguage.js';
 import { meetingFamilies } from './scopeDiscovery.js';
@@ -155,7 +156,7 @@ export async function businessMemory(
         .join('\n');
       if (!body) return;
       if (!texts.has(body)) texts.set(body, texts.size);
-      return { at, vector: texts.get(body)!, keys: subjectsOf(d, x, first).keys };
+      return { at, body, vector: texts.get(body)!, keys: subjectsOf(d, x, first).keys };
     });
   }
   const early = build(true),
@@ -171,6 +172,7 @@ export async function businessMemory(
   }
   const rawEarly = transcript(true),
     rawLate = transcript(false);
+  const retrieve = triggered ? passageIndex(docs) : undefined;
   const raw = texts.size ? await encode([...texts.keys()]) : [];
   if (raw.length !== texts.size) throw Error('missing local vectors');
   const vectors = raw.map(mean);
@@ -237,6 +239,17 @@ export async function businessMemory(
             if (choices[0].score !== choices[1]?.score) peers.push(choices[0]);
           }
         }
+      const links = businessLinks(peers);
+      const passages =
+        original && query
+          ? retrieve?.(
+              target.id,
+              links.pool,
+              links.shortlist,
+              (first ? early : late)[i]?.body ?? '',
+              new Map(peers.map((e) => [e.meeting, e.score])),
+            )
+          : undefined;
       function read(kind: 'project' | 'client') {
         const episodes: Episode[] = [];
         for (const { versions, best } of pool) {
@@ -270,13 +283,18 @@ export async function businessMemory(
             .sort()[0];
           episodes.push({ ...best, scope, available: best.available > bound ? best.available : bound });
         }
-        return select(episodes, target.day, (id) => x.deny.has(target.id + ':' + id), first);
+        const veto = (id: string) => x.deny.has(target.id + ':' + id);
+        return {
+          ...select(episodes, target.day, veto, first),
+          corroborated: passages ? corroborateLinks(passages, episodes, veto) : undefined,
+        };
       }
       return {
         meeting: target.id,
         dated: validDay(target.day),
         usable: !!query,
-        links: businessLinks(peers),
+        links,
+        passages,
         project: read('project'),
         client: read('client'),
       };

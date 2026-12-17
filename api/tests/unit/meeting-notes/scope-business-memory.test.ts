@@ -330,3 +330,51 @@ it('scores unnamed links against future projects only after retrieval and keeps 
   expect(out.links.first.all.stage.unknown).toBe(2);
   expect(JSON.stringify(report.links)).not.toMatch(/朝花|胶片|档案|2025/);
 });
+it('freezes the passage shortlist without any labels and requires two eligible assignments to agree', async () => {
+  const x = data();
+  const run = async () =>
+    (await businessMemory(x, byBatch, new Set(x.docs.map((d) => d.id))))(true, false, true).find(
+      (r) => r.meeting === '3',
+    )!;
+  const chosen = await run();
+  expect(chosen.passages?.mixed.slice().sort()).toEqual(['0', '1', '2']);
+  expect(chosen.project.corroborated).toBe('x');
+  x.refs[0].scopeId = 'y';
+  expect((await run()).project.corroborated).toBeUndefined();
+  x.refs = [];
+  x.catalog = [];
+  const unseen = await run();
+  expect(unseen.passages).toEqual(chosen.passages);
+  expect(unseen.project.corroborated).toBeUndefined();
+});
+it('does not use Stage material arriving after the first analysis and keeps the raw meeting available', async () => {
+  const x = data();
+  x.finished = new Map();
+  const r = (await businessMemory(x, byBatch, new Set(x.docs.map((d) => d.id))))(true, false, true).find(
+    (r) => r.meeting === '3',
+  )!;
+  expect(r.passages?.mixed.length).toBeGreaterThan(0);
+  expect(r.passages?.work).toEqual([]);
+  expect(r.client.corroborated).toBeUndefined();
+});
+it('reconciles recovered and displaced projects under a fixed budget, including the held-out pass', async () => {
+  const x = data();
+  const report = await businessMemoryStudy(
+    x,
+    { first: [], back: [] },
+    byBatch,
+    new Set(x.docs.map((d) => d.id)),
+  );
+  for (const phase of [
+    report.links.first,
+    report.links.back,
+    report.links.heldBack,
+    report.links.heldFirst,
+  ]) {
+    const r = phase.unnamed;
+    expect(r.mixed.same).toBe(r.bodyShortlist.same + r.delta.recovered - r.delta.displaced);
+    expect(r.mixed.same + r.mixed.different + r.mixed.unknown + r.mixed.none).toBe(r.total);
+  }
+  expect(report.rawFirst.corroborated.project.hit).toBeGreaterThan(0);
+  expect(JSON.stringify(report)).not.toMatch(/朝花|档案|胶片|2025/);
+});
