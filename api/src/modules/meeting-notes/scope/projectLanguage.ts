@@ -22,7 +22,7 @@ function terms(text: string) {
 }
 
 // A repeated grammatical subject defines a comparison set only. Never emit it as a label.
-function subjectsOf(d: Doc, input: LanguageInput, first: boolean) {
+export function subjectsOf(d: Doc, input: LanguageInput, first: boolean) {
   const run = input.runs.find(
     (r) => r.workspace === d.workspace && r.meeting === d.id && (first ? r.first : r.last),
   );
@@ -86,7 +86,7 @@ function feedbackHour(at?: string) {
 
 // Only for blocked historical validation. Never infer eligibility at runtime
 // from the time at which a target was subsequently assigned.
-function feedbackBatches(docs: Doc[], families: Map<string, string>, refs: LanguageInput['refs'][]) {
+export function feedbackBatches(docs: Doc[], families: Map<string, string>, refs: LanguageInput['refs'][]) {
   const batches = new Map<string, Set<string>>();
   docs.forEach((d, i) => {
     const family = families.get(d.id)!;

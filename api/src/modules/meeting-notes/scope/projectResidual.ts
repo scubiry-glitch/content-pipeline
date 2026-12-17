@@ -26,7 +26,7 @@ function vector(text: string) {
   for (const [k, w] of v) v.set(k, w / Math.sqrt(length));
   return v;
 }
-function kernel(texts: string[]) {
+export function kernel(texts: string[]) {
   const postings = new Map<string, [number, number][]>();
   const vectors = texts.map((t) => vector(t.slice(0, 16384)));
   const cache = new Map<number, Float64Array>();
@@ -106,7 +106,7 @@ export function fragments(name: string) {
 
 // Re-query with actual words of anchored decisions, commitments and typed facts.
 // The model's canonical entity and inferred object are never inserted in the text.
-function stageQuery(x: LanguageInput, d: Doc, first: boolean) {
+export function stageQuery(x: LanguageInput, d: Doc, first: boolean) {
   const limit = first ? x.finished.get(d.id) : undefined;
   const work = witnessStatements(d, x, limit);
   const phrases = new Set([work?.decision, work?.commitment].filter((s): s is string => !!s));

@@ -56,6 +56,7 @@ export async function auditBusiness(
     | 'intake'
     | 'snapshot-work'
     | 'work-transition'
+    | 'project-recall'
     | 'project-residual'
     | 'project-language'
     | 'project-witnesses'
@@ -237,6 +238,7 @@ export async function auditBusiness(
     methodsOnly === 'intake' ||
     methodsOnly === 'snapshot-work' ||
     methodsOnly === 'work-transition' ||
+    methodsOnly === 'project-recall' ||
     methodsOnly === 'project-residual' ||
     methodsOnly === 'project-language' ||
     methodsOnly === 'project-witnesses' ||
@@ -306,11 +308,11 @@ export async function auditBusiness(
       methodsOnly === 'arrival' ? undefined : coverage,
       methodsOnly === 'work-review' || methodsOnly === 'evolution' || methodsOnly === 'parallel-actions'
         ? { ...base, isolated, isolatedFirst }
-        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'snapshot-work', 'work-transition', 'project-residual', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
+        : ['fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'stack', 'directory', 'party-ledger', 'role-evidence', 'intake', 'branch-subjects', 'snapshot-work', 'work-transition', 'project-recall', 'project-residual', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly) ? base : undefined,
       timing,
     );
     if (methodsOnly === 'arrival') return { arrival };
-    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'snapshot-work', 'work-transition', 'project-residual', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
+    if (['evolution', 'fact-roles', 'emerging-names', 'stage-participation', 'masked-subjects', 'branch-subjects', 'snapshot-work', 'work-transition', 'project-recall', 'project-residual', 'project-language', 'project-witnesses', 'intake-retrieval', 'conditional-ranking', 'work-cohorts', 'dialogue-paths'].includes(methodsOnly)) {
       const { ingressRows } = await import('./meeting-intake.js');
       const { finished } = timing;
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
@@ -456,7 +458,7 @@ export async function auditBusiness(
       goals: [raw?.goal?.question, raw?.goal?.answer].filter((t) => typeof t === 'string') as string[],
     };
   });
-  if (methodsOnly === 'project-witnesses' || methodsOnly === 'project-language' || methodsOnly === 'project-residual') {
+  if (methodsOnly === 'project-recall' || methodsOnly === 'project-witnesses' || methodsOnly === 'project-language' || methodsOnly === 'project-residual') {
     if (!validation || !timing) throw Error('project witnesses require validation');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { witnessStudy } = await import('./meeting-project-witnesses.js');
@@ -478,6 +480,10 @@ export async function auditBusiness(
       return [{ ...f, entity: e.entity, entityType: e.entityType }];
     });
     const sample = { ...evidence, subjects, runs: await readCaptured(db, ws, ids) };
+    if (methodsOnly === 'project-recall') {
+      const { recallStudy } = await import('./meeting-project-recall.js');
+      return recallStudy(sample, base);
+    }
     if (methodsOnly === 'project-residual') {
       const { residualStudy } = await import('./meeting-project-residual.js');
       const { readLogic } = await import('./meeting-story-logic.js');
