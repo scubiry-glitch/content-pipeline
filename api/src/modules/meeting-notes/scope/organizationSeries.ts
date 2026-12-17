@@ -2,7 +2,17 @@ import type { StageRelation, StageEndpoint } from '../../content-library/index.j
 import { sourceLocator } from './actionSources.js';
 import { eligibleSubject } from './scopeDiscovery.js';
 import type { MeetingClue } from './subjectGrowth.js';
+import type { SuggestDb } from './suggestRepository.js';
 
+type Activity = {
+  workspace: string;
+  meeting: string;
+  key: string;
+  quote: string;
+  turns: number[];
+  created: string;
+  changed: string;
+};
 type Run = { workspace: string; meeting: string; runId?: string; at: string; title?: string };
 export type SeriesFact = {
   workspace: string;
@@ -13,6 +23,9 @@ export type SeriesFact = {
   key: string;
   quote: string;
   direct: boolean;
+  activity?: { key: string; quote: string };
+  needsHeading?: true;
+  namedInSpeech?: true;
 };
 const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 const revoked = /仅作参考|仅供参考|不参与|不涉及|终止合作|不再合作|退出合作|仅提及/;
@@ -27,6 +40,7 @@ export function organizationSeries(
   runs: Run[],
   facts: StageRelation[],
   endpoints: StageEndpoint[],
+  actions: Activity[] = [],
 ): SeriesFact[] {
   if (!workspace) return [];
   const docs = new Map(meetings.map((m) => [m.id, m]));
@@ -40,18 +54,16 @@ export function organizationSeries(
       !r.at ||
       !r.runId ||
       r.at < m.ingestedAt ||
-      !r.title ||
-      veto.test(r.title)
+      veto.test(r.title ?? '')
     )
       continue;
-    const title = norm(r.title);
+    const title = norm(r.title ?? '');
     const local = endpoints.filter(
       (e) =>
         e.workspaceId === workspace &&
         e.meetingId === m.id &&
         e.entity &&
-        e.name?.length >= 3 &&
-        title.includes(norm(e.name)) &&
+        !!e.name &&
         byId.get(e.id)?.runId === r.runId,
     );
     if (!local.length) continue;
@@ -61,6 +73,33 @@ export function organizationSeries(
       .map((t) => t.trim());
     const visible = sourceLocator(text);
     const original = text === m.text ? visible : sourceLocator(m.text);
+    const locate = (quote: string, turns: number[]) => {
+      if (!quote || veto.test(quote)) return;
+      const hit = visible(quote, turns);
+      return hit && original(quote, turns)?.turn === hit.turn ? hit : undefined;
+    };
+    const work = actions.flatMap((a) => {
+      if (
+        a.workspace !== workspace ||
+        a.meeting !== m.id ||
+        !a.key ||
+        !a.created ||
+        !a.changed ||
+        a.created < m.ingestedAt! ||
+        a.changed < a.created ||
+        a.changed > r.at
+      )
+        return [];
+      const hit = locate(a.quote, a.turns);
+      return hit ? [{ ...a, turn: hit.turn }] : [];
+    });
+    const witnessed: {
+      e: StageEndpoint;
+      f: StageRelation;
+      turn: number;
+      context: string;
+      titled: boolean;
+    }[] = [];
     for (const e of local) {
       const f = byId.get(e.id)!;
       if (
@@ -80,19 +119,78 @@ export function organizationSeries(
         continue;
       const n = norm(e.name);
       if (
-        !eligibleSubject(n, title, title) ||
+        n.length < 3 ||
+        !eligibleSubject(n, n) ||
         local.some((x) => norm(x.name) === n && (x.entity !== e.entity || x.entityType !== e.entityType))
       )
         continue;
-      const lines = body.filter((t) => t.includes(n) && !t.includes(title) && t.length >= n.length + 4);
+      const lines = body.filter(
+        (t) => t.includes(n) && (!title || !t.includes(title)) && t.length >= n.length + 4,
+      );
       if (
         new Set(lines.filter((t) => !veto.test(t) && eligibleSubject(n, t, t))).size < 2 ||
         body.some((t) => t.includes(n) && revoked.test(t))
       )
         continue;
-      const hit = visible(f.quote, f.turns);
-      if (!hit || original(f.quote, f.turns)?.turn !== hit.turn || veto.test(f.quote)) continue;
+      const hit = locate(f.quote, f.turns);
+      if (hit) witnessed.push({ e, f, ...hit, titled: eligibleSubject(n, title, title) });
+    }
+    // Each statement must add both a new utterance and a distinct claim.
+    // Short competing names are vetoes even though they cannot start a series.
+    const competing = new Set(
+      local
+        .filter((e) => e.side === 'subject' && ['company', 'organization'].includes(e.entityType))
+        .map((e) => e.entity),
+    );
+    function independentClaims(a: (typeof witnessed)[number], b: (typeof witnessed)[number]) {
+      return (
+        a.e.entity === b.e.entity &&
+        a.e.name === b.e.name &&
+        a.turn !== b.turn &&
+        a.f.id !== b.f.id &&
+        norm(a.f.quote) !== norm(b.f.quote) &&
+        (norm(a.f.predicate) !== norm(b.f.predicate) || norm(a.f.object) !== norm(b.f.object))
+      );
+    }
+    for (const current of witnessed) {
+      const { e, f, turn, context, titled } = current;
+      const n = norm(e.name);
+      let activity: SeriesFact['activity'];
+      if (!titled) {
+        // An action must refer to the same business statement, not merely
+        // the same meeting. The second turn corroborates the institution.
+        const others = witnessed.filter((b) => independentClaims(current, b));
+        if (!others.length) continue;
+        const action = work.find((a) => a.turn === turn && sameStatement(context, f.quote, a.quote));
+        if (!action) {
+          // Continuation only. It cannot start a series with another untitled meeting.
+          if (competing.size !== 1 || !others.some((b) => others.some((c) => independentClaims(b, c))))
+            continue;
+        } else {
+          if (
+            local.some(
+              (b) =>
+                b.entity !== e.entity &&
+                b.side === 'subject' &&
+                b.turns?.includes(turn) &&
+                sameStatement(context, b.quote, action.quote),
+            )
+          )
+            continue;
+          activity = { key: action.key, quote: action.quote };
+        }
+      }
+      const namedInSpeech =
+        titled &&
+        !veto.test(context) &&
+        eligibleSubject(n, norm(context), context) &&
+        !local.some(
+          (b) => b.entity !== e.entity && b.turns?.includes(turn) && norm(context).includes(norm(b.name)),
+        );
       results.push({
+        ...(namedInSpeech ? { namedInSpeech: true as const } : {}),
+        ...(!titled && !activity ? { needsHeading: true as const } : {}),
+        ...(activity ? { activity } : {}),
         workspace,
         meeting: m.id,
         at: r.at,
@@ -105,4 +203,103 @@ export function organizationSeries(
     }
   }
   return results;
+}
+
+function sameStatement(context: string, claim: string, action: string) {
+  if (!claim || !action) return false;
+  const compact = (s: string) =>
+    norm(s)
+      .replace(/\s+/g, '')
+      .replace(/[。!?;]+$/, '');
+  const x = compact(claim),
+    y = compact(action);
+  if (!x || !y) return false;
+  return norm(context)
+    .split(/[。!?;\n]/)
+    .some((s) => {
+      const row = compact(s);
+      const a = row.indexOf(x),
+        b = row.indexOf(y);
+      if (veto.test(s) || a < 0 || b < 0 || a !== row.lastIndexOf(x) || b !== row.lastIndexOf(y))
+        return false;
+      const start = Math.max(a, b),
+        end = Math.min(a + x.length, b + y.length);
+      return end > start && row.slice(start, end).replace(/[\p{P}\p{S}]/gu, '').length >= 4;
+    });
+}
+
+export async function readSeriesActivity(db: SuggestDb, ws: string, ids: string[]): Promise<Activity[]> {
+  if (!ws || !ids.length) return [];
+  const { rows } = await db.query(
+    `WITH activity AS (
+  SELECT d.workspace_id,d.meeting_id,'mn.decision:'||d.id::text AS key,d.metadata->>'quote' AS quote,
+    d.anchor_turns,d.created_at,d.updated_at
+  FROM mn_decisions d WHERE d.workspace_id=$1 AND d.meeting_id::text=ANY($2::text[])
+    AND d.source='staged' AND d.node_status='active' AND d.retracted_at IS NULL
+    AND d.confidentiality IN ('public','internal') AND d.is_current AND d.superseded_by_id IS NULL
+    AND d.metadata->>'origin' IS DISTINCT FROM 'summary' AND NOT (d.metadata ? 'summaryConflict')
+    AND length(trim(d.title))>0
+  UNION ALL
+  SELECT c.workspace_id,c.meeting_id,'mn.commitment:'||c.id::text,c.evidence_refs->0->>'quote',
+    c.anchor_turns,c.created_at,c.updated_at
+  FROM mn_commitments c WHERE c.workspace_id=$1 AND c.meeting_id::text=ANY($2::text[])
+    AND c.source='staged' AND c.node_status='active' AND c.retracted_at IS NULL
+    AND c.confidentiality IN ('public','internal') AND c.state IN ('on_track','at_risk','slipped','done')
+    AND c.evidence_refs->0->>'source' IS NULL AND NOT c.evidence_refs @> '[{"source":"summary_conflict"}]'::jsonb
+    AND length(trim(c.text))>0)
+ SELECT x.workspace_id::text AS workspace,a.id AS meeting,x.key,x.quote,x.anchor_turns AS turns,
+    to_char(x.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created,
+    to_char(x.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS changed
+ FROM activity x JOIN assets a ON a.workspace_id=$1 AND a.id=x.meeting_id::text
+ WHERE a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE AND a.confidentiality IN ('public','internal')
+ AND a.metadata->>'archived' IS DISTINCT FROM 'true' AND x.quote IS NOT NULL
+ ORDER BY a.id,x.key`,
+    [ws, ids],
+  );
+  return rows;
+}
+
+// Resolve only the frozen facts. A recovered member can never become an
+// independent heading or lend its inferred identity to another meeting.
+export function corroboratedSeries(
+  facts: SeriesFact[],
+  families: ReadonlyMap<string, string>,
+  compatible: (a: SeriesFact, b: SeriesFact) => boolean,
+) {
+  const compact = (s: string) => norm(s).replace(/\s+/g, '');
+  const separate = (a: SeriesFact, b: SeriesFact) =>
+    a.entity === b.entity &&
+    norm(a.name) === norm(b.name) &&
+    families.get(a.meeting) !== families.get(b.meeting) &&
+    a.key !== b.key &&
+    compact(a.quote) !== compact(b.quote) &&
+    (!a.activity ||
+      !b.activity ||
+      (a.activity.key !== b.activity.key && compact(a.activity.quote) !== compact(b.activity.quote))) &&
+    compatible(a, b);
+  const heading = (a: SeriesFact) => !a.activity && !a.needsHeading;
+  const accepted = new Set<SeriesFact>();
+  for (const a of facts) {
+    if (
+      facts.some(
+        (b) =>
+          (a.direct || b.direct) &&
+          (!a.needsHeading || heading(b)) &&
+          (!b.needsHeading || heading(a)) &&
+          separate(a, b),
+      )
+    )
+      accepted.add(a);
+  }
+  // A clipped quote can omit the name. Require a second independent
+  // titled source as well as the nearby mention and the multi-turn case.
+  const titles = facts.filter(heading);
+  for (const x of facts.filter((f) => f.needsHeading && !accepted.has(f))) {
+    const peers = titles.filter((a) => separate(x, a));
+    for (const a of peers) {
+      const b = peers.find((b) => (a.namedInSpeech || b.namedInSpeech) && separate(a, b));
+      if (b) accepted.add(x).add(a).add(b);
+    }
+  }
+  return [...accepted];
 }

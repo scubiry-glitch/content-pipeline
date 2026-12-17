@@ -1,3 +1,4 @@
+import { corroboratedSeries } from './organizationSeries.js';
 import { eligibleCommission, type DeliveryIndex, type DeliveryProof } from './deliveryScopes.js';
 import type { MeetingClue } from './subjectGrowth.js';
 import { meetingNames } from './subjectGrowth.js';
@@ -279,29 +280,20 @@ export function deliveryGrowth(
       scopes.some((s) => s.kind === 'client' && !s.deliveryOrigin && norm(s.name) === norm(a.name)) ||
       ('direct' in a && base.some((t) => t.kind === 'client' && !t.id && norm(t.name) === norm(a.name)))) &&
     allowed(a.meeting, 'owner', a.name, a.entity);
-  const eligibleSeries = series.filter(permittedInstitution);
-  for (const a of eligibleSeries) {
-    if (
-      eligibleSeries.some(
-        (b) =>
-          a.entity === b.entity &&
-          norm(a.name) === norm(b.name) &&
-          families.get(a.meeting) !== families.get(b.meeting) &&
-          a.key !== b.key &&
-          compact(a.quote) !== compact(b.quote) &&
-          (a.direct || b.direct) &&
-          !base.some(
-            (t) =>
-              t.kind === 'client' &&
-              !t.id &&
-              norm(t.name) === norm(a.name) &&
-              !t.meetings.includes(a.meeting) &&
-              !t.meetings.includes(b.meeting),
-          ),
-      )
-    )
-      add(a.meeting, 'owner', a.name, a.entity);
-  }
+  const accepted = corroboratedSeries(
+    series.filter(permittedInstitution),
+    families,
+    (a, b) =>
+      !base.some(
+        (t) =>
+          t.kind === 'client' &&
+          !t.id &&
+          norm(t.name) === norm(a.name) &&
+          !t.meetings.includes(a.meeting) &&
+          !t.meetings.includes(b.meeting),
+      ),
+  );
+  for (const a of accepted) add(a.meeting, 'owner', a.name, a.entity);
   const eligibleOwners = owners.filter(permittedInstitution);
   for (const a of eligibleOwners) {
     if (

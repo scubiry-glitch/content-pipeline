@@ -1,4 +1,4 @@
-import { organizationSeries, type SeriesFact } from './organizationSeries.js';
+import { organizationSeries, readSeriesActivity, type SeriesFact } from './organizationSeries.js';
 import { readOrganizationActions, type OrganizationAction } from './organizationActions.js';
 import type { StageRelation } from '../../content-library/index.js';
 import { restoreFactWork } from '../runs/staged/stageFactWork.js';
@@ -216,24 +216,31 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
     .map((r) => r.meeting);
   const ids = [...new Set([...roleIds, ...mandateIds])];
   const owners = await readOrganizationActions(db, ws, selected);
-  const titled = selected.filter((r) => r.title && r.title.length >= 3);
   let series: SeriesFact[] = [];
-  if (titled.length >= 2) {
+  if (selected.length >= 2) {
     const { readStageRelations, readStageEndpoints } = await import('../../content-library/index.js');
-    const headings = new Map(titled.map((r) => [r.meeting, r.title!.normalize('NFKC').toLowerCase()]));
+    const headings = new Map(
+      selected.map((r) => [r.meeting, (r.title ?? '').normalize('NFKC').toLowerCase()]),
+    );
     const endpoints = await readStageEndpoints(db, ws, [...headings.keys()]);
-    const candidates = [
-      ...new Set(
-        endpoints
-          .filter(
-            (e) =>
-              e.side === 'subject' &&
-              e.name?.length >= 3 &&
-              headings.get(e.meetingId)?.includes(e.name.normalize('NFKC').toLowerCase()),
-          )
-          .map((e) => e.meetingId),
-      ),
-    ];
+    const named = endpoints.filter(
+      (e) =>
+        e.side === 'subject' && e.name?.length >= 3 && ['company', 'organization'].includes(e.entityType),
+    );
+    const headingsOnly = new Set(
+      named
+        .filter((e) => headings.get(e.meetingId)?.includes(e.name.normalize('NFKC').toLowerCase()))
+        .map((e) => e.meetingId),
+    );
+    const subjects = new Map<string, Set<string>>();
+    const multiple = new Set<string>();
+    for (const e of named) {
+      const seen = subjects.get(e.meetingId) ?? new Set<string>();
+      if (seen.has(e.entity)) multiple.add(e.meetingId);
+      seen.add(e.entity);
+      subjects.set(e.meetingId, seen);
+    }
+    const candidates = [...new Set([...headingsOnly, ...multiple])];
     if (candidates.length >= 2) {
       // Growth inputs have a 16K preview. Verify the original turn, including
       // speech beyond the preview, only for meetings with a named subject.
@@ -248,9 +255,10 @@ export async function readDeliveries(db: SuggestDb, ws: string, meetings: Meetin
       series = organizationSeries(
         ws,
         source,
-        titled,
+        selected,
         await readStageRelations(db, ws, candidates),
         endpoints,
+        await readSeriesActivity(db, ws, [...multiple]),
       );
     }
   }

@@ -173,3 +173,196 @@ it('isolates an illustrative aside while retaining two independent business stat
   };
   expect(grow([illustration, b])).toEqual([]);
 });
+
+function activity(x = a) {
+  const title = '例会';
+  const item = x.f.object + '尺寸清单';
+  const quote = (x.f.quote.includes(name) ? name : '我们') + '今天提交' + item + '。';
+  const next = name + '会在会场核对实测数据。';
+  const m = { ...x.m, title, text: [quote, next, name + '下月要复核验收单。'].join('\n\n') };
+  const r = { ...x.r, title };
+  const facts = [
+    { ...x.f, object: item, quote },
+    { ...x.f, id: x.f.id + 'b', quote: next, turns: [2], object: '实测数据' },
+  ];
+  const ends = facts.map((f) => ({ ...x.e, ...f }));
+  const action = {
+    workspace,
+    meeting: m.id,
+    key: 'mn.decision:' + m.id,
+    created: r.at,
+    changed: r.at,
+    turns: [1],
+    quote,
+  };
+  return { m, r, facts, ends, action };
+}
+function recognize(c = activity()) {
+  return organizationSeries(workspace, [c.m], [c.r], c.facts, c.ends, [c.action]);
+}
+function exercise(xs = [activity(a), activity(b)], policy = p) {
+  const evidence: DeliveryIndex = new Map(
+    xs.map((x) => [x.m.id, { clients: [], projects: [], series: recognize(x) }]),
+  );
+  return deliveryGrowth(
+    xs.map((x) => x.m),
+    [],
+    evidence,
+    policy,
+    [],
+    new Map(),
+  );
+}
+it('corroborates titleless operations through anchored work and separate subject facts on two business occasions', () => {
+  expect(exercise()).toMatchObject([{ kind: 'client', name, ownerEntity: entity, meetings: ['1', '2'] }]);
+  expect(exercise([activity()])).toEqual([]);
+  expect(exercise(undefined, { ...p, families: new Map([['1', '2']]) })).toEqual([]);
+  expect(exercise(undefined, { ...p, cutoff: '22' })).toEqual([]);
+  expect(exercise([activity(b), activity(example('3', '椅子', false))])).toEqual([]);
+});
+it('requires different facts on separate turns, not two variants of a single claim', () => {
+  const c = activity();
+  expect(recognize(c).length).toBeGreaterThan(0);
+  expect(recognize({ ...c, facts: c.facts.slice(0, 1) })).toEqual([]);
+  const other = { ...c.facts[1], quote: c.facts[0].quote, turns: [1] };
+  expect(
+    recognize({ ...c, facts: [c.facts[0], other], ends: [c.ends[0], { ...c.ends[1], ...other }] }),
+  ).toEqual([]);
+  expect(recognize({ ...c, facts: [c.facts[0], { ...c.facts[1], runId: 'r0' }] })).toEqual([]);
+});
+it('verifies the action, original turn and evidence clock before grouping an unnamed meeting', () => {
+  const c = activity();
+  for (const patch of [
+    { workspace: 'other' },
+    { meeting: 'other' },
+    { key: '' },
+    { changed: '14' },
+    { created: '09' },
+    { changed: '09' },
+    { turns: [2] },
+    { quote: '录音里没有的决定' },
+  ])
+    expect(recognize({ ...c, action: { ...c.action, ...patch } })).toEqual([]);
+  expect(recognize({ ...c, m: { ...c.m, text: c.m.text + '\n' + name + '不再合作。' } })).toEqual([]);
+  expect(recognize({ ...c, m: { ...c.m, text: '<!--' + c.action.quote + '-->\n\n' + c.m.text } })).toEqual(
+    [],
+  );
+});
+it('rejects an unrelated decision in the same turn and a conflicting subject on the action', () => {
+  const c = activity(),
+    quote = '我们决定关闭食堂。';
+  expect(
+    recognize({
+      ...c,
+      m: { ...c.m, text: c.m.text.replace(c.action.quote, c.action.quote + quote) },
+      action: { ...c.action, quote },
+    }),
+  ).toEqual([]);
+  const f = { ...c.facts[0], id: 'other', subject: '青海工坊' };
+  expect(
+    recognize({
+      ...c,
+      facts: [...c.facts, f],
+      ends: [...c.ends, { ...c.ends[0], ...f, name: f.subject, entity: 'other' }],
+    }),
+  ).toEqual([]);
+});
+it('cannot use a copied action to support a different claim in another meeting', () => {
+  const first = activity(),
+    second = activity(b);
+  const quote = '今天建立交付清单';
+  const revise = (x: typeof first) => {
+    const combined = x.action.quote.replace('。', '，' + quote + '。');
+    return {
+      ...x,
+      m: { ...x.m, text: x.m.text.replace(x.action.quote, combined) },
+      action: { ...x.action, quote },
+      facts: [{ ...x.facts[0], quote: combined }, x.facts[1]],
+      ends: [{ ...x.ends[0], quote: combined }, x.ends[1]],
+    };
+  };
+  const xs = [revise(first), revise(second)];
+  expect(recognize(xs[0])).toHaveLength(1);
+  expect(exercise(xs)).toEqual([]);
+});
+
+function ongoing(x = activity()) {
+  const next = x.m.text.split('\n\n')[2];
+  const f = {
+    ...x.facts[0],
+    id: x.m.id + '-extra',
+    predicate: '复核',
+    object: '验收单',
+    quote: next,
+    turns: [3],
+  };
+  return {
+    ...x,
+    action: { ...x.action, quote: '未发布的决定' },
+    facts: [...x.facts, f],
+    ends: [...x.ends, { ...x.ends[0], ...f }],
+  };
+}
+it('allows a recurring unambiguous subject to join a directly named series but never to start one on its own', () => {
+  const x = ongoing(activity(b));
+  expect(recognize(x).length).toBeGreaterThan(0);
+  expect(exercise([ongoing(), x])).toEqual([]);
+  expect(exercise([activity(), x])).toEqual([]);
+  const titled = activity();
+  titled.r.title = titled.m.title = name + '展板讨论';
+  expect(exercise([titled, x])).toMatchObject([{ kind: 'client', name, meetings: ['1', '2'] }]);
+  expect(exercise([titled, x], { ...p, families: new Map([['1', '2']]) })).toEqual([]);
+});
+it('three versions of the same assertion, a competing institution or a second identity cannot support a continuation', () => {
+  const x = ongoing();
+  expect(
+    recognize({ ...x, facts: x.facts.map((f) => ({ ...f, object: '同一事项', predicate: '确认' })) }),
+  ).toEqual([]);
+  const f = { ...x.facts[0], subject: '白鹭', id: 'second' };
+  expect(
+    recognize({
+      ...x,
+      facts: [...x.facts, f],
+      ends: [...x.ends, { ...x.ends[0], ...f, entity: 'alt', name: f.subject }],
+    }),
+  ).toEqual([]);
+});
+
+it('can take the direct quote from the continuation and the title from an independent earlier meeting', () => {
+  const named = example('1', '器材', false);
+  const recurring = ongoing(activity(example('2', '送货', true)));
+  const idx = index([named]);
+  idx.set('2', { projects: [], clients: [], series: recognize(recurring) });
+  expect(deliveryGrowth([named.m, recurring.m], [], idx, p, [], new Map())).toMatchObject([
+    { kind: 'client', meetings: ['1', '2'] },
+  ]);
+});
+it('requires two separate headings for an indirect continuation when the institution is only in surrounding speech', () => {
+  const heading = example('1', '巡检', false);
+  const other = example('2', '送货', false);
+  const x = ongoing(activity(example('3', '图纸', false)));
+  for (const f of [...x.facts, ...x.ends]) f.quote = f.quote.replace(name, '');
+  expect(recognize(x).filter((f) => f.direct)).toEqual([]);
+  const test = (prefix: string, policy = p) => {
+    const first = { ...heading, m: { ...heading.m, text: prefix + heading.m.text } };
+    const idx = index([first, other]);
+    idx.set('3', { projects: [], clients: [], series: recognize(x) });
+    const meetings = [first.m, other.m, x.m];
+    return deliveryGrowth(meetings, [], idx, policy, [], new Map());
+  };
+  expect(test(name + '在场。')).toMatchObject([{ kind: 'client', meetings: ['1', '2', '3'] }]);
+  expect(test(name + '在场。', { ...p, families: new Map([['1', '2']]) })).toEqual([]);
+  expect(test(name + '在场。', { ...p, cutoff: '23' })).toEqual([]);
+  expect(test('例如' + name + '的排版。')).toEqual([]);
+  expect(test('')).toEqual([]);
+});
+it('does not attribute an action across a clause boundary inside an unpunctuated turn', () => {
+  const x = activity(),
+    quote = '我们决定暂停食堂供餐';
+  const claim = x.action.quote.slice(0, -1);
+  x.m.text = x.m.text.replace(x.action.quote, claim + '，同时' + quote + '。');
+  x.facts[0].quote = claim;
+  x.ends[0].quote = claim;
+  x.action.quote = quote;
+  expect(recognize(x)).toEqual([]);
+});

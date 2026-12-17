@@ -574,6 +574,75 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     expect(await checkSeries()).toBe(0);
     expect((await reconcileTags(db, w)).changes).toBe(0);
+    // A new, titleless business series relies only on the two original
+    // actions and the distinct current facts, never the old auto group.
+    const workGroup = randomUUID();
+    const agencyName = '云帆工坊';
+    await db.query("INSERT INTO content_entities VALUES($1,'company',$2,'{}')", [workGroup, agencyName]);
+    const activityMeetings = [randomUUID(), randomUUID()];
+    const activeLinks = async () =>
+      (
+        await db.query(
+          `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.workspace_id=$1 AND s.id=m.scope_id
+         WHERE m.workspace_id=$1 AND s.name=$2 AND s.metadata->>'ownerEntity'=$3 AND s.kind='client'`,
+          [w, agencyName, workGroup],
+        )
+      ).rowCount;
+    for (const [i, meeting] of activityMeetings.entries()) {
+      const runId = randomUUID();
+      const quote = agencyName + '今天确认' + (i ? '摄影器材' : '展架交付') + '。';
+      const other = agencyName + '需要复核实测尺寸。';
+      await db.query(
+        "INSERT INTO assets(id,workspace_id,title,content,metadata) VALUES($1,$2,'例会',$3,'{}')",
+        [meeting, w, [quote, other].join('\n\n')],
+      );
+      for (const [j, said] of [quote, other].entries())
+        await db.query(
+          `INSERT INTO content_facts(id,asset_id,subject,predicate,object,context,is_current)
+            VALUES(gen_random_uuid(),$1,$2,'确认',$3,$4,true)`,
+          [
+            meeting,
+            agencyName,
+            said,
+            JSON.stringify({
+              meetingId: meeting,
+              source: 'staged',
+              runId,
+              subjectEntityId: workGroup,
+              anchorTurns: [j + 1],
+              quote: said,
+            }),
+          ],
+        );
+      if (i)
+        await db.query(
+          `INSERT INTO mn_commitments(id,workspace_id,meeting_id,text,source,anchor_turns,
+         created_at,updated_at,node_status,confidentiality,evidence_refs,state) VALUES(gen_random_uuid(),
+         $1,$2,$3,'staged',ARRAY[1],now(),now(),'active','internal',$4,'on_track')`,
+          [w, meeting, quote, JSON.stringify([{ quote }])],
+        );
+      else
+        await db.query(
+          `INSERT INTO mn_decisions(id,workspace_id,meeting_id,title,source,anchor_turns,
+         created_at,updated_at,node_status,confidentiality,metadata,is_current) VALUES(gen_random_uuid(),
+         $1,$2,$3,'staged',ARRAY[1],now(),now(),'active','internal',$4,true)`,
+          [w, meeting, quote, JSON.stringify({ quote })],
+        );
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())", [
+        runId,
+        w,
+        meeting,
+      ]);
+      await reconcileTags(db, w);
+      expect(await activeLinks()).toBe(i ? 2 : 0);
+    }
+    expect((await reconcileTags(db, w)).changes).toBe(0);
+    await db.query("UPDATE mn_commitments SET state='cancelled' WHERE workspace_id=$1 AND meeting_id=$2", [
+      w,
+      activityMeetings[1],
+    ]);
+    await reconcileTags(db, w);
+    expect(await activeLinks()).toBe(0);
     // A delayed failure event consults the authoritative run and never augments a manual selection.
     await db.query('ALTER TABLE mn_runs ADD started_at timestamptz');
     const retry = randomUUID(),
