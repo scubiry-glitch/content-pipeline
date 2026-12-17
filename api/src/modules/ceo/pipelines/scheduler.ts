@@ -36,7 +36,7 @@ interface SchedulerHooks {
 
 /** CEO 每日焦点：工作日 08:30 档遍历绑定工作区推送晨间卡 */
 async function runAutoDailyFocusPush(deps: CeoEngineDeps): Promise<{ pushed: number; skipped: number }> {
-  const wsRes = await deps.db.query(`SELECT id::text FROM workspaces WHERE is_shared IS NOT TRUE LIMIT 20`).catch(() => ({ rows: [] as any[] }));
+  const wsRes = await deps.db.query(`SELECT id::text FROM workspaces WHERE is_shared IS NOT TRUE`).catch(() => ({ rows: [] as any[] }));
   let pushed = 0;
   let skipped = 0;
   for (const row of wsRes.rows as Array<{ id: string }>) {
@@ -70,7 +70,7 @@ async function runAutoDailyFocusPush(deps: CeoEngineDeps): Promise<{ pushed: num
 
 /** 知识看板日报（零 LLM，昨日信号三分类）：工作日 13:00 档遍历绑定工作区推送，与焦点卡错峰 */
 async function runAutoKbDigestPush(deps: CeoEngineDeps): Promise<{ pushed: number; skipped: number }> {
-  const wsRes = await deps.db.query(`SELECT id::text FROM workspaces WHERE is_shared IS NOT TRUE LIMIT 20`).catch(() => ({ rows: [] as any[] }));
+  const wsRes = await deps.db.query(`SELECT id::text FROM workspaces WHERE is_shared IS NOT TRUE`).catch(() => ({ rows: [] as any[] }));
   let pushed = 0;
   let skipped = 0;
   for (const row of wsRes.rows as Array<{ id: string }>) {
@@ -104,7 +104,7 @@ async function runAutoMomentDailyPush(
   now = new Date(),
 ): Promise<{ pushed: number; skipped: number; failed: number }> {
   const wsRes = await deps.db
-    .query(`SELECT id::text, name FROM workspaces WHERE is_shared IS NOT TRUE LIMIT 20`)
+    .query(`SELECT id::text, name FROM workspaces WHERE is_shared IS NOT TRUE`)
     .catch(() => ({ rows: [] as Array<{ id: string; name?: string }> }));
   let pushed = 0;
   let skipped = 0;
