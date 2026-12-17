@@ -42,6 +42,59 @@ paths:
                   written: {type: integer}
                   removed: {type: integer}
                   meta: {$ref: '#/components/schemas/ScopeViewMeta'}
+  /meeting-notes/subjects:
+    get:
+      summary: 按类型、名称或别名浏览当前工作区的主体
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: query, name: kind, required: true, schema: {type: string, enum: [person, project, organization]}}
+        - {in: query, name: q, schema: {type: string, maxLength: 100}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, default: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+      responses:
+        '200':
+          description: 同名主体按类型与 ID 分列
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/ScopeViewMeta'}
+                  data:
+                    type: object
+                    required: [kind, total, items, limit, offset]
+                    properties:
+                      kind: {type: string, enum: [person, project, organization]}
+                      total: {type: integer}
+                      limit: {type: integer}
+                      offset: {type: integer}
+                      items: {type: array, items: {type: object, required: [id, name, aliases]}}
+        default: {$ref: '#/components/responses/ScopeError'}
+  /meeting-notes/meetings/{id}/scope-recommendations:
+    get:
+      summary: 只读补算缺少待审建议的类别，不写建议或绑定
+      security: [{SessionCookie: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 审核版本一致时可按 scopeId 提交人工 assign 决定
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/ScopeViewMeta'}
+                  data:
+                    type: object
+                    required: [state, reviewVersion, items]
+                    properties:
+                      state: {type: string, enum: [ok, empty, paused]}
+                      reviewVersion: {type: string}
+                      items: {type: array, items: {type: object, required: [kind, scopeId, name, score, rank, reasons, sources]}}
+        default: {$ref: '#/components/responses/ScopeError'}
   /meeting-notes/subjects/{id}/history:
     get:
       summary: 按当前可见证据和有效期查看主体履历
@@ -585,6 +638,7 @@ components:
               project: {type: object, nullable: true, required: [id, name]}
               clients: {type: array, items: {type: object, required: [id, name]}}
               pending: {type: object, required: [project, client]}
+              recommended: {type: array, items: {type: object, required: [kind, name]}}
               flags: {type: array, items: {type: string}}
               deferredKinds: {type: array, items: {type: string}}
     ScopeBindings:

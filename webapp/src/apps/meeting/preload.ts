@@ -20,6 +20,7 @@ export const loadVariantThreads = () => import('../../prototype/meeting/VariantT
 export const loadEntityMergeReview = () => import('../../prototype/meeting/EntityMergeReview').then(m => ({ default: m.EntityMergeReview }));
 export const loadUnresolvedReview = () => import('../../prototype/meeting/UnresolvedReview').then(m => ({ default: m.UnresolvedReview }));
 export const loadRelationReview = () => import('../../prototype/meeting/RelationReview').then(m => ({ default: m.RelationReview }));
+export const loadSubjectDirectory = () => import('../../prototype/meeting/SubjectDirectory').then(m => ({ default: m.SubjectDirectory }));
 export const loadPeopleRoster = () => import('../../prototype/meeting/PeopleRoster').then(m => ({ default: m.PeopleRoster }));
 export const loadPeopleDedupeReview = () => import('../../prototype/meeting/PeopleDedupeReview').then(m => ({ default: m.PeopleDedupeReview }));
 export const loadPersonDossierPage = () => import('./person/PersonDossierPage').then(m => ({ default: m.PersonDossierPage }));
@@ -86,6 +87,8 @@ export function preloadMeetingPath(to: string) {
     add('shell', loadMeetingShell); add('review:unresolved', loadUnresolvedReview);
   } else if (path === '/meeting/review/relations' || path === '/meeting/relations/review') {
     add('shell', loadMeetingShell); add('review:relations', loadRelationReview);
+  } else if (path === '/meeting/subjects') {
+    add('shell', loadMeetingShell); add('subject:directory', loadSubjectDirectory);
   } else if (path === '/meeting/people-roster') {
     add('shell', loadMeetingShell); add('people:roster', loadPeopleRoster);
   } else if (path === '/meeting/review/people-dedupe') {

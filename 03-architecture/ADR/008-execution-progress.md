@@ -2,6 +2,7 @@
 
 [Scope 阶段复盘](008-scope-retrospective.md) · [架构 v2.1](008-unified-storylines.md) · [目标计划](008-execution-plan.md) · [项目总览](../../PROJECT_STATUS.md)
 
+- 2026-12-18 [主体目录与统一审核](../../04-development/meeting-scope-api-acceptance.md#主体目录与统一审核)完成本地验收。增加独立导航、单场只读补算，归属审核合并按会议、批量处理与新分组三个页签。未变更线上开关。
 - 2026-12-18 [G1 独立故事线生长](008-independent-growth.md)通过本地验收。会议完成、夜间补偿和无分组入口均可独立工作。原工作区只读回放 45 场，30 场有归线来源，含 6 场未分组会议。未部署，未调整线上开关。
 - 2026-12-18 F 完成[履历与跟进本地验收](../../04-development/meeting-scope-api-acceptance.md#f-履历与跟进)。支持按有效时间核对主体、只读比较分组影响、按事项更正和撤回澄清，以及从今天、承诺清理、每日焦点和目标看板回查来源。未启用自动化或部署。
 - 2026-12-18 [会议归属与跟进接口交接](../../04-development/meeting-scope-api-handoff.md)首批 A–E 完成本地实现与 [01–12 验收](../../04-development/meeting-scope-api-acceptance.md)。按场审核、幂等决定、建议刷新隔离与故事线回查已联调。S1.4 / S5.2 仍暂停，未部署。

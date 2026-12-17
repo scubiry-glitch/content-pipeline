@@ -356,11 +356,19 @@ type Inbox = {
     project: Summary | null;
     clients: Summary[];
     pending: Record<ScopeKindReview, number>;
+    recommended?: {kind: ScopeKindReview; name:string}[];
     flags: string[];
     deferredKinds: ScopeKindReview[];
   })[];
 };
 export const meetingNotesApi = {
+  subjects: (kind: SubjectKind, q: string, offset: number, signal: AbortSignal) =>
+    jget<ResponseView<{total:number;items:(Summary & {aliases:string[]})[]}>>(
+      '/subjects?' + new URLSearchParams({kind, q, offset:String(offset)}), signal),
+  scopeRecommendations: (id: string, signal: AbortSignal) =>
+    jget<ResponseView<{reviewVersion:string; state:'ok'|'paused'|'empty'; items:{
+      kind:ScopeKindReview; scopeId:string;name:string;rank:number;score:number;reasons:string[];sources:string[]
+    }[]}>>('/meetings/' + id + '/scope-recommendations',signal),
   scopeInbox: (filter: string, q: string, offset: number, signal: AbortSignal) =>
     jget<ResponseView<Inbox>>(
       '/scope-inbox?' + new URLSearchParams({ filter, q, offset: String(offset) }),
@@ -389,7 +397,7 @@ export const meetingNotesApi = {
   archiveStatus: () => jget<MeetingArchiveStatus>('/archive/status'),
   scopeCandidates: (signal: AbortSignal) => jget<{ items: {id: string; name: string; kind: 'project'|'client'; parentId: string|null; meetings: string[]}[] }>('/scope-candidates', signal),
   decideCandidate: (id: string, action: string, scopeId?: string) =>
-    jpost(`/scope-candidates/${id}/decide`, {action, scopeId}),
+    jpost<{ok:true;bound?:number;skipped?:number}>(`/scope-candidates/${id}/decide`, {action, scopeId}),
   /** 手动重算新分组候选：抽取受每日上限约束，没新会议时只重新聚合；模型中断时带 error，已抽取的仍有效 */
   refreshScopeCandidates: () =>
     jpost<{ extracted: number; candidates: number; error?: string }>('/scope-candidates/refresh', {}),

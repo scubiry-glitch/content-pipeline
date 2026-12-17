@@ -242,7 +242,7 @@ export function PeopleRoster() {
     <section className="mn-people-review">
       <header>
         <h1>人物花名册</h1>
-        <p>按姓名或别名查找人物，展开查看关联会议。勾选多条记录可预览合并。</p>
+        <p>按姓名或别名查找人物，展开查看关联会议。勾选多条记录可预览合并。 <Link to="/meeting/subjects">查看主体履历 →</Link></p>
         <form className="mn-roster-filter" onSubmit={e => { e.preventDefault(); setPage(0); setSubmittedQ(q.trim()); }}>
           <select aria-label="人物类别" value={kind} onChange={e => { setPage(0); setKind(e.target.value); }}>
             <option value="person">真人</option>

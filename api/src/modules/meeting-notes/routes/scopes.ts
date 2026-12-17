@@ -1,3 +1,5 @@
+import { ReviewError } from '../scope/decision.js';
+import { reviewWritesEnabled } from '../../../config/scopeReview.js';
 import { registerBindings } from './scopeBindings.js';
 import { registerFollowRoutes } from './scopeFollow.js';
 import { registerReviewRoutes } from './scopeReview.js';
@@ -44,6 +46,7 @@ const ERROR_STATUS: Record<string, number> = {
 };
 
 function fail(reply: FastifyReply, e: unknown) {
+  if (e instanceof ReviewError) return reply.code(e.status).send({ code: e.code, message: '会议归属已变化，请重新核对' });
   if (e instanceof z.ZodError) return reply.status(400).send({ error: 'Bad Request', issues: e.issues });
   if (e instanceof SuggestionError)
     return reply.status(ERROR_STATUS[e.code] ?? 400).send({ error: e.message, code: e.code });
@@ -86,8 +89,12 @@ export function registerScopesRoutes(fastify: FastifyInstance, { engine }: Meeti
     if (!ws) return reply;
     try {
       const id = uuid.parse((request.params as { id: string }).id);
-      const ok = await decideCandidate(ws, id, verdict.parse(request.body), engine.deps);
-      return ok ? { ok } : reply.code(409).send({ message: '候选或目标分组已变更，请刷新' });
+      const input = verdict.parse(request.body);
+      const actor = userOf(request.auth?.user?.id);
+      if ((input.action === 'create' || input.action === 'alias') && (!actor || !reviewWritesEnabled()))
+        return reply.code(403).send({ message: '当前不可写入会议归属' });
+      const ok = await decideCandidate(ws, id, input, engine.deps, undefined, actor ?? undefined);
+      return ok ? { ok: true, ...(ok === true ? {} : ok) } : reply.code(409).send({ message: '候选或目标分组已变更，请刷新' });
     } catch (e) {
       return fail(reply, e);
     }

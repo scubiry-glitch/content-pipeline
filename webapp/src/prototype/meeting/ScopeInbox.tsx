@@ -1,3 +1,4 @@
+import { ReviewQueues } from './ReviewQueues';
 import { ScopeFollow } from './ScopeFollow';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -14,8 +15,8 @@ const labels = {
   analysis_attention: '分析异常',
   missing_project: '缺项目',
   missing_client: '缺相关方',
-  pending: '有建议',
-  no_project_candidate: '项目无候选',
+  pending: '有待审建议',
+  no_project_candidate: '项目无待审建议',
   conflict: '有冲突',
   deferred: '已暂缓',
   complete: '已齐全',
@@ -37,6 +38,20 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
   const [revision, reload] = useState(0);
   const result = useRead(useCallback((signal: AbortSignal) => api.scopeReview(id, signal), [id, revision]));
   const data = result?.data?.data;
+  const [attempt, retryHints] = useState(0);
+  const missing =
+    data &&
+    (['project', 'client'] as const).some(
+      (kind) =>
+        !data.deferredKinds.includes(kind) &&
+        ![...data.bindings, ...data.suggestions].some((b) => b.kind === kind),
+    );
+  const hints = useRead(
+    useCallback(
+      async (signal: AbortSignal) => (missing ? api.scopeRecommendations(id, signal) : undefined),
+      [id, missing, data?.reviewVersion, revision, attempt],
+    ),
+  );
   const [editing, edit] = useState<ScopeAction>();
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<Attempt>();
@@ -144,6 +159,10 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
             {(['project', 'client'] as const).map((kind) => {
               const bound = data.bindings.filter((b) => b.kind === kind);
               const candidates = data.suggestions.filter((s) => s.kind === kind);
+              const needsHint = !bound.length && !candidates.length && !data.deferredKinds.includes(kind);
+              const fresh = hints?.data?.data;
+              const stale = fresh && fresh.reviewVersion !== data.reviewVersion;
+              const options = needsHint && !stale ? (fresh?.items.filter((r) => r.kind === kind) ?? []) : [];
               return (
                 <section key={kind}>
                   <h4>
@@ -159,19 +178,48 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
                       </Link>
                     </p>
                   ))}
-                  {!bound.length && !candidates.length && (
-                    <p>
-                      没有候选。
-                      {data.allowedActions.some((a) => a.kind === kind && a.action === 'assign')
-                        ? '可手选已有' + kinds[kind] + '。'
-                        : ''}
-                    </p>
-                  )}
+                  {needsHint &&
+                    !options.length &&
+                    (!hints ? (
+                      <p role="status">正在计算自动建议…</p>
+                    ) : stale ? (
+                      <p>
+                        归属已变化。<button onClick={refresh}>重新读取</button>
+                      </p>
+                    ) : hints.error ? (
+                      <p role="alert">
+                        自动建议暂不可用。<button onClick={() => retryHints((n) => n + 1)}>重试</button>
+                      </p>
+                    ) : (
+                      <p>
+                        {fresh?.state === 'paused'
+                          ? '当前范围未开放自动建议。'
+                          : '暂无足够依据推荐，可手选或暂缓。'}
+                      </p>
+                    ))}
+                  {options.map((o) => (
+                    <article key={o.scopeId}>
+                      <strong>{o.name}</strong> <small>自动建议 · 第 {o.rank} 位 · 待核实</small>
+                      <p>{o.reasons.join('、')}</p>
+                      {o.sources.map((source, i) => (
+                        <Link key={source} to={meetingTranscriptTurnLink(source)}>
+                          {source === id ? '本场原文' : '关联会议 ' + (i + 1)}
+                        </Link>
+                      ))}
+                      {data.allowedActions.some((a) => a.kind === kind && a.action === 'assign') && (
+                        <div>
+                          <button onClick={() => perform({ kind, action: 'assign' }, o.scopeId, o.name)}>
+                            确认归属
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  ))}
                   {candidates.map((s) => (
                     <article key={s.id}>
                       <strong>{s.name}</strong>{' '}
                       <small>
-                        第 {s.rank} 位 · 排序分 {s.score.toFixed(2)} · 待核实
+                        自动建议 · 第 {s.rank} 位 · 排序分 {s.score.toFixed(2)} · 待核实
                       </small>
                       <p>{s.reasons.map((r) => r.text).join('、') || '缺少可核实的理由'}</p>
                       {data.evidence
@@ -227,6 +275,7 @@ function Dialog({ children, close }: { children: React.ReactNode; close: () => v
 function Inbox({ id, onChange, revision }: { id?: string; onChange?: () => void; revision?: number }) {
   const [open, setOpen] = useState(false);
   const [selected, select] = useState(id);
+  const [tab, setTab] = useState<'meetings' | 'bulk' | 'new'>('meetings');
   const [filter, choose] = useState('needs_review');
   const [q, search] = useState('');
   const [offset, page] = useState(0);
@@ -258,14 +307,32 @@ function Inbox({ id, onChange, revision }: { id?: string; onChange?: () => void;
             select(id);
           }}
         >
-          {selected ? (
+          {!id && (
+            <nav className="sr-tabs" aria-label="审核方式">
+              {(['meetings', 'bulk', 'new'] as const).map((t) => (
+                <button
+                  key={t}
+                  aria-pressed={tab === t}
+                  onClick={() => {
+                    setTab(t);
+                    select(undefined);
+                  }}
+                >
+                  {{ meetings: '按会议', bulk: '批量处理', new: '新分组' }[t]}
+                </button>
+              ))}
+            </nav>
+          )}
+          {tab !== 'meetings' ? (
+            <ReviewQueues tab={tab} onChange={changed} />
+          ) : selected ? (
             <>
               {!id && <button onClick={() => select(undefined)}>← 返回收件箱</button>}
               <ReviewPanel key={selected} id={selected} onChange={changed} />
             </>
           ) : (
             <>
-              <p>当前工作区全部可见会议 · 各项可重叠</p>
+              <p>按会议计数，筛选项可重叠。打开会议后自动补充缺少的建议，确认前不会写入。</p>
               <input
                 type="search"
                 placeholder="搜索会议标题"
@@ -308,10 +375,15 @@ function Inbox({ id, onChange, revision }: { id?: string; onChange?: () => void;
                         {m.analysis.stale ? '（旧结果已过期）' : ''}
                         {m.flags.includes('conflict') ? ' · 有冲突' : ''}
                       </small>
+                      {!!m.recommended?.length && (
+                        <strong>
+                          建议 · {m.recommended.map((c) => kinds[c.kind] + '「' + c.name + '」').join(' · ')}
+                        </strong>
+                      )}
                       <span>
                         {m.project?.name ?? (m.flags.includes('missing_project') ? '缺项目' : '项目待核对')} ·{' '}
                         {m.clients.map((c) => c.name).join('、') || '缺相关方'} ·{' '}
-                        {m.pending.project + m.pending.client} 条建议{' '}
+                        {m.pending.project + m.pending.client} 条待审建议{' '}
                         {m.deferredKinds.map((k) => kinds[k] + '已暂缓').join('、')}
                       </span>
                     </button>

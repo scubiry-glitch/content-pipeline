@@ -4,17 +4,17 @@ import { visibleAsset } from './visibility.js';
 import { ReviewError } from './decision.js';
 
 const subjects = {
-  person: `SELECT id,canonical_name AS name,aliases FROM mn_people WHERE workspace_id=$1 AND id=$2
+  person: `SELECT id,canonical_name AS name,aliases FROM mn_people WHERE workspace_id=$1
  AND metadata->>'is_person' IS DISTINCT FROM 'false' AND coalesce(metadata->>'person_kind','person')='person'`,
-  organization: orgsSql + ' AND e.id=$2',
+  organization: orgsSql,
   project: `SELECT s.id,s.name,ARRAY(SELECT x.alias FROM kernel_registry_entries r JOIN kernel_registry_aliases x
  ON x.workspace_id=$1 AND x.entry_id=r.id WHERE r.workspace_id=$1 AND r.kind='scope'
  AND r.external_key='mn_scope:'||s.id::text ORDER BY x.alias) AS aliases
- FROM mn_scopes s WHERE s.workspace_id=$1 AND s.id=$2 AND s.kind='project' AND s.status='active'`,
+ FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind='project' AND s.status='active'`,
 };
 // This is a cutoff on currently verifiable evidence. Revoked links never reappear at an earlier cutoff.
 export async function history(db: SuggestDb, ws: string, id: string, kind: keyof typeof subjects, asOf: string) {
-  const subject = (await db.query(subjects[kind], [ws, id])).rows[0];
+  const subject = (await db.query(`SELECT * FROM (${subjects[kind]}) subject WHERE id=$2`, [ws, id])).rows[0];
   if (!subject) throw new ReviewError(404, 'NOT_FOUND');
   const result = await db.query(
     `WITH parties AS (${orgsSql}), notes AS (
@@ -68,4 +68,21 @@ export async function history(db: SuggestDb, ws: string, id: string, kind: keyof
       roles: kind === 'person' ? roles.map((label: string) => ({ label, state: 'inferred' })) : [],
     }));
   return { ...subject, kind, asOf, events };
+}
+
+export async function subjectDirectory(
+  db: SuggestDb,
+  ws: string,
+  query: { kind: keyof typeof subjects; q: string; limit: number; offset: number },
+) {
+  const { kind, q, limit, offset } = query;
+  const result = await db.query(
+    `WITH matches AS (
+ SELECT id,name,coalesce(aliases,'{}') as aliases FROM (${subjects[kind]}) subjects
+ WHERE $2='' OR strpos(lower(name),lower($2))>0 OR EXISTS(
+ SELECT FROM unnest(aliases) a WHERE strpos(lower(a),lower($2))>0))
+ SELECT count(*)::int AS total, ARRAY(SELECT to_jsonb(m) FROM matches m ORDER BY name,id LIMIT $3 OFFSET $4) AS items FROM matches`,
+    [ws, q, limit, offset],
+  );
+  return { ...result.rows[0], kind, limit, offset };
 }

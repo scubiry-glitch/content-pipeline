@@ -17,6 +17,7 @@ import {
   loadNewMeeting,
   loadPeopleDedupeReview,
   loadPeopleRoster,
+  loadSubjectDirectory,
   loadPersonDossierPage,
   loadRelationReview,
   loadSharedMeetingDetailShell,
@@ -50,6 +51,7 @@ const VariantThreads = lazy(loadVariantThreads);
 const EntityMergeReview = lazy(loadEntityMergeReview);
 const UnresolvedReview = lazy(loadUnresolvedReview);
 const RelationReview = lazy(loadRelationReview);
+const SubjectDirectory = lazy(loadSubjectDirectory);
 const PeopleRoster = lazy(loadPeopleRoster);
 const PeopleDedupeReview = lazy(loadPeopleDedupeReview);
 const PersonDossierPage = lazy(loadPersonDossierPage);
@@ -114,6 +116,7 @@ export const meetingRoutes = (
       <Route path="review/unresolved" element={<UnresolvedReview />} />
       <Route path="review/relations" element={<RelationReview />} />
       <Route path="relations/review" element={<LegacyRelationRedirect />} />
+      <Route path="subjects" element={<SubjectDirectory />} />
       <Route path="people-roster" element={<PeopleRoster />} />
       <Route path="people/:id" element={<PersonDossierPage />} />
       <Route path="review/people-dedupe" element={<PeopleDedupeReview />} />

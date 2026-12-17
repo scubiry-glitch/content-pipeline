@@ -2,7 +2,12 @@ import { expect, it, vi } from 'vitest';
 import { create, act } from 'react-test-renderer';
 import { MemoryRouter } from 'react-router-dom';
 import { ReviewPanel } from './ScopeInbox';
-const mocks = vi.hoisted(() => ({ scopeReview: vi.fn(), scopeDecision: vi.fn(), replacementScopes: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  scopeReview: vi.fn(),
+  scopeRecommendations: vi.fn().mockResolvedValue({ data: { reviewVersion: 'v1', items: [] } }),
+  scopeDecision: vi.fn(),
+  replacementScopes: vi.fn(),
+}));
 vi.mock('../../api/meetingNotes', () => ({ meetingNotesApi: mocks }));
 it('无建议时按权限手选，不预选，不因 GET 写入', async () => {
   mocks.scopeReview.mockResolvedValue({

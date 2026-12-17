@@ -186,6 +186,10 @@ export function inbox(rows: Snapshot[], q: { filter: (typeof filters)[number]; l
         project: projects.length === 1 ? projects[0] : null,
         clients,
         pending,
+        recommended: kinds.flatMap(kind => {
+          const best = suggestions.find(c => c.kind === kind && !excluded(row,c.scopeId));
+          return best && !deferredKinds.includes(kind) ? [{kind,name:best.name}] : [];
+        }),
         flags,
         deferredKinds,
       };

@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { visibleAsset, visibleMeeting } from './visibility.js';
+import { decideScope, ReviewError } from './decision.js';
+import { snapshots } from './reviewRead.js';
+import { excluded, reviewOf } from './review.js';
 import { z } from 'zod';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { addAlias, ensureEntry, findEntryByName, setExternalKey, settleEntry } from '../../../kernel/registry/index.js';
@@ -28,7 +33,7 @@ async function reserve(ws: string, tx: typeof withWorkspaceTx) {
       await db.query(
         `WITH texts AS (
       SELECT v.id::uuid AS id, concat_ws(E'\n',v.title,left(a.content,1600)) AS sample, v.meeting_date
-      FROM v_mn_meeting v LEFT JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id WHERE v.workspace_id=$1
+      FROM v_mn_meeting v JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id WHERE v.workspace_id=$1 AND ${visibleAsset('a')}
       AND v.id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
       SELECT t.*, md5(t.sample) AS hash FROM texts t LEFT JOIN mn_scope_extractions x
       ON x.workspace_id=$1 AND x.meeting_id=t.id WHERE x.meeting_id IS NULL OR
@@ -112,7 +117,7 @@ export async function refreshCandidates(
       SELECT n.kind,n.name,array_agg(DISTINCT n.meeting_id ORDER BY n.meeting_id) AS evidence,
       (SELECT s.id FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind=n.kind AND s.status='active'
        AND position(s.name in n.name)>0 ORDER BY length(s.name) DESC,s.id LIMIT 1) AS parent_id
-      FROM signals n WHERE length(trim(n.name)) BETWEEN 2 AND 200 AND NOT EXISTS(
+      FROM signals n WHERE ${visibleMeeting('n.meeting_id')} AND length(trim(n.name)) BETWEEN 2 AND 200 AND NOT EXISTS(
         SELECT 1 FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind=n.kind AND s.name=n.name)
       GROUP BY n.kind,n.name HAVING count(DISTINCT n.meeting_id)>=2 ORDER BY n.kind,n.name`,
       [ws],
@@ -148,12 +153,16 @@ export async function refreshCandidates(
   };
 }
 
+// A candidate is a single decision over its complete evidence set.
+const visibleCandidate = `e.workspace_id=$1 AND c.workspace_id=$1 AND e.kind='scope'
+  AND NOT EXISTS (SELECT FROM unnest(c.evidence) src(mid) WHERE NOT ${visibleMeeting('src.mid')})`;
+
 export function listCandidates(db: DatabaseAdapter, ws: string) {
   return db.query(
     `SELECT c.entry_id AS id,e.name,c.kind,c.parent_id AS "parentId",
     ARRAY(SELECT coalesce(v.title,v.id) FROM v_mn_meeting v WHERE v.workspace_id=$1 AND v.id=ANY(c.evidence::text[])) AS meetings
     FROM mn_scope_candidate_reviews c JOIN kernel_registry_entries e ON e.id=c.entry_id
-    WHERE c.workspace_id=$1 AND c.decision IS NULL AND e.state='candidate' ORDER BY cardinality(c.evidence) DESC,e.name`,
+    WHERE ${visibleCandidate} AND c.decision IS NULL AND e.state='candidate' ORDER BY cardinality(c.evidence) DESC,e.name`,
     [ws],
   );
 }
@@ -168,12 +177,17 @@ export async function decideCandidate(
   input: z.infer<typeof verdict>,
   deps: MeetingNotesDeps,
   tx = withWorkspaceTx,
+  actor?: string,
 ) {
   return tx(ws, async (db) => {
+    const linking = input.action === 'alias' || input.action === 'create';
+    if (linking && (!actor || (input.action === 'alias' && !input.scopeId))) return false;
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['scope-automation:' + ws]);
+    let bound = 0;
     const c = (
       await db.query(
         `SELECT c.*,e.name FROM mn_scope_candidate_reviews c JOIN kernel_registry_entries e ON e.id=c.entry_id
-      WHERE c.workspace_id=$1 AND c.entry_id=$2 AND c.decision IS NULL AND e.state='candidate' FOR UPDATE OF c,e`,
+      WHERE ${visibleCandidate} AND c.entry_id=$2 AND c.decision IS NULL AND e.state='candidate' FOR UPDATE OF c,e`,
         [ws, id],
       )
     ).rows[0];
@@ -223,14 +237,18 @@ export async function decideCandidate(
         await addAlias(db, ws, merged!, c.name);
       }
       for (const meeting of c.evidence) {
-        const exists = await db.query(
-          'SELECT id FROM v_mn_meeting WHERE workspace_id=$1 AND id=$2',
-          [ws, meeting],
-        );
-        if (exists.rowCount)
-          await scopes.bindMeeting(target, meeting, {
-            reason: '人工确认新分组候选',
-          });
+        const [row] = await snapshots(db, ws, meeting);
+        if (!row) throw new ReviewError(409, 'EVIDENCE_CHANGED');
+        const review = reviewOf(row);
+        if (
+          review.bindings.some(b => b.scopeId === target || (c.kind === 'project' && b.kind === 'project')) ||
+          !review.allowedActions.some(a => a.kind === c.kind && a.action === 'assign') ||
+          excluded(row, target)
+        ) continue;
+        await decideScope(db, deps, ws, actor!, meeting, randomUUID(), {
+          kind: c.kind, action: 'assign', scopeId: target, reviewVersion: review.reviewVersion,
+        });
+        bound++;
       }
     } else if (input.action === 'theme') {
       const topic =
@@ -264,6 +282,6 @@ export async function decideCandidate(
       'UPDATE mn_scope_candidate_reviews SET decision=$3 WHERE workspace_id=$1 AND entry_id=$2',
       [ws, id, input.action],
     );
-    return true;
+    return linking ? { bound, skipped: c.evidence.length - bound } : true;
   });
 }

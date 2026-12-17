@@ -9,11 +9,8 @@ import { Chip, Dot, Icon, MonoMeta, SectionLabel } from './_atoms';
 import type { IconName } from './_atoms';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useAuth } from '../../contexts/AuthContext';
-import { CandidateReview } from './CandidateReview';
-import { SuggestionReview } from './SuggestionReview';
 import { ScopePicker } from './ScopePicker';
 import { useLibraryScopes, type ColorKey, type GroupKey, type TreeNode } from '../../apps/meeting/library/useLibraryScopes';
-import './libraryReview.css';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { useViewCache } from '../../shared/viewCache';
@@ -883,7 +880,6 @@ function LibraryContent() {
   const [apiMeetings, setApiMeetings] = useState<Meeting[] | null>(() => initialHit ?? null);
   const [apiState, setApiState] = useState<'loading' | 'ok' | 'error'>(() => (initialHit ? 'ok' : 'loading'));
   const [reloadTick, setReloadTick] = useState(0);
-  const [reviewTick,reloadSuggestions]=useState(0);
   const reloadLibrary = () => {
     viewCache?.invalidate('meeting:library:');
     setReloadTick((t) => t + 1);
@@ -1206,7 +1202,7 @@ function LibraryContent() {
               : showArchived ? '已归档会议' : activeNode?.name ?? '全部会议'}</h2>
             {isMobile ? archiveSwitch : total}
           </div>
-          {!showArchived&&<ScopeInbox revision={reloadTick} onChange={()=>{reloadSuggestions(n=>n+1);reloadLibrary()}}/>}
+          {!showArchived&&<ScopeInbox revision={reloadTick} onChange={reloadLibrary}/>}
           <MeetingSearch key={[activeGroup, groupBy, blocked, showArchived, reloadTick].join(':')}
             query={searchQuery} setQuery={setSearchQuery} meetings={grouped} />
           {isMobile && <>
@@ -1269,12 +1265,6 @@ function LibraryContent() {
 
           {visible.length > PAGE_SIZE && (
             <Pager page={safePage} totalPages={totalPages} total={visible.length} pageSize={PAGE_SIZE} onChange={setPage} />
-          )}
-          {!showArchived && !blocked && (
-            <section className="library-review" aria-label="会议分组审核">
-              <SuggestionReview key={reviewTick} onChange={reloadLibrary} />
-              {apiScopes && !scopeFailures.length && <CandidateReview scopes={apiScopes} onChange={reloadLibrary} />}
-            </section>
           )}
         </div>
 

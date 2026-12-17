@@ -6,20 +6,16 @@
   background: var(--paper);
   color: var(--ink);
 }
-.review-section + .review-section { border-top: 1px solid var(--line-2); }
 .review-summary {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
   border-radius: 12px;
-  cursor: pointer;
-  list-style: none;
+
 }
-.review-summary::-webkit-details-marker { display: none; }
-.review-summary:hover { background: var(--paper-2); }
-.review-symbol, .review-chevron { display: inline-grid; place-items: center; }
+.review-symbol { display: inline-grid; place-items: center; }
 .review-symbol {
   width: 34px;
   height: 34px;
@@ -32,8 +28,6 @@
 .review-count { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .review-count strong { font-weight: 650; color: var(--ink); }
 .review-separator { padding: 0 6px; color: var(--ink-4); }
-.review-chevron { grid-column: -2; color: var(--ink-3); }
-.review-section[open] > summary .review-chevron { transform: rotate(180deg); }
 .review-body { border-top: 1px solid var(--line-2); }
 .review-toolbar, .review-pagination, .review-actions {
   display: flex;
@@ -134,15 +128,14 @@
 
 @container (max-width: 480px) {
   .review-summary {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "symbol heading chevron" "symbol count chevron";
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "symbol heading" "symbol count";
     gap: 2px 10px;
     padding: 12px;
   }
   .review-heading { grid-area: heading; font-size: 15px; }
   .review-symbol { grid-area: symbol; }
   .review-count { grid-area: count; }
-  .review-chevron { grid-area: chevron; }
   .review-meeting-head { flex-wrap: wrap; }
   .review-meeting-head time { margin-left: 0; }
   .review-toolbar, .review-pagination { padding: 8px 10px; }

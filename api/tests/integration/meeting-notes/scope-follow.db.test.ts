@@ -166,6 +166,36 @@ it('人物、项目与组织仅按明确身份读取，实际账本按 ID 回链
   expect((await get(subject(p, 'project') + '&asOf=2020-01-01T00:00:00Z')).events).toEqual([]);
   for (const id of [alien, x, person]) expect((await app.inject(subject(id, 'project'))).statusCode).toBe(404);
 });
+it('主体目录按类型、别名、工作区和分页返回，相关方不会混入项目', async () => {
+  const list = await get('/subjects?kind=person&q=' + encodeURIComponent('甲'));
+  expect(list.items).toMatchObject([{ id: person, aliases: ['甲'] }]);
+  expect((await get('/subjects?kind=organization')).items.map((r: any) => r.id)).toEqual([org]);
+  const page = await get('/subjects?kind=project&limit=1');
+  expect(page.total).toBe(2);
+  expect(page.items).toHaveLength(1);
+  expect((await get('/subjects?kind=project&offset=1')).items[0].id).not.toBe(page.items[0].id);
+  expect((await app.inject('/subjects?kind=client')).statusCode).toBe(400);
+});
+it('单场自动补建议只读，尊重暂缓、试点和已生成的建议', async () => {
+  const url = '/meetings/' + b + '/scope-recommendations';
+  const before = await review(b);
+  const hints = await get(url);
+  expect(hints.items).toContainEqual(
+    expect.objectContaining({ kind: 'project', scopeId: p, name: '甲厂项目', sources: [a] }),
+  );
+  expect((await review(b)).reviewVersion).toBe(before.reviewVersion);
+  await sql(
+    "INSERT INTO mn_scope_suggestions(workspace_id,meeting_id,scope_id,scope_kind,rank,score,source) VALUES($1,$2,$3,'project',1,1,'manual')",
+    [ws, d, p],
+  );
+  expect((await get('/meetings/' + d + '/scope-recommendations')).items).toEqual([]);
+  await sql(`UPDATE workspaces SET settings='{"storylineAutomation":{"pilotScopeId":null}}' WHERE id=$1`, [ws]);
+  expect((await get(url)).state).toBe('paused');
+  await sql("UPDATE workspaces SET settings='{}' WHERE id=$1", [ws]);
+  await apply(b, { action: 'defer' });
+  expect((await get(url)).items).toEqual([]);
+  await apply(b, { action: 'resume' });
+});
 it('只读影响不产生建议或修改决定', async () => {
   const counts = async () =>
     (
@@ -233,4 +263,34 @@ it('改绑与隐藏后丢弃失效依据', async () => {
   await sql('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [ws, a]);
   expect((await app.inject('/meetings/' + a + '/scope-follow-up')).statusCode).toBe(404);
   expect((await get(subject(person, 'person'))).events.map((e: any) => e.meetingId)).toEqual([b]);
+});
+it('新分组审核不覆盖已有项目，按会议同步处理待审建议，隐藏证据后拒绝决议', async () => {
+  await sql(readFileSync('src/modules/meeting-notes/migrations/051-scope-candidates.sql', 'utf8'));
+  await sql('ALTER TABLE mn_scopes ADD COLUMN steward_person_ids uuid[]');
+  const first = uid(),
+    hidden = uid();
+  for (const [id, source] of [
+    [first, e],
+    [hidden, a],
+  ]) {
+    await sql(
+      "INSERT INTO kernel_registry_entries(id,workspace_id,kind,role,state,name) VALUES($1,$2,'scope','project','candidate',$3)",
+      [id, ws, '测试项目' + id],
+    );
+    await sql(
+      "INSERT INTO mn_scope_candidate_reviews(workspace_id,entry_id,kind,evidence) VALUES($1,$2,'project',$3)",
+      [ws, id, [source, d]],
+    );
+  }
+  const options = await app.inject('/scope-candidates');
+  expect(options.json().items.map((i: any) => i.id)).toEqual([first]);
+  const accept = (id: string) =>
+    app.inject({ method: 'POST', url: '/scope-candidates/' + id + '/decide', payload: { action: 'create' } });
+  expect((await accept(hidden)).statusCode).toBe(409);
+  const response = await accept(first);
+  expect(response.statusCode, response.body).toBe(200);
+  expect(response.json()).toMatchObject({ bound: 1, skipped: 1 });
+  expect((await review(e)).bindings).toContainEqual(expect.objectContaining({ scopeId: p }));
+  expect((await review(d)).suggestions).toEqual([]);
+  expect((await get('/meetings/' + d + '/scope-follow-up')).decisions[0].effective).toBe(true);
 });

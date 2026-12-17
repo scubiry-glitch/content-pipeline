@@ -96,6 +96,7 @@ export async function loadMeetingTexts(db: SuggestDb, ws: string, meetingIds: st
 }
 
 export interface SuggestionRow {
+  name?: string;
   meetingId: string;
   scopeId: string;
   kind: SuggestKind;
@@ -147,7 +148,7 @@ export async function refreshScopeSuggestions(db: SuggestDb, ws: string, opts: R
     const picks = missing.flatMap((kind) => pickSuggestions(scores, kind, { exclude, minScore: MIN_SUGGEST_SCORE }));
     if (picks.length) suggested += 1;
     for (const p of picks)
-      rows.push({ meetingId: m.id, scopeId: p.scopeId, kind: p.kind, rank: p.rank, score: p.score, lead: p.lead, reasons: p.reasons });
+      rows.push({ name: ctx.scopeById.get(p.scopeId)?.name, meetingId: m.id, scopeId: p.scopeId, kind: p.kind, rank: p.rank, score: p.score, lead: p.lead, reasons: p.reasons });
   }
 
   let written = 0;

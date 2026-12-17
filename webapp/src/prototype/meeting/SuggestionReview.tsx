@@ -141,8 +141,8 @@ export function SuggestionReview({ onChange }: { onChange: () => void }) {
     finally { setBusy(false); }
   }
   return (
-    <details className="review-section">
-      <ReviewSummary title="待确认分组建议" icon="layers" count={result?.data && <>
+    <div className="review-section">
+      <ReviewSummary title="已有分组建议" icon="layers" count={result?.data && <>
         {total !== undefined && <><strong>{total.toLocaleString('zh-CN')}</strong> 条建议<span className="review-separator">·</span></>}
         {result.data.meetings.toLocaleString('zh-CN')} 场会议
       </>} />
@@ -211,6 +211,6 @@ export function SuggestionReview({ onChange }: { onChange: () => void }) {
           <button className="review-button" disabled={busy || !more} onClick={() => changePage(offset + 25)}>下一页</button>
         </nav>}
       </div>
-    </details>
+    </div>
   );
 }

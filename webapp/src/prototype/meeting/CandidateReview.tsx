@@ -10,7 +10,7 @@ export function CandidateReview({
   onChange,
 }: {
   scopes: Record<'project' | 'client', Scope[]>;
-  onChange: () => void;
+  onChange: (message: string) => void;
 }) {
   const [revision, refresh] = useState(0);
   const [targets, setTargets] = useState<Record<string, string>>({});
@@ -43,9 +43,9 @@ export function CandidateReview({
     setBusy(true);
     setError('');
     try {
-      await meetingNotesApi.decideCandidate(id, action, target || undefined);
-      refresh((v) => v + 1);
-      onChange();
+      const result = await meetingNotesApi.decideCandidate(id, action, target || undefined);
+      onChange(result.bound === undefined ? '候选已处理' :
+        `已绑定 ${result.bound} 场，跳过 ${result.skipped} 场。已有项目、重复、暂缓或排除的归属保持不变。`);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -53,7 +53,7 @@ export function CandidateReview({
     }
   }
   return (
-    <details className="review-section candidates">
+    <div className="review-section candidates">
       <ReviewSummary title="新分组候选" icon="folder"
         count={result?.data && <><strong>{result.data.items.length}</strong> 个候选</>} />
       <div className="review-body">
@@ -85,7 +85,7 @@ export function CandidateReview({
                     </select>
                   </label>
                   <div className="review-actions">
-                    <button className="review-button primary" disabled={busy} onClick={() => decide(c.id, 'create', target)}>新建并绑定证据会议</button>
+                    <button className="review-button primary" disabled={busy} onClick={() => decide(c.id, 'create', target)}>新建并绑定可用会议</button>
                     <button className="review-button" disabled={busy || !target} onClick={() => decide(c.id, 'alias', target)}>作为别名并绑定</button>
                     <button className="review-button" disabled={busy} onClick={() => decide(c.id, 'theme')}>转为议题候选</button>
                     <button className="review-button quiet" disabled={busy} onClick={() => decide(c.id, 'reject')}>驳回</button>
@@ -96,6 +96,6 @@ export function CandidateReview({
           </div>
         )}
       </div>
-    </details>
+    </div>
   );
 }
