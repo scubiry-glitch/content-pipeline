@@ -1,3 +1,4 @@
+import { confirmedMatches } from './speakerReuse.js';
 import { attachRelatedSpeakers } from './speakerDialogue.js';
 import { speakerClues, type SpeakerClue } from './speakerClues.js';
 import type { MeetingNotesDeps } from '../types.js';
@@ -248,6 +249,21 @@ export async function listMeetingParticipantReview(
       source = readIdentitySource(meeting.content ?? '');
       if (pending.length) ranked = await rankMeetingCandidates(deps.db, meeting.workspace_id,
         { id: meetingId, title: meeting.title || '未命名会议', date: meeting.date, doc: source }, pending);
+    }
+  }
+  if (workspaceId && source && pending.length) {
+    const reused = await confirmedMatches(deps.db, workspaceId, meetingId, source, pending.map(r => r.raw_label));
+    for (const row of pending) {
+      const match = reused.get(row.raw_label);
+      if (!match) continue;
+      const existing = ranked.get(row.id) ?? [];
+      const same = existing.find(c => c.person.id === match.candidate.person.id);
+      if (same) {
+        same.reasons.push(...match.candidate.reasons);
+        same.sources.push(...match.candidate.sources.filter(s => !same.sources.some(old => old.meetingId === s.meetingId)));
+      } else {
+        ranked.set(row.id, [...existing, match.candidate].sort((a,b) => b.score-a.score).slice(0,3));
+      }
     }
   }
   const items: MeetingParticipantReviewItem[] = [];

@@ -7,7 +7,7 @@ import { key, type turnsFor } from './speakerRetrieval.js';
 type Turns = ReturnType<typeof turnsFor>;
 const titleAtStart =
   /^(?:好的?那?|那|了解|谢谢|明白|请问)?([\u4e00-\u9fa5](?:总|老师))(?=[，,。！？\s]|你|您|不好意思|这个|这种|我|$)/;
-const titleOf = (s: string) => {
+export const titleOf = (s: string) => {
   const title = titleAtStart.exec(s.trim())?.[1];
   return title && surnameOf(title[0]) ? title : undefined;
 };

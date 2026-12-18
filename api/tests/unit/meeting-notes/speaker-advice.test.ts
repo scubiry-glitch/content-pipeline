@@ -466,3 +466,37 @@ it('同日另一场只引用同姓、同一具体短语的署名，不把同姓�
     matchSignedSpeaker(clue, [other, { ...other, content: '孙涛(00:01:00): 港口专线是我的工作。' }]),
   ).toBeUndefined();
 });
+it('跨会已核账号进入第二轮并带出处进入终审，不直接升级为高可信', async () => {
+  const text = 'LinMing(00:00:02): 我们人到齐了。';
+  const f = setup(text, 'LinMing');
+  const base = f.query.getMockImplementation()!;
+  f.query.mockImplementation(async (sql, args) =>
+    sql.includes('AS same_day')
+      ? {
+          rows: [
+            {
+              id: 'm-old',
+              title: '早会',
+              content: 'LinMing(00:00:01): 请开始吧。',
+              bindings: [{ id: 'a', label: 'LinMing', name: '林明', aliases: [] }],
+            },
+          ],
+        }
+      : base(sql, args),
+  );
+  f.propose.mockResolvedValue(JSON.stringify({ items: [], leads: [] }));
+  const r = await f.run({ ...input, sourceVersion: sourceHash(text) });
+  expect(r.items).toMatchObject([{ person: { id: 'a' }, tier: 'medium' }]);
+  const second = JSON.parse(f.propose.mock.calls[0][1]);
+  expect(second.people[0].priorBinding).toBeTruthy();
+  expect(f.audit.mock.calls[0][0].proposals[0].quotes).toMatchObject([
+    { target: true },
+    { target: false, confirmedName: '林明', title: '早会' },
+  ]);
+  expect(
+    f.query.mock.calls
+      .filter(([sql]) => sql.includes('kernel_egress_audit'))
+      .slice(1)
+      .every(([, args]) => args[8].includes('m-old')),
+  ).toBe(true);
+});
