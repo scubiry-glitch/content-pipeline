@@ -213,3 +213,24 @@ it('后续外发审计失败，不能返回未经复核的结果', async () => {
   await expect(f.run()).rejects.toThrow('外发审核未通过');
   expect(f.completeWithSystem).toHaveBeenCalledTimes(2);
 });
+it('无待审建议也扫描已知别名并保留第三人称原话', async () => {
+  const text = '说话人2(00:00:02): 我们先梳理流程，再跟小林他们对接。';
+  const f = setup(text);
+  f.propose.mockResolvedValue(JSON.stringify({ items: [], leads: [] }));
+  const result = await f.run({ ...input, sourceVersion: sourceHash(text) });
+  expect(f.audit.mock.calls[0][0].counterexamples).toMatchObject([{ text: '我们先梳理流程，再跟小林他们对接。' }]);
+  expect(result.rounds.counterexamples).toMatchObject([{ line: 1, text: '我们先梳理流程，再跟小林他们对接。' }]);
+  expect(result.items).toEqual([]);
+});
+it('遇到另一个带括号的账号后不沿用前一发言人，保留经过第三轮核对的实操线索', async () => {
+  const text = '说话人2(00:00:02):\n我扫了码，打不开。\n林明(小林)-视频中发言人-01(00:00:04):\n我投屏给你看。';
+  const f = setup(text);
+  f.completeWithSystem.mockResolvedValueOnce(
+    JSON.stringify({ summary: '扫码操作', keywords: ['扫码'], activity: { role: '参与扫码测试', refs: [1] } }),
+  );
+  f.propose.mockResolvedValue(JSON.stringify({ items: [], leads: [] }));
+  const result = await f.run({ ...input, sourceVersion: sourceHash(text) });
+  const sent = JSON.parse(f.completeWithSystem.mock.calls[1][1]);
+  expect(sent.quotes.filter((q: any) => q.target).map((q: any) => q.text)).toEqual(['我扫了码，打不开。']);
+  expect(result.leads).toMatchObject([{ role: '参与扫码测试' }]);
+});

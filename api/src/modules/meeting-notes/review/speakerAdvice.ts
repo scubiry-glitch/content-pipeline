@@ -46,8 +46,8 @@ const item = z.object({
   caveat: z.string().trim().min(1).max(180),
 });
 const lead = item.omit({ candidate: true }).extend({
-  name: z.string().trim().min(2).max(32).nullish(),
-  role: z.string().trim().min(2).max(60).nullish(),
+  name: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(2).max(32).nullish()),
+  role: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(2).max(60).nullish()),
 });
 const key = (s: string) => s.normalize('NFKC').replace(/\s/g, '').toLowerCase();
 const names = (p: Person) => [p.canonical_name, ...(p.aliases ?? [])].filter((n) => n.length >= 2);
@@ -64,23 +64,28 @@ function grams(text: string) {
 // 补齐独立成行的 Markdown 发言头、带括号的视频编号及没有时间戳的署名。
 function turnsFor(doc: ReturnType<typeof readIdentitySource>, label: string) {
   const turns = doc.speech;
-  if (turns.some((t) => key(t.speaker) === key(label))) return turns;
-  const extra = new Map<number, (typeof turns)[number]>();
-  for (let i = 0; i < doc.lines.length; i++) {
-    const raw = doc.lines[i].trim().replace(/^\*\*|\*\*$/g, '');
-    const m =
+  // 原解析器可能识别目标账号，却把后一个复合账号当成上一段的正文。
+  const parsed = new Map(turns.map((t) => [t.line, t]));
+  const plain = !turns.some((t) => key(t.speaker) === key(label));
+  let current = '';
+  for (const [i, line] of doc.lines.entries()) {
+    const raw = line.trim().replace(/^\*\*|\*\*$/g, '');
+    if (!raw || raw.startsWith('<!--')) continue;
+    const header =
       /^(.{1,72}?)(?:[(（]\d{1,3}:\d\d:\d\d[)）]|\s+\d{1,3}:\d\d:\d\d)\s*[:：]?\s*(.*)$/.exec(raw) ??
-      /^([^：:]{1,32})[：:]\s*(.+)$/.exec(raw);
-    if (!m) continue;
-    let j = i;
-    if (!m[2]) {
-      while (j + 1 < doc.lines.length && !doc.lines[j + 1].trim()) j++;
-      j++;
-      if (!doc.lines[j] || /\d+:\d\d:\d\d/.test(doc.lines[j])) continue;
+      (plain ? /^([^：:]{1,32})[：:]\s*(.+)$/.exec(raw) : null);
+    const original = parsed.get(i + 1);
+    if (header) {
+      current = header[1].trim();
+      if (header[2]) parsed.set(i + 1, { speaker: current, line: i + 1, text: header[2] });
+      else parsed.delete(i + 1);
+    } else if (original?.headerLine === i + 1 || raw.startsWith('#')) {
+      current = '';
+    } else if (current && (original || !parsed.has(i))) {
+      parsed.set(i + 1, { speaker: current, line: i + 1, text: raw });
     }
-    extra.set(j + 1, { speaker: m[1].trim(), line: j + 1, text: m[2] || doc.lines[j] });
   }
-  return [...turns.filter((t) => !extra.has(t.line)), ...extra.values()].sort((a, b) => a.line - b.line);
+  return [...parsed.values()].sort((a, b) => a.line - b.line);
 }
 
 function collectQuotes(
@@ -185,7 +190,15 @@ export async function adviseSpeaker(
     await ask(
       1,
       profilePrompt,
-      { quotes: local.map(({ speaker, target, text, title }) => ({ speaker, target, text, meeting: title })) },
+      {
+        quotes: local.map(({ speaker, target, text, title }, i) => ({
+          ref: i + 1,
+          speaker,
+          target,
+          text,
+          meeting: title,
+        })),
+      },
       [],
     ),
   );
@@ -296,6 +309,26 @@ export async function adviseSpeaker(
       ];
     })
     .slice(0, 3 - proposedItems.length);
+  const activity = profile.activity;
+  if (
+    activity &&
+    !proposedLeads.some((l) => !l.name && l.role) &&
+    proposedItems.length + proposedLeads.length < 3
+  ) {
+    const cited = activity.refs.map((ref) => local[ref - 1]);
+    if (
+      cited.every((q) => q?.target) &&
+      !people.some((p) => names(p).some((name) => activity.role.includes(name)))
+    ) {
+      proposedLeads.push({
+        name: undefined,
+        role: activity.role,
+        reason: profile.summary,
+        caveat: '只说明本次参与的工作，不能据此认定姓名或职级。',
+        quotes: cited.map(({ title, line, text }) => ({ title, line, text })),
+      });
+    }
+  }
   const alternatives = [
     ...proposedItems.map((i) => names(pool.find((p) => p.id === i.person.id)!)),
     ...proposedLeads.map((l) => {
@@ -306,7 +339,15 @@ export async function adviseSpeaker(
     }),
   ];
   const targetTurns = turnsFor(doc, row.raw_label).filter((t) => key(t.speaker) === key(row.raw_label));
-  const { blocked, counterexamples } = checkMentions(targetTurns, alternatives);
+  const { blocked, counterexamples: direct } = checkMentions(targetTurns, alternatives);
+  // 不论第二轮是否给出实名，均检查本场参与者提到的其他人。仅传原句，不将其列为候选。
+  const otherNames = people.flatMap(names).filter((n) => !alternatives.some((list) => list.includes(n)));
+  const others = checkMentions(targetTurns, [otherNames])
+    .counterexamples.filter((q) => q.conflict)
+    .map(({ line, text, conflict }) => ({ line, text, conflict }));
+  const counterexamples = [...direct, ...others].filter(
+    (q, i, all) => all.findIndex((x) => x.line === q.line) === i,
+  );
   const proposals = [...proposedItems, ...proposedLeads].map((p, index) => ({
     index,
     aliases: alternatives[index],
@@ -336,12 +377,13 @@ export async function adviseSpeaker(
     historyCount: new Set(quotes.filter((q) => q.meetingId !== meetingId).map((q) => q.meetingId)).size,
     review: verdict.review,
     counterexamples: counterexamples
-      .filter((q) => blocked.has(q.index))
+      .filter((q) => q.conflict)
       .slice(0, 3)
       .map(({ line, text }) => ({ line, text })),
   };
   const proposed = (result.items?.length ?? 0) + (result.leads?.length ?? 0);
-  const outcome = items.length || leads.length ? 'suggested' : proposed ? 'filtered' : 'insufficient';
+  const outcome =
+    items.length || leads.length ? 'suggested' : proposed || proposals.length ? 'filtered' : 'insufficient';
   const examples =
     outcome === 'suggested'
       ? []
