@@ -298,6 +298,7 @@ async function main() {
       ['--clarify', 'clarify'],
       ['--feedback-free', 'feedback-free'],
       ['--unseen', 'unseen'],
+      ['--original-clients', 'original-clients'],
       ['--reference-sources', 'reference-sources'],
       ['--activity-replay', 'activity-replay'],
       ['--activity-memory', 'activity-memory'],

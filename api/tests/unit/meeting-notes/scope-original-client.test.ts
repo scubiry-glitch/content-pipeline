@@ -1,0 +1,207 @@
+import { expect, it, vi } from 'vitest';
+import { auditBusiness } from '../../../scripts/knowledge/meeting-business.js';
+import {
+  completeOriginalClients,
+  readOriginalClients,
+} from '../../../src/modules/meeting-notes/scope/originalClient.js';
+
+type Args = Parameters<typeof completeOriginalClients>;
+const title = '青禾集团 对接沟通';
+const text = ['青禾集团 提供首批图纸。', '周五由 青禾集团 复核细节。', '请 青禾集团 安排交付计划。'].join(
+  '\n\n',
+);
+const meeting = { id: 'm', ingestedAt: '20', title: '技术设计交流', text, names: [], date: null };
+const client = {
+  id: 's',
+  kind: 'client' as const,
+  name: '青禾集团',
+  status: 'active',
+  description: '供应方',
+  createdAt: '10',
+};
+const source = {
+  workspace: 'one',
+  meeting: 'm',
+  runId: 'run',
+  at: '22',
+  title,
+  summaryTitle: true,
+  last: true,
+};
+const policy = {
+  workspace: 'one',
+  manualProjects: new Map(),
+  families: new Map(),
+  deny: new Set<string>(),
+  reservations: [],
+};
+function trial(
+  args: Partial<{
+    tags: Args[0];
+    doc: Args[1][number];
+    scopes: Args[2];
+    runs: Args[3];
+    policy: Args[4];
+  }> = {},
+) {
+  return completeOriginalClients(
+    args.tags ?? [],
+    [args.doc ?? meeting],
+    args.scopes ?? [client],
+    args.runs ?? [source],
+    args.policy ?? policy,
+  );
+}
+it('recovers the same active participant from the original heading and separate transcript turns', () => {
+  expect(trial()).toEqual([{ kind: 'client', id: 's', name: client.name, meetings: ['m'] }]);
+});
+it.each([
+  { summaryTitle: false },
+  { workspace: 'foreign' },
+  { runId: '' },
+  { at: '19' },
+  { last: false },
+  { title: '' },
+  { title: '备选 青禾集团' },
+])('requires an eligible source %j', (change) => {
+  expect(trial({ runs: [{ ...source, ...change }] })).toEqual([]);
+});
+it('does not resolve conflicting copies, competing identities, or a longer company in the text', () => {
+  expect(trial({ runs: [source, source] })).toEqual([]);
+  expect(trial({ scopes: [client, { ...client, id: 'c2' }] })).toEqual([]);
+  expect(
+    trial({
+      scopes: [client, { ...client, id: 'c2', name: '青禾集团北京公司' }],
+      doc: { ...meeting, text: text + '\n青禾集团北京公司负责。' },
+    }),
+  ).toEqual([]);
+  expect(
+    trial({
+      doc: { ...meeting, title: '与 乙方公司 核对' },
+      scopes: [client, { ...client, id: 'c2', name: '乙方公司' }],
+    }),
+  ).toEqual([]);
+});
+it.each([{ status: 'archived' }, { deliveryOrigin: true }, { createdAt: '20' }, { createdAt: undefined }])(
+  'refuses ineligible or late scopes %j',
+  (change) => {
+    expect(trial({ scopes: [{ ...client, ...change }] })).toEqual([]);
+  },
+);
+it('needs distinct, unambiguous statements, not title echoes or an isolated reference', () => {
+  for (const value of [
+    '',
+    title,
+    text.split('\n')[0],
+    text.replaceAll('\n', ''),
+    text + '\n\n青禾集团 不参与本次工作。',
+    '<!--' + text + '-->',
+  ]) {
+    expect(trial({ doc: { ...meeting, text: value } })).toEqual([]);
+  }
+});
+it('honors identity exclusions and leaves prior assignments alone', () => {
+  expect(trial({ policy: { ...policy, deny: new Set(['m:s']) } })).toEqual([]);
+  expect(trial({ policy: { ...policy, reservations: [{ name: client.name, owner: null }] } })).toEqual([]);
+  const tags: Args[0] = [{ kind: 'project', name: '工程', id: 'p', meetings: ['m'] }];
+  expect(trial({ tags })).toEqual(tags);
+  expect(trial({ tags: trial() })).toEqual(trial());
+});
+it('checks the same project directory when client evidence depends on a shared deliverable', () => {
+  const project = { ...client, kind: 'project' as const, id: 'p', name: '北岸防洪' };
+  const doc = { ...meeting, text: '青禾集团 负责 北岸防洪 的供货。\n\n请 青禾集团 核对 北岸防洪 验收清单。' };
+  const partner = { ...client, description: '北岸防洪 供货' };
+  expect(trial({ doc, scopes: [partner] })).toEqual([]);
+  expect(trial({ doc, scopes: [partner, project] })).toHaveLength(1);
+  expect(trial({ doc, scopes: [partner, { ...project, status: 'archived' }] })).toEqual([]);
+});
+
+it('checks the full body and rejects a disqualifying later statement outside the replay prefix', async () => {
+  const db = {
+    async query(sql: string, params?: unknown[]) {
+      expect(sql).toContain('workspace_id=$1');
+      expect(sql).toContain('is_deleted IS NOT TRUE');
+      expect(sql).toContain('is_hidden IS NOT TRUE');
+      expect(sql).toContain("metadata->>'titleSource'='summary'");
+      expect(params).toEqual(['one', ['m']]);
+      return {
+        rows: [
+          {
+            id: 'm',
+            original: title,
+            content: text + '\n\n' + '前文'.repeat(9000) + '\n\n青禾集团 不参与本次项目。',
+          },
+        ],
+      };
+    },
+  };
+  expect(await readOriginalClients(db, [], [meeting], [client], [source], policy)).toEqual([]);
+});
+it('handles a withdrawn original, a stale heading and a full-body match independently', async () => {
+  const lookup = (rows: unknown[]) =>
+    readOriginalClients({ query: async () => ({ rows }) }, [], [meeting], [client], [source], policy);
+  expect(await lookup([])).toEqual([]);
+  expect(await lookup([{ id: 'm', original: '其他名称', content: text }])).toEqual([]);
+  expect(await lookup([{ id: 'm', original: title, content: text }])).toEqual(trial());
+});
+it('compares both cohorts with one delayed feedback read and no change to the first pass', async () => {
+  const query = vi.fn(async (sql: string) => {
+    if (sql.includes('transaction_read_only')) return { rows: [{ safe: true }] };
+    if (sql.includes('SELECT v.id::text AS id,v.title'))
+      return {
+        rows: [
+          {
+            id: 'm',
+            ingested_at: '2026-12-18T00:00:00.000000Z',
+            title: meeting.title,
+            text,
+            date: '2026-12-18',
+            names: [],
+          },
+        ],
+      };
+    if (sql.includes("s.metadata->>'commissionKey'"))
+      return { rows: [{ ...client, createdAt: '2026-12-01T00:00:00.000000Z', aliases: [] }] };
+    if (sql.includes('WITH runs AS (') && sql.includes('AS "runId"'))
+      return { rows: [{ ...source, at: '2026-12-18T02:00:00.000000Z', first: true, snapshot: null }] };
+    if (sql.includes("metadata->>'titleSource'='summary'"))
+      return { rows: [{ id: 'm', content: text, original: title }] };
+    if (sql.includes('from mn_scope_suggestions where workspace_id='))
+      return { rows: [{ meeting_id: 'm', scope_id: 's' }] };
+    return { rows: [] };
+  });
+  const r = await auditBusiness(
+    { query } as any,
+    'one',
+    [],
+    true,
+    undefined,
+    false,
+    false,
+    false,
+    false,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    'original-clients',
+  );
+  const calls = query.mock.calls.map(([sql]) => sql);
+  const feedback = calls.filter((s) => s.includes('from mn_scope_suggestions where workspace_id='));
+  expect(feedback).toHaveLength(1);
+  expect(calls.findIndex((s) => s.includes("metadata->>'titleSource'='summary'"))).toBeGreaterThan(-1);
+  expect(calls.indexOf(feedback[0])).toBeGreaterThan(
+    calls.findIndex((s) => s.includes("metadata->>'titleSource'='summary'")),
+  );
+  const base = { total: 1, back: { raw: { covered: 0 } } };
+  const revised = {
+    total: 1,
+    back: { raw: { covered: 1 }, rejected: { client: 1 }, afterVeto: { covered: 0 } },
+  };
+  expect(r).toMatchObject({ current: base, revised, arrivals: base, revisedArrivals: revised });
+  expect(JSON.stringify(r)).not.toContain(client.name);
+  if (!('current' in r) || !('revised' in r) || !r.current || !r.revised)
+    throw Error('missing replay comparison');
+  expect(r.current.first).toEqual(r.revised.first);
+});

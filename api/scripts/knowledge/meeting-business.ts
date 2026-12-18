@@ -94,6 +94,7 @@ export async function auditBusiness(
     | 'commission-contrast'
     | 'relation-history'
     | 'clarify'
+    | 'original-clients'
     | 'unseen'
     | 'feedback-free'
     | 'reference-sources'
@@ -208,7 +209,7 @@ export async function auditBusiness(
   const banned = (s: { name: string; kind: string }) =>
     blocked.some((x) => x.role === s.kind && norm(x.name) === norm(s.name));
   for (const s of scopes) if (banned(s)) s.status = 'blocked';
-  const blind = methodsOnly === 'unseen' || methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
+  const blind = methodsOnly === 'original-clients' || methodsOnly === 'unseen' || methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
   if (blind && !validation) throw Error('feedback-free replay requires validation');
   const loadFeedback = async () => readReplayFeedback(db, ws);
   const { refs, deny, hasEvents } = blind
@@ -254,7 +255,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'unseen', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'original-clients', 'unseen', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -373,13 +374,29 @@ export async function auditBusiness(
         const { readSources } = await import('./meeting-reference-sources.js');
         return { ...await loadFeedback(), sources: await readSources(db, ws, ids) };
       };
-      if (methodsOnly === 'unseen') {
+      if (methodsOnly === 'unseen' || methodsOnly === 'original-clients') {
         const { unseenReport } = await import('./meeting-unseen.js');
         const allFamilies = await familiesForReplay(db, ws, all);
         const before = all.map(m => ({
           id: m.id, workspace: ws, when: m.ingestedAt ?? '', family: allFamilies.get(m.id),
         }));
         const docs = args.docs.map(d => ({ ...d, family: allFamilies.get(d.id) }));
+        if (methodsOnly === 'original-clients') {
+          const { readOriginalClients } = await import('../../src/modules/meeting-notes/scope/originalClient.js');
+          const occupied = new Set(base.back.map(t => t.meeting));
+          const additions = await readOriginalClients(db, [], input.filter(m => !occupied.has(m.id)),
+            args.catalog, captured, timing.deliveryPolicy);
+          const extra = additions.flatMap(t => t.meetings.map(meeting => ({ meeting, scope: t.id! })));
+          const variant = { ...args, docs, base: { first: base.first, back: [...base.back, ...extra] } };
+          // Freeze all four comparisons before releasing the same references to them.
+          const feedback = Promise.resolve().then(load);
+          const read = () => feedback;
+          const [current, revised, arrivals, revisedArrivals] = await Promise.all([
+            feedbackFreeReport({ ...args, docs }, read), feedbackFreeReport(variant, read),
+            unseenReport({ ...args, docs }, read, before), unseenReport(variant, read, before),
+          ]);
+          return { current, revised, arrivals, revisedArrivals };
+        }
         return unseenReport({ ...args, docs }, load, before);
       }
       return feedbackFreeReport(args, load);
