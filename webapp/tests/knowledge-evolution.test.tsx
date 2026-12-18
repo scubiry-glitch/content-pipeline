@@ -140,3 +140,133 @@ it('跨阶段后，三种视图保留同一阶段和原始事件，时间组不�
   }
   act(() => tree.unmount());
 });
+
+it('横向优先展示有证据的主链，备选与分歧在上下支线，翻页不替换主链', () => {
+  const fixture = [
+    { ...links[0], from: 'e52', to: 'e50', rel: 'rejected_at', cross: false },
+    { ...links[0], from: 'e53', to: 'e50', rel: 'underpins', cross: false },
+    { ...links[0], from: 'e50', to: 'e55', rel: 'contested_by', cross: false },
+    { ...links[0], from: 'e51', to: 'e50', rel: 'implements', cross: false },
+    ...links,
+  ];
+  const tree = create(
+    <MemoryRouter>
+      <EvolutionMap
+        members={members}
+        evolution={{ phases, links: fixture, focus: 'e50', spine: ['e0', 'e50'] }}
+        onSelect={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  const node = (slot: string) =>
+    tree.root.findByProps({ 'data-position': slot }).findByType('button').props['data-map-id'];
+  expect(node('left')).toBe('e0');
+  expect(node('right')).toBe('e51');
+  expect(node('bottom')).toBe('e55');
+  const first = node('top');
+  act(() => tree.root.findByProps({ 'aria-label': '下一条上方支线' }).props.onClick());
+  expect(new Set([first, node('top')])).toEqual(new Set(['e52', 'e53']));
+  expect(node('left')).toBe('e0');
+  act(() => tree.unmount());
+});
+
+it('全部阶段按业务分节，跨段同名不合并，未标日期不算阶段，切视图保留所选事件', async () => {
+  const { SpineViews } = await import('../src/apps/knowledge/SpineViews');
+  const sample = [members[0], { ...members[50], title: members[0].title }, { ...members[100], at: null }];
+  const parts = sample.map((m, i) => ({
+    ...phases[i],
+    name: '进展' + i,
+    ids: [m.key],
+    lead: m.key,
+    start: m.at,
+    end: m.at,
+  }));
+  const richDetail = {
+    members: sample,
+    causality: { steps: [], evolution: { phases: parts, links, focus: 'e0' } },
+  };
+  const show = (mode: 'timeline' | 'causal') => (
+    <MemoryRouter>
+      <SpineViews
+        mode={mode}
+        detail={{ label: '复验', members: sample }}
+        stages={[]}
+        edges={[]}
+        richDetail={richDetail as never}
+        onChange={vi.fn()}
+      />
+    </MemoryRouter>
+  );
+  const tree = create(show('timeline'));
+  const select = () => tree.root.findByProps({ 'aria-label': '选择业务阶段' });
+  expect(
+    select()
+      .findAllByType('option')
+      .some((o) => o.props.value === 'all'),
+  ).toBe(true);
+  act(() => select().props.onChange({ target: { value: 'all' } }));
+  expect(select().props.value).toBe('all');
+  const dots = tree.root.findAllByProps({ className: 'kb-spine-dot' });
+  expect(dots.length).toBeGreaterThanOrEqual(2);
+  const stageRows = tree.root.findAll((n) => n.type === 'li' && n.props['data-stage'] !== undefined);
+  expect(stageRows.map((n) => n.props['data-stage'])).toEqual([1, 2]);
+  act(() => dots[1].props.onClick());
+  expect(select().props.value).toBe('all');
+  act(() => tree.update(show('causal')));
+  expect(select().props.value).toBe('e50');
+  expect(tree.root.findByProps({ className: 'em-event em-center' }).props['data-map-id']).toBe('e50');
+  act(() => tree.update(show('timeline')));
+  expect(select().props.value).toBe('all');
+  act(() => select().props.onChange({ target: { value: 'e0' } }));
+  expect(select().props.value).toBe('e0');
+  act(() => tree.unmount());
+});
+
+it('时间线每阶段默认前五条，各自展开、收起，定位到折叠事件时只展开该段', async () => {
+  const { SpineViews } = await import('../src/apps/knowledge/SpineViews');
+  const sample = members.slice(0, 14);
+  const parts = [0, 1].map((i) => ({
+    ...phases[i],
+    lead: 'e' + (i * 7 + 6),
+    ids: sample.slice(i * 7, i * 7 + 7).map((n) => n.key),
+  }));
+  const richDetail = {
+    members: sample,
+    causality: { steps: [], evolution: { phases: parts, links: [], focus: 'e6' } },
+  };
+  const show = (mode: 'timeline' | 'causal') => (
+    <MemoryRouter>
+      <SpineViews
+        mode={mode}
+        detail={{ label: '复验', members: sample }}
+        stages={[]}
+        edges={[]}
+        richDetail={richDetail as never}
+        onChange={vi.fn()}
+      />
+    </MemoryRouter>
+  );
+  const tree = create(show('timeline'));
+  const dots = () => tree.root.findAllByProps({ className: 'kb-spine-dot' });
+  const switches = () => tree.root.findAllByProps({ className: 'em-stage-toggle' });
+  expect(dots()).toHaveLength(5);
+  act(() => tree.root.findByProps({ 'aria-label': '选择业务阶段' }).props.onChange({ target: { value: 'all' } }));
+  expect(dots()).toHaveLength(10);
+  expect(switches().map((n) => n.props['aria-expanded'])).toEqual([false, false]);
+  act(() => switches()[0].props.onClick());
+  expect(dots()).toHaveLength(12);
+  expect(switches()[0].props['aria-expanded']).toBe(true);
+  act(() => switches()[1].props.onClick());
+  expect(dots()).toHaveLength(14);
+  act(() => switches()[0].props.onClick());
+  expect(dots()).toHaveLength(12);
+  act(() => tree.update(show('causal')));
+  act(() => tree.root.findByProps({ 'aria-label': '查找事件' }).props.onClick());
+  act(() => tree.root.findByProps({ 'aria-label': '定位 事件 13' }).props.onClick());
+  act(() => tree.update(show('timeline')));
+  expect(switches().map((n) => n.props['aria-expanded'])).toEqual([false, true]);
+  expect(dots().at(-1)?.props['aria-pressed']).toBe(true);
+  act(() => switches()[1].props.onClick());
+  expect(dots()).toHaveLength(10);
+  act(() => tree.unmount());
+});

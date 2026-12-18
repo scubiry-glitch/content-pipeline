@@ -39,6 +39,8 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
       return 'kind';
     }
   });
+  const [explicit, setExplicit] = useState(false);
+  const [allTimeline, setAllTimeline] = useState(false);
   const [choice, choose] = useState<string | null>();
   const rich = spine.richDetail;
   const model = rich?.causality?.evolution;
@@ -56,20 +58,53 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
   const current = choice === null ? (phases.find((p) => p.lead === retained) ?? phase) : phase;
   const selected = choice === null ? null : (keyOf(active) ?? choice);
   function select(key: string | null) {
+    setExplicit(!!key);
     retain(current?.lead);
     choose(key);
   }
   const map = mode === 'causal' && model;
+  const all = !!current && mode === 'timeline' && allTimeline && phases.length > 1;
   const ids = new Set(current?.ids.map(keyOf));
-  const raw = current ? spine.detail.members.filter((m) => ids.has(m.kind + ':' + m.id)) : spine.detail.members;
+  const raw =
+    current && !all ? spine.detail.members.filter((m) => ids.has(m.kind + ':' + m.id)) : spine.detail.members;
   // 跨阶段同题也要保留本段的原始事件，避免把高亮投射到另一阶段。
-  const members = current
-    ? spine.displayMembers?.some((m) =>
-        m.merged?.foldedKeys?.some((k) => ids.has(k) !== ids.has(m.kind + ':' + m.id)),
+  const scoped =
+    current && !all
+      ? spine.displayMembers?.some((m) =>
+          m.merged?.foldedKeys?.some((k) => ids.has(k) !== ids.has(m.kind + ':' + m.id)),
+        )
+        ? tidyStorylineMembers(raw)
+        : (spine.displayMembers?.filter((m) => ids.has(m.kind + ':' + m.id)) ?? raw)
+      : (spine.displayMembers ?? raw);
+  // 全部模式逐段整理，跨段重复标题仍各自保留。日期待补交给时间线末尾的独立区域。
+  const members = useMemo(() => {
+    if (!all) return scoped;
+    const rows = new Map(spine.detail.members.map((m) => [m.kind + ':' + m.id, m]));
+    return phases.flatMap((p) =>
+      tidyStorylineMembers(
+        p.ids.flatMap((id) => {
+          const key = keyOf(id);
+          return key ? (rows.get(key) ?? []) : [];
+        }),
+      ),
+    );
+  }, [all, scoped, spine.detail.members, phases, byId]);
+  const stages = all
+    ? phases.flatMap((p) =>
+        p.start
+          ? [
+              {
+                name: p.name,
+                at: p.start,
+                eventIds: p.ids,
+                summary: [period(p), p.reason, p.ids.length + ' 件事件'].filter(Boolean).join(' · '),
+              },
+            ]
+          : [],
       )
-      ? tidyStorylineMembers(raw)
-      : (spine.displayMembers?.filter((m) => ids.has(m.kind + ':' + m.id)) ?? raw)
-    : (spine.displayMembers ?? raw);
+    : current
+      ? []
+      : spine.stages;
   // 时间线与泳道会合并重复项。只把高亮投影到代表行，原文定位始终使用原事件。
   const rep = selected && members.find((m) => m.merged?.foldedKeys?.includes(selected));
   const displayKey = rep ? rep.kind + ':' + rep.id : selected;
@@ -107,7 +142,21 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
           ))}
         </div>
       </div>
-      {current && <PhaseHeader phases={phases} current={current} move={(p) => select(keyOf(p.lead))} />}
+      {current && (
+        <PhaseHeader
+          phases={phases}
+          current={current}
+          all={all}
+          showAll={mode === 'timeline' && phases.length > 1 ? () => setAllTimeline(true) : undefined}
+          move={(p) => {
+            if (mode === 'timeline') setAllTimeline(false);
+            if (p !== current) {
+              select(keyOf(p.lead));
+              setExplicit(false);
+            }
+          }}
+        />
+      )}
       {event && !map && (
         <div className="kb-spine-selection">
           <button
@@ -143,15 +192,18 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
       ) : (
         <CausalSpine
           {...spine}
-          key={current?.lead}
+          key={all ? 'all' : current?.lead}
           detail={{ ...spine.detail, members: raw }}
           displayMembers={members}
           edges={
-            current
+            current && !all
               ? spine.edges.filter((e) => current.ids.includes(e.from) && current.ids.includes(e.to))
               : spine.edges
           }
-          stages={current ? [] : spine.stages}
+          stages={stages}
+          phasePreview={
+            current && mode === 'timeline' ? { limit: 5, reveal: explicit ? displayKey : null } : undefined
+          }
           mode={mode}
           selectedKey={displayKey}
           onSelectEvent={select}
@@ -162,23 +214,47 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
 }
 
 type Phase = Evolution['phases'][number];
-function PhaseHeader({ phases, current, move }: { phases: Phase[]; current: Phase; move: (p: Phase) => void }) {
+function period(p: Phase) {
+  const start = p.start?.slice(0, 10),
+    end = p.end?.slice(0, 10);
+  return end && start !== end ? start + ' 至 ' + end : start;
+}
+function PhaseHeader({
+  phases,
+  current,
+  move,
+  all,
+  showAll,
+}: {
+  phases: Phase[];
+  current: Phase;
+  move: (p: Phase) => void;
+  all: boolean;
+  showAll?: () => void;
+}) {
   const index = phases.indexOf(current);
   const number = (i: number) => String(i + 1).padStart(2, '0');
-  const start = current.start?.slice(0, 10),
-    end = current.end?.slice(0, 10);
+  const id = all ? 'all' : (current.id ?? current.lead);
+  const title = all ? '全部阶段' : current.name;
+  const dated = phases.filter((p) => p.start);
+  const count = phases.reduce((total, p) => total + p.ids.length, 0);
   return (
-    <div className="em-heading" data-phase={current.id ?? current.lead}>
+    <div className="em-heading" data-phase={id}>
       <div>
-        <label title={current.name}>
-          {start && <small>阶段 {number(index)}</small>}
-          <strong>{current.name}</strong>
+        <label title={title}>
+          {!all && current.start && <small>阶段 {number(index)}</small>}
+          <strong>{title}</strong>
           <ChevronDown size={15} />
           <select
             aria-label="选择业务阶段"
-            value={current.id ?? current.lead}
-            onChange={(e) => move(phases[e.target.selectedIndex])}
+            value={id}
+            onChange={(e) => {
+              if (e.target.value === 'all') return showAll?.();
+              const target = phases.find((p) => (p.id ?? p.lead) === e.target.value);
+              if (target) move(target);
+            }}
           >
+            {showAll && <option value="all">全部阶段 · {count} 件</option>}
             {phases.map((p, i) => (
               <option key={p.id ?? p.lead} value={p.id ?? p.lead}>
                 {p.start ? number(i) + ' · ' + p.start.slice(0, 10) + ' · ' : ''}
@@ -188,14 +264,25 @@ function PhaseHeader({ phases, current, move }: { phases: Phase[]; current: Phas
           </select>
         </label>
         <div className="em-period">
-          {start}
-          {end && start !== end && ' 至 ' + end}
-          {start && ' · '}
-          {current.ids.length} 件事件{start && current.reason && ' · ' + current.reason}
+          {all
+            ? dated.length + ' 个阶段 · ' + count + ' 件事件'
+            : [period(current), current.ids.length + ' 件事件', current.start && current.reason]
+                .filter(Boolean)
+                .join(' · ')}
         </div>
       </div>
-      {phases.length > 1 && (
+      {all && (
+        <button type="button" className="em-all" onClick={() => move(current)}>
+          单阶段
+        </button>
+      )}
+      {!all && phases.length > 1 && (
         <div className="em-pager">
+          {showAll && (
+            <button type="button" className="em-all" onClick={showAll}>
+              全部阶段
+            </button>
+          )}
           <button type="button" aria-label="上一阶段" disabled={!index} onClick={() => move(phases[index - 1])}>
             <ChevronLeft size={17} />
           </button>

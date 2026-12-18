@@ -23,6 +23,8 @@ export interface CausalSpineProps {
   /** 管理页省略 mode 时保留原来的合并阅读。 */
   mode?: 'timeline' | 'causal';
   selectedKey?: string | null;
+  /** 阅读器按阶段折叠，管理页仍保留完整时间线。 */
+  phasePreview?: { limit: number; reveal?: string | null };
   onSelectEvent?: (key: string | null) => void;
   detail: Pick<StorylineDetailData, 'label' | 'members'>;
   edges: UnifiedCausalEdge[];
@@ -160,6 +162,7 @@ function daysLabel(days: number | null): string {
 export function CausalSpine({
   mode,
   selectedKey,
+  phasePreview,
   onSelectEvent,
   detail,
   edges,
@@ -175,7 +178,7 @@ export function CausalSpine({
   modelStages,
 }: CausalSpineProps) {
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
-  const [undatedOpen, setUndatedOpen] = useState(false);
+  const [undatedOpen, setUndatedOpen] = useState(!!phasePreview);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [cycleOpen, setCycleOpen] = useState(false);
   const [allEdgesOpen, setAllEdgesOpen] = useState(false);
@@ -285,29 +288,61 @@ export function CausalSpine({
     return map;
   }, [stages, lookup, foldedTo]);
 
+  const initialReveal = useRef(phasePreview?.reveal);
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const limit = phasePreview?.limit ?? Infinity;
   const rows = useMemo(() => {
     const out: Array<
       | { type: 'month'; month: string }
       | { type: 'stage'; index: number }
+      | { type: 'toggle'; index: number; open: boolean; more: number }
       | { type: 'member'; member: StorylineMemberItem; index: number }
     > = [];
     let lastMonth: string | null = null;
     let lastStage = -1;
+    const counts = new Map<number, number>();
+    let revealStage: number | undefined;
+    for (const m of dated) {
+      const key = m.kind + ':' + m.id;
+      const stage = stageOfMember.get(key) ?? -1;
+      const count = (counts.get(stage) ?? 0) + 1;
+      counts.set(stage, count);
+      if (key === initialReveal.current && count > limit) revealStage = stage;
+    }
+    const seen = new Map<number, number>();
     dated.forEach((m, index) => {
+      const key = m.kind + ':' + m.id;
+      const stage = stageOfMember.get(key) ?? -1;
+      const size = counts.get(stage)!;
+      const count = (seen.get(stage) ?? 0) + 1;
+      seen.set(stage, count);
+      const open = expanded[stage] ?? (revealStage === stage);
+      if (!open && count > limit) return;
       const month = monthOf(m.at ?? null);
-      if (month && month !== lastMonth) {
+      if (month && month !== lastMonth && !(phasePreview && stages.length && stage !== lastStage)) {
         out.push({ type: 'month', month });
-        lastMonth = month;
       }
-      const stageIdx = stageOfMember.get(`${m.kind}:${m.id}`);
-      if (stageIdx !== undefined && stageIdx !== lastStage) {
-        out.push({ type: 'stage', index: stageIdx });
-        lastStage = stageIdx;
+      lastMonth = month;
+      if (stage >= 0 && stage !== lastStage) {
+        out.push({ type: 'stage', index: stage });
+        lastStage = stage;
       }
-      out.push({ type: 'member', member: m, index: rowIndex.get(`${m.kind}:${m.id}`) ?? index });
+      out.push({ type: 'member', member: m, index: rowIndex.get(key) ?? index });
+      if (size > limit && count === (open ? size : limit)) {
+        out.push({ type: 'toggle', index: stage, open, more: size - limit });
+      }
     });
     return out;
-  }, [dated, stageOfMember, rowIndex]);
+  }, [dated, stageOfMember, rowIndex, expanded, limit, phasePreview, stages.length]);
+
+  const toggle = (index: number, open: boolean, more: number) => (
+    <button type="button" className="em-stage-toggle" aria-expanded={open}
+      onClick={() => setExpanded(old => ({...old, [index]: !open}))}>
+      {open ? '收起至前 ' + limit + ' 条' : '展开其余 ' + more + ' 条'}
+    </button>
+  );
+  const showUndated = expanded[-2] ?? undated.slice(limit).some(m => m.kind + ':' + m.id === initialReveal.current);
+  const visibleUndated = showUndated ? undated : undated.slice(0, limit);
 
   // 时间线里已经以标题行出现的阶段；其余阶段补在列表末尾，免得删掉上方阶段列表后丢信息
   const unanchoredStages = useMemo(() => {
@@ -844,6 +879,9 @@ export function CausalSpine({
         ) : (
           <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
             {rows.map((row, idx) => {
+              if (row.type === 'toggle') {
+                return <li key={'toggle-' + row.index}>{toggle(row.index, row.open, row.more)}</li>;
+              }
               if (row.type === 'month') {
                 return (
                   <li
@@ -868,6 +906,7 @@ export function CausalSpine({
                 return (
                   <li
                     key={`stage-${row.index}`}
+                    data-stage={row.index + 1}
                     style={{
                       margin: '4px 0 10px',
                       padding: '6px 10px',
@@ -878,7 +917,7 @@ export function CausalSpine({
                   >
                     <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--kb-ink)' }}>
                       第 {row.index + 1} 阶段 · {name || '未命名'}　
-                      <span style={{ fontWeight: 400, color: 'var(--kb-ink-3)' }}>{ym(stage.at)}</span>
+                      {!phasePreview && <span style={{ fontWeight: 400, color: 'var(--kb-ink-3)' }}>{ym(stage.at)}</span>}
                     </div>
                     {summary && (
                       <div style={{ fontSize: 12, color: 'var(--kb-ink-3)', marginTop: 2, lineHeight: 1.5 }}>
@@ -913,13 +952,14 @@ export function CausalSpine({
             </button>
             {undatedExpanded && (
               <ol style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column' }}>
-                {undated.map((m, i) =>
+                {visibleUndated.map((m, i) =>
                   renderMemberRow(
                     m,
                     rowIndex.get(`${m.kind}:${m.id}`) ?? i,
-                    i === undated.length - 1,
+                    i === visibleUndated.length - 1,
                   ),
                 )}
+                {undated.length > limit && <li>{toggle(-2, showUndated, undated.length - limit)}</li>}
               </ol>
             )}
           </div>

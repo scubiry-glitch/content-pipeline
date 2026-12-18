@@ -71,101 +71,99 @@ export function EventCard({
       <span>
         {category(node)}
         {phase && ' · ' + phase}
-        <time>{day(node.at)}</time>
+        <time data-short={day(node.at).slice(-5)}>{day(node.at)}</time>
       </span>
       <strong>{node.title}</strong>
     </button>
   );
 }
 
-export function Branches({
-  items,
-  top = false,
-  move,
-}: {
-  items: Branch[];
-  top?: boolean;
-  move: (n: StoryNode) => void;
-}) {
-  const [page, setPage] = useState(0);
+// 有原文的主链相邻事件优先。分歧、阻塞与被否决的备选只放支线。
+const lateral = new Set(['contested_by', 'blocks', 'rejected_at', 'same_as']);
+function split(items: Branch[], adjacent?: string) {
+  const weight = ({ link, node }: Branch) => {
+    if (lateral.has(link.rel)) return 0;
+    if (adjacent && node?.key === adjacent) return 5;
+    if (link.cross && node && link.rel !== 'reaffirms') return 4;
+    if (['implements', 'underpins', 'resolves', 'completes', 'cancels'].includes(link.rel)) return 3;
+    return link.cross ? 2 : 1;
+  };
+  const [first, ...rest] = [...items].sort((a, b) => weight(b) - weight(a));
+  return first && weight(first) > 0 ? { main: first, rest } : { main: undefined, rest: items };
+}
+
+type Position = 'left' | 'right' | 'top' | 'bottom';
+function Arm({ items, position, move }: { items: Branch[]; position: Position; move: (n: StoryNode) => void }) {
+  const [page, jump] = useState(0);
   if (!items.length) return null;
-  const pages = Math.ceil(items.length / 2);
-  const index = page % pages;
-  const visible = items.slice(index * 2, index * 2 + 2);
-  const single = visible.length === 1;
-  const side = top ? '上游' : '下游';
-  const pager = pages > 1 && (
-    <div className="em-pages">
-      <button type="button" aria-label={'上一组' + side} onClick={() => setPage((index + pages - 1) % pages)}>
-        <ChevronLeft size={14} />
-      </button>
-      {side} {index + 1} / {pages}
-      <button type="button" aria-label={'下一组' + side} onClick={() => setPage((index + 1) % pages)}>
-        <ChevronRight size={14} />
-      </button>
-    </div>
-  );
-  const cards = (
-    <div className={'em-pair' + (single ? ' em-single' : '')}>
-      {visible.map(({ node, link, phase }, i) =>
-        node ? (
-          <EventCard key={i} node={node} phase={phase} go={() => move(node)} />
+  const index = page % items.length;
+  const { node, link, phase } = items[index];
+  const side = position === 'top' ? '上方支线' : '下方支线';
+  return (
+    <>
+      <div className="em-peer" data-position={position}>
+        {node ? (
+          <EventCard node={node} phase={phase} go={() => move(node)} />
         ) : (
-          <Link key={i} className="em-event" to={transcript(link)}>
+          <Link className="em-event" to={transcript(link)}>
             <span>
-              后续会议<time>{day(link.at)}</time>
+              后续会议<time data-short={day(link.at).slice(-5)}>{day(link.at)}</time>
             </span>
             <strong>
               {relation(link)} · 原话 #{link.turn}
             </strong>
           </Link>
-        ),
-      )}
-    </div>
-  );
-  const path = single
-    ? 'M50 0 V64'
-    : top
-      ? 'M22 0 V21 Q22 32 25 32 H33 Q36 32 36 43 V64'
-      : 'M36 0 V21 Q36 32 33 32 H25 Q22 32 22 43 V64';
-  const arrows = (
-    <div className="em-arrows">
-      {visible.map(({ link }, i) => {
-        const x = single ? 50 : top ? 36 : 22;
-        return (
-          <div key={i}>
-            <svg aria-hidden="true" viewBox="0 0 100 64" preserveAspectRatio="none">
-              <path
-                vectorEffect="non-scaling-stroke"
-                d={path}
-                transform={i ? 'translate(100 0) scale(-1 1)' : undefined}
-              />
-            </svg>
-            <i style={{ left: (i ? 100 - x : x) + '%' }} />
-            <Link
-              className="em-caption"
-              style={{ left: (single ? 50 : i ? 71 : 29) + '%' }}
-              to={transcript(link)}
-              title={day(link.at) + ' · 查看原话 #' + link.turn}
+        )}
+      </div>
+      <div className="em-wire" data-wire={position}>
+        <Link className="em-caption" to={transcript(link)} title={day(link.at) + ' · 查看原话 #' + link.turn}>
+          {relation(link)}
+        </Link>
+        {items.length > 1 && (
+          <div className="em-pages">
+            <button
+              type="button"
+              aria-label={'上一条' + side}
+              onClick={() => jump((index + items.length - 1) % items.length)}
             >
-              {relation(link)}
-            </Link>
+              <ChevronLeft size={14} />
+            </button>
+            {index + 1}/{items.length}
+            <button type="button" aria-label={'下一条' + side} onClick={() => jump((index + 1) % items.length)}>
+              <ChevronRight size={14} />
+            </button>
           </div>
-        );
-      })}
-    </div>
+        )}
+      </div>
+    </>
   );
-  return top ? (
-    <>
-      {pager}
-      {cards}
-      {arrows}
-    </>
-  ) : (
-    <>
-      {arrows}
-      {cards}
-      {pager}
-    </>
+}
+
+export function EventFlow({
+  center,
+  before,
+  after,
+  spine,
+  move,
+  open,
+}: {
+  center: StoryNode;
+  before: Branch[];
+  after: Branch[];
+  spine: string[];
+  move: (n: StoryNode) => void;
+  open: () => void;
+}) {
+  const index = spine.indexOf(center.key);
+  const incoming = split(before, index > 0 ? spine[index - 1] : undefined);
+  const outgoing = split(after, index >= 0 ? spine[index + 1] : undefined);
+  return (
+    <div className="em-flow" role="group" aria-label="从左向右阅读主线，上下查看支线">
+      {incoming.main && <Arm position="left" items={[incoming.main]} move={move} />}
+      <EventCard node={center} center go={open} />
+      {outgoing.main && <Arm position="right" items={[outgoing.main]} move={move} />}
+      <Arm position="top" items={incoming.rest} move={move} />
+      <Arm position="bottom" items={outgoing.rest} move={move} />
+    </div>
   );
 }

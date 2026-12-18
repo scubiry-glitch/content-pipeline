@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Maximize2, Minimize2, Minus, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Evolution, StoryNode } from './storiesApi';
-import { Branches, EventCard, category, day, neighborhood, relation, transcript } from './EvolutionRelations';
+import { EventFlow, category, day, neighborhood, relation, transcript } from './EvolutionRelations';
 import './evolution-map.css';
 
 type Props = {
@@ -155,9 +155,14 @@ export function EvolutionMap({ members, evolution, selectedKey, onSelect, onOpen
       )}
       <div className="em-canvas" ref={canvas}>
         <div className="em-graph" style={{ zoom: zoom / 100 }} key={center.key}>
-          <Branches items={before} top move={move} />
-          <EventCard node={center} center go={() => onOpenNode?.(center.kind, center.id)} />
-          <Branches items={after} move={move} />
+          <EventFlow
+            center={center}
+            before={before}
+            after={after}
+            spine={spine}
+            move={move}
+            open={() => onOpenNode?.(center.kind, center.id)}
+          />
           {!before.length && !after.length && <p>暂无可回查原文的直接关系</p>}
         </div>
       </div>
