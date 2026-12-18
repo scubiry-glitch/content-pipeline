@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { evaluateEgressGate } from '../../../kernel/egress/index.js';
+import {
+  AdviceError,
+  checkMentions,
+  modelRounds,
+  profilePrompt,
+  profileSchema,
+  auditPrompt,
+  verdictSchema,
+} from './speakerRounds.js';
+export { AdviceError } from './speakerRounds.js';
 import type { DatabaseAdapter, LLMAdapter } from '../types.js';
 import { readIdentitySource } from './identitySource.js';
 
@@ -80,6 +89,7 @@ function collectQuotes(
   label: string,
   history: { id: string; title: string; content: string; speakers: Record<string, string> }[],
   people: Person[],
+  keywords: string[] = [],
 ) {
   const turns = turnsFor(doc, label).filter((t) => t.text.trim() && !t.text.trim().startsWith('<!--'));
   const target = turns.flatMap((s, i) => (key(s.speaker) === key(label) ? [i] : []));
@@ -100,6 +110,7 @@ function collectQuotes(
     target: key(turns[i].speaker) === key(label),
   }));
   if (!quotes.length) return [];
+  if (!history.length) return quotes;
   const topics = grams(target.map((i) => turns[i].text).join(' '));
   const context = grams(turns.map((s) => s.text).join(' '));
   const frequency = new Map<string, number>();
@@ -120,7 +131,10 @@ function collectQuotes(
       // 没有档案时也保留可用于跨场核对的任务交接、点名和自报。
       if (!speakerId && !mentioned && !/负责|对接|分工|安排|我叫|我是|交给|老师|同学|请.{1,8}来/.test(text))
         return;
-      let score = 0;
+      let score = keywords.reduce(
+        (sum, term) => sum + (text.includes(term) ? Math.min(term.length, 8) * 3 : 0),
+        0,
+      );
       for (const term of grams(text)) {
         const count = frequency.get(term);
         if (!count) continue;
@@ -140,19 +154,11 @@ function collectQuotes(
   for (const { quote } of related.sort((a, b) => b.score - a.score)) {
     if (seen.has(quote.text)) continue;
     seen.add(quote.text);
+    if (quotes.filter((q) => q.meetingId === quote.meetingId).length >= 5) continue;
     quotes.push(quote);
     if (quotes.length >= indexes.length + 14) break;
   }
   return quotes;
-}
-
-export class AdviceError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
 }
 
 export async function adviseSpeaker(
@@ -173,6 +179,16 @@ export async function adviseSpeaker(
   if (!row) throw new AdviceError(404, '未找到待确认标签，请刷新');
   const doc = readIdentitySource(row.content ?? '');
   if (doc.hash !== sourceVersion) throw new AdviceError(409, '原文已更新，请刷新后重试');
+  const ask = modelRounds(db, llm, input);
+  const local = collectQuotes(meetingId, doc, row.raw_label, [], []);
+  const profile = profileSchema.parse(
+    await ask(
+      1,
+      profilePrompt,
+      { quotes: local.map(({ speaker, target, text, title }) => ({ speaker, target, text, meeting: title })) },
+      [],
+    ),
+  );
   const people: Person[] = (
     await db.query(
       `SELECT id,canonical_name,aliases FROM mn_people WHERE workspace_id=$1
@@ -191,7 +207,7 @@ export async function adviseSpeaker(
       [workspaceId, meetingId],
     )
   ).rows;
-  const quotes = collectQuotes(meetingId, doc, row.raw_label, history, people);
+  const quotes = collectQuotes(meetingId, doc, row.raw_label, history, people, profile.keywords);
   const supports = (q: Quote, p: Person) => {
     const evidence =
       q.target && q.text.startsWith(row.raw_label) && /视频中发言人|说话人|会议室/.test(row.raw_label)
@@ -201,7 +217,8 @@ export async function adviseSpeaker(
   };
   const pool = people.filter((p) => quotes.some((q) => supports(q, p))).slice(0, 40);
 
-  const payload = JSON.stringify({
+  const data = {
+    profile,
     targetLabel: row.raw_label,
     people: pool.map((p, candidate) => ({ candidate, name: p.canonical_name, aliases: p.aliases })),
     quotes: quotes.map((q, i) => ({
@@ -212,26 +229,9 @@ export async function adviseSpeaker(
       text: q.text,
       confirmedSpeaker: pool.findIndex((p) => p.id === q.speakerId),
     })),
-  });
-  const gate = await evaluateEgressGate(db, {
-    workspaceId,
-    channel: 'document_enrichment',
-    destination: 'meeting-notes/speaker-advice',
-    items: [...new Set([meetingId, ...quotes.map((q) => q.meetingId), ...pool.map((p) => p.id)])].map((id) => ({
-      id,
-      confidentiality: 'secret',
-    })),
-    actorId: actor,
-    confirmedBy: actor,
-    humanConfirmed: input.confirmed,
-    payloadSummary: payload,
-  });
-  if (!gate.allowed || !gate.auditId) throw new AdviceError(403, '外发审核未通过');
-  const raw = await llm.completeWithSystem(instructions, payload, {
-    temperature: 0,
-    maxTokens: 1200,
-    responseFormat: 'json',
-  });
+  };
+  const ids = [...quotes.map((q) => q.meetingId), ...pool.map((p) => p.id)];
+  const raw = await ask(2, '第二轮，参考首轮提取的实际工作，核对本场和历史分工。' + instructions, data, ids);
   const result = z
     .object({
       assessment: z.string().trim().max(320).optional().catch(undefined),
@@ -239,9 +239,9 @@ export async function adviseSpeaker(
       leads: z.array(z.unknown()).optional(),
     })
     .refine((r) => r.items !== undefined || r.leads !== undefined)
-    .parse(JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')));
+    .parse(raw);
   const seen = new Set<string>();
-  const items = (result.items ?? [])
+  const proposedItems = (result.items ?? [])
     .flatMap((value) => {
       const parsed = item.safeParse(value);
       if (!parsed.success) return [];
@@ -268,7 +268,7 @@ export async function adviseSpeaker(
     })
     .slice(0, 3);
   const leadKeys = new Set<string>();
-  const leads = (result.leads ?? [])
+  const proposedLeads = (result.leads ?? [])
     .flatMap((value) => {
       const parsed = lead.safeParse(value);
       if (!parsed.success) return [];
@@ -277,7 +277,7 @@ export async function adviseSpeaker(
       if ((!name && !role) || cited.some((q) => !q) || !cited.some((q) => q.target)) return [];
       if (name) {
         if (/说话人|发言人|会议室|洽谈室|视频中|speaker\s*\d/i.test(name)) return [];
-        if (items.some((i) => i.person.canonicalName === name)) return [];
+        if (pool.some((p) => seen.has(p.id) && names(p).includes(name))) return [];
         // 标签前缀可能是借用账号。只接受正文里实际出现的称呼。
         if (
           !cited.some((q) =>
@@ -295,7 +295,51 @@ export async function adviseSpeaker(
         { name, role, reason, caveat, quotes: cited.map(({ title, line, text }) => ({ title, line, text })) },
       ];
     })
-    .slice(0, 3 - items.length);
+    .slice(0, 3 - proposedItems.length);
+  const alternatives = [
+    ...proposedItems.map((i) => names(pool.find((p) => p.id === i.person.id)!)),
+    ...proposedLeads.map((l) => {
+      const n = l.name;
+      if (!n) return [];
+      const person = pool.find((p) => names(p).includes(n));
+      return person ? names(person) : [n];
+    }),
+  ];
+  const targetTurns = turnsFor(doc, row.raw_label).filter((t) => key(t.speaker) === key(row.raw_label));
+  const { blocked, counterexamples } = checkMentions(targetTurns, alternatives);
+  const proposals = [...proposedItems, ...proposedLeads].map((p, index) => ({
+    index,
+    aliases: alternatives[index],
+    reason: p.reason,
+    caveat: p.caveat,
+    quotes: p.quotes,
+    role: 'role' in p ? p.role : undefined,
+  }));
+  const verdict = verdictSchema.parse(
+    await ask(
+      3,
+      auditPrompt,
+      {
+        profile,
+        proposals,
+        counterexamples,
+        quotes: data.quotes.filter((q) => q.target || (q.meeting === '本场' && /老师|我叫|介绍|请/.test(q.text))),
+      },
+      ids,
+    ),
+  );
+  const accepted = (index: number) => verdict.keep.includes(index) && !blocked.has(index);
+  const items = proposedItems.filter((_, i) => accepted(i));
+  const leads = proposedLeads.filter((_, i) => accepted(i + proposedItems.length));
+  const rounds = {
+    profile: profile.summary,
+    historyCount: new Set(quotes.filter((q) => q.meetingId !== meetingId).map((q) => q.meetingId)).size,
+    review: verdict.review,
+    counterexamples: counterexamples
+      .filter((q) => blocked.has(q.index))
+      .slice(0, 3)
+      .map(({ line, text }) => ({ line, text })),
+  };
   const proposed = (result.items?.length ?? 0) + (result.leads?.length ?? 0);
   const outcome = items.length || leads.length ? 'suggested' : proposed ? 'filtered' : 'insufficient';
   const examples =
@@ -309,6 +353,7 @@ export async function adviseSpeaker(
   return {
     items,
     leads,
+    rounds,
     modelCalled: true,
     outcome,
     examples,

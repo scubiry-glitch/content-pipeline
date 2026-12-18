@@ -44,7 +44,7 @@ export function SpeakerAdvice({
             {phase === 'queued'
               ? '等待推荐…'
               : phase === 'loading'
-                ? '正在比对发言…'
+                ? '三轮推断中…'
                 : phase === 'done'
                   ? '重新推荐'
                   : '模型推荐'}
@@ -80,8 +80,29 @@ export function SpeakerAdvice({
             <>
               {response?.modelCalled === true && '模型已返回'}
               {!suggestions.length &&
-                (response?.outcome === 'filtered' ? ' · 建议中的档案或引文未通过校验。' : ' · 暂未识别身份。')}
-              {response?.assessment && <div>{response.assessment}</div>}
+                (response?.outcome === 'filtered' ? ' · 候选未通过校验或反证复核。' : ' · 暂未识别身份。')}
+              {response?.rounds && (
+                <div style={{ marginTop: 6 }}>
+                  <div>
+                    <b>1 · 本场发言</b> {response.rounds.profile}
+                  </div>
+                  <div>
+                    <b>2 · 跨场核对</b>{' '}
+                    {response.rounds.historyCount
+                      ? '参考了 ' + response.rounds.historyCount + ' 场会议的相关片段'
+                      : '未找到相关历史片段'}
+                  </div>
+                  <div>
+                    <b>3 · 反证复核</b> {response.rounds.review}
+                  </div>
+                  {response.rounds.counterexamples.map((q, i) => (
+                    <div key={i} style={{ color: 'var(--ink-3)' }}>
+                      排除依据 · 第 {q.line} 行 · {q.text}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!response?.rounds && response?.assessment && <div>{response.assessment}</div>}
               {response?.examples?.map((q) => (
                 <div key={q.line} style={{ color: 'var(--ink-3)' }}>
                   第 {q.line} 行 · {q.text}

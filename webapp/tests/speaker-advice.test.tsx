@@ -190,19 +190,36 @@ it('显示没有档案的称呼和职责线索，不提供直接绑定', async (
   expect(view.root.findAllByType('button').some((b) => b.children.join('').includes('复核陆老师'))).toBe(false);
 });
 it('建议未通过校验时展示核验状态及原话', async () => {
-  adviseSpeaker
-    .mockReset()
-    .mockResolvedValue({
-      items: [],
-      leads: [],
-      modelCalled: true,
-      outcome: 'filtered',
-      examples: [{ line: 2, text: '我看到了。' }],
-    });
+  adviseSpeaker.mockReset().mockResolvedValue({
+    items: [],
+    leads: [],
+    modelCalled: true,
+    outcome: 'filtered',
+    examples: [{ line: 2, text: '我看到了。' }],
+  });
   const { view, click } = batchView();
   await click('全部推荐');
   await click('确认发送');
   const text = JSON.stringify(view.toJSON());
   expect(text).toContain('未通过校验');
   expect(text).toContain('我看到了。');
+});
+it('显示三轮结论和反证原文', async () => {
+  adviseSpeaker
+    .mockReset()
+    .mockResolvedValue({
+      items: [],
+      modelCalled: true,
+      rounds: {
+        profile: '负责流程审核',
+        historyCount: 2,
+        review: '有第三人称反证',
+        counterexamples: [{ line: 7, text: '再跟小林他们确认' }],
+      },
+    });
+  const { view, click } = batchView();
+  await click('全部推荐');
+  await click('确认发送');
+  const text = JSON.stringify(view.toJSON());
+  for (const part of ['负责流程审核', '有第三人称反证', '再跟小林他们确认']) expect(text).toContain(part);
 });

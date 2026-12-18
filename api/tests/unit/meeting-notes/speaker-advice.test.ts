@@ -20,7 +20,7 @@ function setup(contentText = content, label = '说话人2') {
     if (sql.includes('FROM mn_people')) return { rows: [{ id: 'a', canonical_name: '林明', aliases: ['小林'] }] };
     return { rows: [{ id: 'other', title: '财务例会', content: '小林负责季度报表的复核。', speakers: {} }] };
   });
-  const completeWithSystem = vi.fn(async (_system: string, _payload: string) =>
+  const propose = vi.fn(async (_system: string, _payload: string) =>
     JSON.stringify({
       items: [
         { candidate: 0, refs: [1, 2], reason: '点名后回应', caveat: '可能代答' },
@@ -29,8 +29,23 @@ function setup(contentText = content, label = '说话人2') {
       ],
     }),
   );
+  const audit = vi.fn(async (payload: any) =>
+    JSON.stringify({ keep: payload.proposals.map((p: any) => p.index), review: '核查完成' }),
+  );
+  const completeWithSystem = vi.fn(async (system: string, raw: string) => {
+    const body = JSON.parse(raw);
+    if (body.round === 1)
+      return JSON.stringify({
+        summary: '梳理业务流程',
+        keywords: contentText.includes('排期') ? ['排期'] : ['季度报表'],
+      });
+    if (body.round === 3) return audit(body);
+    return propose(system, raw);
+  });
   return {
     query,
+    propose,
+    audit,
     completeWithSystem,
     run: (opts = input) => adviseSpeaker({ db: { query }, llm: { completeWithSystem } }, opts),
   };
@@ -48,12 +63,16 @@ it('核验候选与引文，去重，先审计再调用且不绑定', async () =
   expect(result[0]).toMatchObject({ person: { id: 'a', canonicalName: '林明' }, caveat: '可能代答' });
   expect(result[0].quotes[1].text).toContain('季度报表');
   expect(f.query.mock.calls.at(-1)?.[0]).toContain('kernel_egress_audit');
-  expect(f.query.mock.invocationCallOrder.at(-1)).toBeLessThan(f.completeWithSystem.mock.invocationCallOrder[0]);
+  const gates = f.query.mock.calls.flatMap(([sql], i) =>
+    sql.includes('kernel_egress_audit') ? [f.query.mock.invocationCallOrder[i]] : [],
+  );
+  expect(gates).toHaveLength(3);
+  gates.forEach((g, i) => expect(g).toBeLessThan(f.completeWithSystem.mock.invocationCallOrder[i]));
   expect(f.query.mock.calls.some(([sql]) => /UPDATE|DELETE/.test(sql))).toBe(false);
 });
 it('拒绝没有目标发言证据的结果', async () => {
   const f = setup();
-  f.completeWithSystem.mockResolvedValue(
+  f.propose.mockResolvedValue(
     JSON.stringify({ items: [{ candidate: 0, refs: [1, 999], reason: '提及', caveat: '无' }] }),
   );
   expect(await f.run()).toMatchObject({ items: [], modelCalled: true });
@@ -66,12 +85,12 @@ it.each([
 ])('识别分行和复合标签 %s', async (text, label) => {
   const f = setup(text, label);
   await f.run({ ...input, sourceVersion: sourceHash(text) });
-  expect(f.completeWithSystem).toHaveBeenCalledOnce();
+  expect(f.completeWithSystem).toHaveBeenCalledTimes(3);
 });
 it('跨场引用分工记录时用档案别名定位候选', async () => {
   const text = '说话人2(00:00:03): 我来讲讲季度报表的复核。';
   const f = setup(text);
-  f.completeWithSystem.mockResolvedValue(
+  f.propose.mockResolvedValue(
     JSON.stringify({ items: [{ candidate: 0, refs: [1, 2], reason: '分工相符', caveat: '可能代答' }] }),
   );
   const { items: result } = await f.run({ ...input, sourceVersion: sourceHash(text) });
@@ -81,7 +100,7 @@ it('无候选仍经过门禁并调用模型，仅采纳原文中存在的称呼'
   const text = '说话人1(00:00:01): 请陆老师说说。\n说话人2(00:00:02): 这次的排期由我负责。';
   const f = setup(text);
   const evidence = { refs: [1, 2], reason: '点名后回答', caveat: '可能代答' };
-  f.completeWithSystem.mockResolvedValue(
+  f.propose.mockResolvedValue(
     JSON.stringify({
       items: [],
       leads: [
@@ -93,8 +112,8 @@ it('无候选仍经过门禁并调用模型，仅采纳原文中存在的称呼'
     }),
   );
   const r = await f.run({ ...input, sourceVersion: sourceHash(text) });
-  expect(f.completeWithSystem).toHaveBeenCalledOnce();
-  expect(JSON.parse(f.completeWithSystem.mock.calls[0][1]).people).toEqual([]);
+  expect(f.completeWithSystem).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(f.completeWithSystem.mock.calls[1][1]).people).toEqual([]);
   expect(f.query.mock.calls.at(-1)?.[0]).toContain('kernel_egress_audit');
   expect(r).toMatchObject({ modelCalled: true, items: [], leads: [{ name: '陆老师' }] });
 });
@@ -102,7 +121,7 @@ it('没有姓名可给出职责线索，无效引用不采纳', async () => {
   const text = '说话人2(00:00:02): 我来负责测试验收。';
   const f = setup(text);
   const role = { role: '测试验收负责人', reason: '主动承担验收', caveat: '限本次任务' };
-  f.completeWithSystem.mockResolvedValue(
+  f.propose.mockResolvedValue(
     JSON.stringify({
       items: [],
       leads: [
@@ -121,11 +140,12 @@ it('无档案也能取到其他会议的分工记录', async () => {
   const f = setup(text);
   f.query
     .mockResolvedValueOnce({ rows: [{ content: text, raw_label: '说话人2' }] })
+    .mockResolvedValueOnce({ rows: [{ id: 'audit' }] })
     .mockResolvedValueOnce({ rows: [] })
     .mockResolvedValueOnce({
       rows: [{ id: 'other', title: '例会', content: '请陆老师负责年度工单复盘。', speakers: {} }],
     });
-  f.completeWithSystem.mockResolvedValue(
+  f.propose.mockResolvedValue(
     JSON.stringify({
       items: [],
       leads: [{ name: '陆老师', refs: [1, 2], reason: '跨场分工吻合', caveat: '可能多人参与' }],
@@ -139,9 +159,7 @@ it('无档案也能取到其他会议的分工记录', async () => {
 it('拆行编号与正文配对，无法识别时给出可复核的原因和目标原话', async () => {
   const text = '说话人2(00:00:01):\n看得到。';
   const f = setup(text);
-  f.completeWithSystem.mockResolvedValue(
-    JSON.stringify({ items: [], assessment: '只回答投屏是否可见，缺少身份信息。' }),
-  );
+  f.propose.mockResolvedValue(JSON.stringify({ items: [], assessment: '只回答投屏是否可见，缺少身份信息。' }));
   const r = await f.run({ ...input, sourceVersion: sourceHash(text) });
   const { quotes } = JSON.parse(f.completeWithSystem.mock.calls[0][1]);
   expect(quotes.filter((q: any) => q.target)).toEqual([
@@ -155,8 +173,43 @@ it('拆行编号与正文配对，无法识别时给出可复核的原因和目�
 });
 it('模型给出的建议未通过校验时说明原因', async () => {
   const f = setup();
-  f.completeWithSystem.mockResolvedValue(
+  f.propose.mockResolvedValue(
     JSON.stringify({ items: [{ candidate: 9, refs: [2], reason: '回答', caveat: '代答' }] }),
   );
   expect(await f.run()).toMatchObject({ outcome: 'filtered', items: [], leads: [] });
+});
+it('首轮只看原稿，第二轮用关键词检索，末轮不能放行本人用第三人称指代的候选或其别名', async () => {
+  const text =
+    '说话人1(00:00:01): 谁负责审核？\n说话人2(00:00:02): 我负责流程复核。\n说话人2(00:00:04): 然后跟小林他们一起确认。';
+  const f = setup(text);
+  f.propose.mockResolvedValue(
+    JSON.stringify({
+      items: [{ candidate: 0, refs: [2, 3], reason: '参与流程', caveat: '可能是同事' }],
+      leads: [{ name: '小林', refs: [3], reason: '提及', caveat: '可能代答' }],
+    }),
+  );
+  const r = await f.run({ ...input, sourceVersion: sourceHash(text) });
+  const calls = f.completeWithSystem.mock.calls.map((c) => JSON.parse(c[1]));
+  expect(calls.map((x) => x.round)).toEqual([1, 2, 3]);
+  expect(calls[0].people).toBeUndefined();
+  expect(calls[0].quotes.every((q: any) => q.meeting === '本场')).toBe(true);
+  expect(calls[1].profile.keywords).toEqual(['季度报表']);
+  expect(calls[1].quotes.some((q: any) => q.meeting === '财务例会')).toBe(true);
+  expect(calls[2].counterexamples[0].text).toContain('跟小林他们');
+  expect(r).toMatchObject({ items: [], leads: [], rounds: { profile: '梳理业务流程', review: '核查完成' } });
+});
+it('第三轮仅能保留第二轮通过引文校验的建议', async () => {
+  const f = setup();
+  f.audit.mockResolvedValue(JSON.stringify({ keep: [98], review: '无法确认' }));
+  expect(await f.run()).toMatchObject({ items: [], leads: [], outcome: 'filtered' });
+});
+it('后续外发审计失败，不能返回未经复核的结果', async () => {
+  const f = setup();
+  let gate = 0;
+  const base = f.query.getMockImplementation()!;
+  f.query.mockImplementation(async (sql, args) =>
+    sql.includes('kernel_egress_audit') && ++gate === 3 ? { rows: [] } : base(sql, args),
+  );
+  await expect(f.run()).rejects.toThrow('外发审核未通过');
+  expect(f.completeWithSystem).toHaveBeenCalledTimes(2);
 });

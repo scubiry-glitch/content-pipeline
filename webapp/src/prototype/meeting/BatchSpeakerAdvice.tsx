@@ -14,7 +14,7 @@ type Result = {
 };
 const key = (t: Target) => t.participantId + '/' + t.sourceVersion;
 export const disclosure =
-  '将向配置的模型发送本场标签和发言片段、同一工作区其他会议的标题与相关片段，以及候选姓名和别名。没有候选档案时也会推断称呼或职责，不自动建档或绑定。';
+  '每个标签分三轮调用模型，先分析本场发言，再查历史分工，最后核对反证。将向配置的模型发送本场标签和发言片段、同一工作区其他会议的标题与相关片段，以及候选姓名和别名。没有候选档案时也会推断称呼或职责，不自动建档或绑定。';
 
 function useQueue(meetingId: string, targetsNow?: Target[]) {
   const allowed = useRef(targetsNow);

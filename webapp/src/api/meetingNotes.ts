@@ -1502,6 +1502,7 @@ export const meetingNotesApi = {
 };
 
 export interface SpeakerAdviceResponse {
+  rounds?: {profile: string; historyCount: number; review: string; counterexamples: {line:number; text:string}[]};
   items: SpeakerSuggestion[];
   leads?: SpeakerLead[];
   modelCalled: boolean;
