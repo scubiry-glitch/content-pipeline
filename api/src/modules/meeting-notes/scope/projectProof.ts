@@ -1,3 +1,4 @@
+import { matchesAction } from '../runs/staged/actionVersion.js';
 import { fragments, residualIndex } from './projectResidual.js';
 import type { LanguageInput } from './projectLanguage.js';
 import { witnessStatements } from './projectWitnesses.js';
@@ -42,10 +43,10 @@ export async function readProjectEvidence(
     workspace,
     [...visible.keys()].filter((id) => !skip.has(id)),
   );
-  const finished = new Map(
-    runs.filter((r) => r.workspace === workspace && r.first).map((r) => [r.meeting, r.at]),
-  );
-  if (!finished.size) return;
+  const first = new Map(runs.filter((r) => r.workspace === workspace && r.first).map((r) => [r.meeting, r]));
+  if (!first.size) return;
+  const finished = new Map([...first].map(([id, r]) => [id, r.at]));
+  const latest = new Map(runs.filter((r) => r.workspace === workspace && r.last).map((r) => [r.meeting, r]));
   const actions = await readSeriesActivity(db, workspace, [...finished.keys()]);
   const nodes = new Map<string, LanguageInput['docs'][number]['nodes']>();
   const anchors: LanguageInput['anchors'] = [];
@@ -62,6 +63,20 @@ export async function readProjectEvidence(
       !a.statement
     )
       continue;
+    // A later status refresh may change updated_at without changing the work.
+    // A present but mismatched digest cannot fall back to timestamp checks.
+    const verified = (run: (typeof runs)[number] | undefined, live: boolean) => {
+      if (!run?.at || a.created > run.at) return;
+      // Without a digest only the initial pass needs a historical update cutoff.
+      // Backfill reads live active actions, rechecking their quote and turn below.
+      if (run.actionVersions == null) return live || a.changed <= run.at ? a.changed : undefined;
+      return matchesAction(run, a) ? run.at : undefined;
+    };
+    const verifiedAt = {
+      first: verified(first.get(a.meeting), false),
+      back: verified(latest.get(a.meeting), true),
+    };
+    if (!verifiedAt.first && !verifiedAt.back) continue;
     const list = nodes.get(a.meeting) ?? [];
     list.push({
       key: a.key,
@@ -72,7 +87,7 @@ export async function readProjectEvidence(
       quote: a.quote,
     });
     nodes.set(a.meeting, list);
-    anchors.push({ workspace, meeting: a.meeting, key: a.key, turns: a.turns, at: a.changed });
+    anchors.push({ workspace, meeting: a.meeting, key: a.key, turns: a.turns, at: a.changed, verifiedAt });
   }
   if (![...nodes.values()].some((ns) => new Set(ns.map((n) => n.kind)).size >= 2)) return;
   const { rows } = await db.query(

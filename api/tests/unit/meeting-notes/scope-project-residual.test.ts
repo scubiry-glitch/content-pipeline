@@ -331,3 +331,15 @@ it('respects a tie between indistinguishable projects before applying exclusions
   expect(pick(x)?.joint).toBeUndefined();
   expect(pick(x)?.weighted).toBeUndefined();
 });
+it('grounds facts at original ordinals after a hidden preface', async () => {
+  const { stageQuery } = await import('../../../src/modules/meeting-notes/scope/projectResidual.js');
+  const x = stage(data());
+  x.docs[0].text = '<!--索引-->\n\n' + x.docs[0].text;
+  x.subjects[0].turns = [2];
+  expect(stageQuery(x, x.docs[0], true).combined).toBe(a);
+});
+it('retrieves the meeting matching the recording when the summary names a different project', () => {
+  const x = data();
+  x.docs[0].text = ['Get达人', '📑 智能总结', b.repeat(20), '原文', '🟢 说话人1 [00:00:03] ' + a + '。'].join('\n\n');
+  expect(pick(x)?.nearest).toBe('p0');
+});

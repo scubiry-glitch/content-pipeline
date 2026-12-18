@@ -147,7 +147,7 @@ it('excludes alternate renditions even when their complete transcripts differ', 
     text: d.id === 'm1' ? x.docs[0].text : d.text,
   }));
   const results = [
-    [{ workspace: ws, meeting: 'm0', first: true, at: '35' }],
+    [{ workspace: ws, meeting: 'm0', first: true, last: true, at: '35' }],
     x.docs[0].nodes.map((n, i) => ({
       ...x.anchors[i],
       statement: n.text,
@@ -231,3 +231,41 @@ it.each(['title', 'extracted', 'delivery', 'reserved', 'denied', 'parent', 'gene
     expect(supplement(config)).toEqual([]);
   },
 );
+
+it('checks assignment versions independently for initial and latest project evidence', async () => {
+  const { snapshotActions } = await import('../../../src/modules/meeting-notes/runs/staged/actionVersion.js');
+  const x = fixture();
+  const meetings = x.docs.map((d) => ({
+    id: d.id, title: '讨论', names: [], ingestedAt: d.when, date: d.day, text: d.text,
+  }));
+  const sk = {
+    decisions: [{ localId: 'D', title: decision, quote: decision, anchorTurns: [1] }],
+    commitments: [{ localId: 'C', text: task, quote: task, anchorTurns: [2] }],
+  } as unknown as Parameters<typeof snapshotActions>[1];
+  const runs = ['35', '42'].map((at, i) => {
+    const r = { workspace: ws, meeting: 'm0', runId: 'r' + i, first: !i, last: !!i, at };
+    return { ...r, actionVersions: snapshotActions(r, sk, {
+      D: { type: 'mn.decision', id: 'x' }, C: { type: 'mn.commitment', id: 'x' },
+    }) };
+  });
+  async function check(actor?: string, changed = '50', legacy = false, created = '31') {
+    const responses = [
+      legacy ? runs.map((r) => ({ ...r, actionVersions: null })) : runs,
+      x.docs[0].nodes.map((n, i) => ({
+        ...x.anchors[i], statement: n.text, quote: n.quote, created, changed, actor,
+      })),
+      x.docs.map((d) => ({ id: d.id, content: d.text })),
+    ];
+    const db = { query: async () => ({ rows: responses.shift() ?? [] }) };
+    const proof = await readProjectEvidence(db, ws, meetings, x.catalog, x.refs, policy);
+    return [true, false].map((first) => proof && result(proof, first));
+  }
+  expect(await check()).toEqual(['p0', 'p0']);
+  expect(await check('reassigned', '33')).toEqual([undefined, undefined]);
+  runs[1].actionVersions = [];
+  expect(await check()).toEqual(['p0', undefined]);
+  expect(await check(undefined, '40', true)).toEqual([undefined, 'p0']);
+  // Legacy backfill uses live Stage actions even if their status was updated after analysis.
+  expect(await check(undefined, '50', true)).toEqual([undefined, 'p0']);
+  expect(await check(undefined, '50', true, '43')).toEqual([undefined, undefined]);
+});

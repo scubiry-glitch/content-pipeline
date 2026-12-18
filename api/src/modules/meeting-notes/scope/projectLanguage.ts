@@ -1,5 +1,5 @@
 import type { StageEndpoint, StageRelation } from '../../content-library/index.js';
-import { sourceLocator } from './actionSources.js';
+import { activityLocator, activityText } from './activityTurns.js';
 import { meetingFamilies } from './scopeDiscovery.js';
 import { witnessStatements, type WitnessInput } from './projectWitnesses.js';
 
@@ -10,7 +10,6 @@ export type LanguageInput = WitnessInput & {
   subjects: (StageRelation & Pick<StageEndpoint, 'entity' | 'entityType'>)[];
 };
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
-const clean = (s: string) => s.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
 function terms(text: string) {
   const out = new Set<string>();
   for (const word of norm(text).match(/[\p{Script=Han}a-z0-9]+/gu) ?? [])
@@ -45,12 +44,11 @@ export function subjectsOf(d: Doc, input: LanguageInput, first: boolean) {
       ['company', 'organization'].includes(f.entityType),
   );
   if (!rows.length) return { at: run.at, keys };
-  const text = clean(d.text),
-    locate = sourceLocator(text),
-    raw = d.text === text ? locate : sourceLocator(d.text);
+  const text = activityText(d.text),
+    locate = activityLocator(d.text);
   const hits = rows.flatMap((f) => {
     const h = locate(f.quote, f.turns);
-    return h && raw(f.quote, f.turns)?.turn === h.turn ? [{ f, turn: h.turn }] : [];
+    return h ? [{ f, turn: h.turn }] : [];
   });
   for (const { f, turn } of hits) {
     const name = norm(f.subject);
@@ -170,7 +168,7 @@ export function projectLanguage(input: LanguageInput) {
     .sort((a, b) => a.when.localeCompare(b.when) || a.id.localeCompare(b.id));
   if (new Set(docs.map((d) => d.id)).size !== docs.length) throw Error('duplicate meeting');
   const families = meetingFamilies(
-    docs.map((d) => ({ ...d, text: clean(d.text) })),
+    docs.map((d) => ({ ...d, text: activityText(d.text) })),
     new Map(docs.map((d) => [d.id, d.family ?? d.id])),
   );
   const projects = new Map(
@@ -181,7 +179,7 @@ export function projectLanguage(input: LanguageInput) {
   const refs = docs.map((d) => input.refs.filter((r) => r.kind === 'project' && r.meetingId === d.id));
   const posts = new Map<string, number[]>();
   const words = docs.map((d, i) => {
-    const unique = terms(clean(d.text).slice(0, 16384));
+    const unique = terms(activityText(d.text).slice(0, 16384));
     for (const t of unique) {
       const arr = posts.get(t) ?? [];
       arr.push(i);

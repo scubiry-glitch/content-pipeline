@@ -1,5 +1,6 @@
 import { buildStage0 } from '../runs/staged/stage0.js';
-import { sourceLocator, type readActionAnchors } from './actionSources.js';
+import { activityLocator, activityText, visibleActivityTurns } from './activityTurns.js';
+import { speechParts, type readActionAnchors } from './actionSources.js';
 import { meetingFamilies } from './scopeDiscovery.js';
 import type { BusinessNode } from './projectFacts.js';
 import type { BusinessScope } from './businessScope.js';
@@ -19,11 +20,13 @@ export type WitnessInput = {
   catalog: (BusinessScope & { workspace: string; createdAt?: string })[];
   deny: ReadonlySet<string>;
   refs: { meetingId: string; scopeId: string; kind: string; boundAt?: string; confirmed?: boolean }[];
-  anchors: Awaited<ReturnType<typeof readActionAnchors>>;
+  anchors: (Awaited<ReturnType<typeof readActionAnchors>>[number] & {
+    // When available, the run determines if the current action still represents its original version.
+    verifiedAt?: { first?: string; back?: string };
+  })[];
   finished: ReadonlyMap<string, string>;
 };
 
-const clean = (s: string) => s.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
 const date = (s: string) =>
   !!s && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 // Sparse binary cosine. No dictionary fitted to later meetings, no repeated
@@ -50,7 +53,7 @@ function index(docs: Doc[]) {
     return hits.map((n, j) => n / Math.sqrt(terms.size * sizes[j] || 1));
   };
   const bodies = docs.map((d, i) => {
-    const terms = features(clean(d.text).slice(0, 16384));
+    const terms = features(activityText(d.text).slice(0, 16384));
     sizes.push(terms.size);
     for (const t of terms) {
       const list = postings.get(t) ?? [];
@@ -64,20 +67,17 @@ function index(docs: Doc[]) {
 }
 
 export function witnessStatements(d: Doc, input: WitnessInput, limit?: string) {
-  const evidence = input.anchors.filter(
-    (a) =>
-      a.workspace === input.workspace &&
-      a.meeting === d.id &&
-      a.at &&
-      d.when &&
-      a.at >= d.when &&
-      (!limit || a.at <= limit),
-  );
+  if (!input.workspace || input.workspace !== d.workspace || !d.when) return;
+  const evidence = input.anchors.filter((a) => {
+    const at = a.verifiedAt ? (limit ? a.verifiedAt.first : a.verifiedAt.back) : a.at;
+    return a.workspace === input.workspace && a.meeting === d.id && at && at >= d.when && (!limit || at <= limit);
+  });
   if (!evidence.length) return;
-  const visible = clean(d.text);
-  const original = sourceLocator(d.text);
-  const locate = visible === d.text ? original : sourceLocator(visible);
-  const turns = buildStage0({ content: visible }).turns;
+  const locate = activityLocator(d.text);
+  const turns = visibleActivityTurns(d.text, buildStage0({ content: d.text }).turns);
+  const byNumber = new Map(turns.map((t) => [t.n, t]));
+  const selected = new Map<number, Set<string>>();
+  const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
   const decisions = new Set<number>(),
     commitments = new Set<number>();
   for (const n of d.nodes) {
@@ -88,10 +88,19 @@ export function witnessStatements(d: Doc, input: WitnessInput, limit?: string) {
     for (const a of evidence) {
       if (a.key !== n.key) continue;
       const hit = locate(n.quote, a.turns);
-      if (hit && original(n.quote, a.turns)?.turn === hit.turn) found.add(hit.turn);
+      if (hit) found.add(hit.turn);
     }
     if (found.size !== 1) continue;
     const [turn] = found;
+    const source = byNumber.get(turn);
+    if (!source) continue;
+    // Never lend a neighbouring voice's project name to the quoted action.
+    const needle = compact(n.quote);
+    const parts = speechParts(source).filter((part) => compact(part).includes(needle));
+    if (parts.length !== 1) continue;
+    const passages = selected.get(turn) ?? new Set<string>();
+    passages.add(parts[0]);
+    selected.set(turn, passages);
     (n.kind === 'mn.decision' ? decisions : commitments).add(turn);
   }
   if (!decisions.size && !commitments.size) return;
@@ -99,7 +108,7 @@ export function witnessStatements(d: Doc, input: WitnessInput, limit?: string) {
   const part = (test: (i: number) => boolean) =>
     turns
       .filter((t) => test(t.n))
-      .map((t) => t.text)
+      .map((t) => (selected.has(t.n) ? [...selected.get(t.n)!].join('\n') : t.text))
       .join('\n')
       .slice(0, 16384);
   return {
@@ -119,7 +128,7 @@ export function witnessIndex(input: WitnessInput) {
   const docs = input.docs.filter((d) => d.workspace === ws && d.id && d.when);
   if (new Set(docs.map((d) => d.id)).size !== docs.length) throw Error('duplicate meeting');
   const family = meetingFamilies(
-    docs.map((d) => ({ ...d, text: clean(d.text) })),
+    docs.map((d) => ({ ...d, text: activityText(d.text) })),
     new Map(docs.map((d) => [d.id, d.family ?? d.id])),
   );
   const families = docs.map((d) => family.get(d.id)!);

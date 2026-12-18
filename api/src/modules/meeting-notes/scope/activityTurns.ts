@@ -13,9 +13,17 @@ function unhidden(content: string, turns: Stage0Turn[]) {
   if (!content.includes('<!--')) return turns;
   const body = content.replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ');
   const visible = buildStage0({ content: body }).turns;
-  const before = uniqueTurns(turns),
+  // A closed note at the end of a plain turn leaves the preceding words
+  // intact. Never join text across a comment or shift recorded voice offsets.
+  const candidates = turns.map((t) => {
+    const start = t.text.indexOf('<!--');
+    if (t.speechSpans || start <= 0 || t.text.indexOf('-->') !== t.text.length - 3) return t;
+    const prefix = t.text.slice(0, start).trimEnd();
+    return prefix && content.includes(t.text) ? { ...t, text: prefix } : t;
+  });
+  const before = uniqueTurns(candidates),
     after = uniqueTurns(visible);
-  return turns.filter((t) => {
+  return candidates.filter((t) => {
     const text = t.text;
     if (!text || text.includes('<!--') || text.includes('-->')) return false;
     if (before.get(text) !== 1 || after.get(text) !== 1) return false;

@@ -1,10 +1,9 @@
-import { sourceLocator } from './actionSources.js';
+import { activityLocator, activityText } from './activityTurns.js';
 import type { LanguageInput } from './projectLanguage.js';
 import { witnessStatements } from './projectWitnesses.js';
 import { meetingFamilies, eligibleSubject } from './scopeDiscovery.js';
 
 type Doc = LanguageInput['docs'][number];
-const clean = (t: string) => t.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
 const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 const validDay = (s: string) =>
   !!s && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
@@ -110,15 +109,13 @@ export function stageQuery(x: LanguageInput, d: Doc, first: boolean) {
   const limit = first ? x.finished.get(d.id) : undefined;
   const work = witnessStatements(d, x, limit);
   const phrases = new Set([work?.decision, work?.commitment].filter((s): s is string => !!s));
-  const text = clean(d.text);
   const matches = x.runs.filter(
     (r) => r.workspace === x.workspace && r.meeting === d.id && (first ? r.first : r.last),
   );
   const run = matches[0];
   if (matches.length === 1 && run.runId && run.at >= d.when && (!first || run.at === limit)) {
-    const visible = sourceLocator(text),
-      raw = text === d.text ? visible : sourceLocator(d.text);
-    const body = norm(text);
+    const locate = activityLocator(d.text);
+    const body = norm(activityText(d.text));
     for (const f of x.subjects) {
       if (
         f.workspaceId !== x.workspace ||
@@ -137,8 +134,7 @@ export function stageQuery(x: LanguageInput, d: Doc, first: boolean) {
         !eligibleSubject(f.subject, body, f.quote)
       )
         continue;
-      const hit = visible(f.quote, f.turns);
-      if (hit && raw(f.quote, f.turns)?.turn === hit.turn) phrases.add(f.quote);
+      if (locate(f.quote, f.turns)) phrases.add(f.quote);
     }
   }
   // One utterance cannot corroborate itself, even if repeated in another turn.
@@ -189,7 +185,7 @@ export function residualIndex(x: LanguageInput, inspect?: Inspect) {
     .filter((d) => d.workspace === ws && d.id && d.when)
     .sort((a, b) => a.when.localeCompare(b.when) || a.id.localeCompare(b.id));
   if (new Set(docs.map((d) => d.id)).size !== docs.length) throw Error('duplicate meeting');
-  const texts = docs.map((d) => norm(clean(d.text)));
+  const texts = docs.map((d) => norm(activityText(d.text)));
   const families = meetingFamilies(
     docs.map((d, i) => ({ id: d.id, text: texts[i] })),
     new Map(docs.map((d) => [d.id, d.family ?? d.id])),

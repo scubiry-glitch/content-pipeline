@@ -297,3 +297,10 @@ it('a missing target binding time prevents a timed holdout, while absent labels 
   expect(held(s)?.panel).toBe('p');
   expect(languageStudy(s, { first: [], back: [] }).held.back.panel!.gain.unknown).toBeGreaterThan(0);
 });
+it('preserves original subject anchors when hidden paragraphs precede both claims', async () => {
+  const { subjectsOf } = await import('../../../src/modules/meeting-notes/scope/projectLanguage.js');
+  const x = fixture();
+  x.docs[0].text = '<!--索引-->\n\n' + x.docs[0].text;
+  for (const f of x.subjects.filter((t) => t.meetingId === '0')) f.turns[0]++;
+  expect(subjectsOf(x.docs[0], x, true).keys.size).toBe(1);
+});

@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest';
 import {
   projectWitnesses,
+  witnessStatements,
   type WitnessInput,
 } from '../../../src/modules/meeting-notes/scope/projectWitnesses.js';
 import { witnessStudy } from '../../../scripts/knowledge/meeting-project-witnesses.js';
@@ -211,4 +212,33 @@ it('posthoc labels cannot introduce later sources, actions or alternatives to a 
     expect(laterLabels.agree).toBe(0);
     if (mode === 'unknown' || mode === 'deny') expect(laterLabels.stillMissing).toBe(1);
   }
+});
+
+it('keeps the Stage ordinal after a hidden preface and never borrows a relocated quote', () => {
+  const s = sample();
+  const d = { ...target, text: '<!--索引-->\n\n' + target.text };
+  s.anchors[0].turns = [3];
+  expect(witnessStatements(d, s)?.decision).toBe(task);
+  s.anchors[0].turns = [1];
+  expect(witnessStatements({ ...d, text: '<!--' + task + '-->\n\n' + task }, s)).toBeUndefined();
+});
+
+it('only the recorded voice supporting an action can supply its project context', () => {
+  const s = sample();
+  const text = [
+    'Get达人', '📑 智能总结', work, '原文',
+    '🟢 说话人1 [00:00:03] ' + task + '\n🟣 说话人2 [00:00:12] ' + extra,
+  ].join('\n\n');
+  s.anchors[0].turns = [5];
+  expect(witnessStatements({ ...target, text }, s)).toEqual({
+    decision: task, commitment: '', remaining: '',
+  });
+});
+
+it('retains the visible statement before a trailing note without promoting the private text', () => {
+  const s = sample();
+  const d = { ...target, text: target.text + '<!--' + extra + '-->' };
+  expect(witnessStatements(d, s)?.decision).toBe(task);
+  const hidden = { ...d, text: work + '\n\n<!--' + task + '-->' };
+  expect(witnessStatements(hidden, s)).toBeUndefined();
 });
