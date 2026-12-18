@@ -106,6 +106,12 @@ it('切回因果图后仍打开折叠前选中的原始事件', async () => {
   expect(tree.root.findByProps({ 'aria-label': '选择业务阶段' }).props.value).toBe('e0');
   expect(tree.root.findByProps({ className: 'kb-spine-dot' }).props['aria-pressed']).toBe(true);
   act(() => tree.update(show('causal')));
+  act(() =>
+    tree.root
+      .findAllByType('button')
+      .find((n) => n.children[0] === '局部')!
+      .props.onClick(),
+  );
   click('查看原始证据');
   expect(open).toHaveBeenCalledWith('meeting_signal', '1');
   act(() => tree.unmount());
@@ -128,7 +134,17 @@ it('跨阶段后，三种视图保留同一阶段和原始事件，时间组不�
   );
   const tree = create(show('causal'));
   const phase = () => tree.root.findByProps({ 'aria-label': '选择业务阶段' }).props.value;
+  expect(phase()).toBe('all');
+  expect(tree.root.findAll((n) => n.props['data-point'])).toHaveLength(393);
+  act(() => tree.root.findByProps({ 'aria-label': '聚焦阶段 02' }).props.onClick());
   expect(phase()).toBe('e50');
+  expect(tree.root.findAll((n) => n.props['data-point'])).toHaveLength(51);
+  act(() =>
+    tree.root
+      .findAllByType('button')
+      .find((n) => n.children[0] === '局部')!
+      .props.onClick(),
+  );
   act(() => tree.root.findByProps({ 'aria-label': '查看关系 事件 0' }).props.onClick());
   for (const mode of ['timeline', 'lanes', 'causal'] as const) {
     act(() => tree.update(show(mode)));
@@ -214,7 +230,9 @@ it('全部阶段按业务分节，跨段同名不合并，未标日期不算阶�
   expect(select().props.value).toBe('all');
   act(() => tree.update(show('causal')));
   expect(select().props.value).toBe('e50');
-  expect(tree.root.findByProps({ className: 'em-event em-center' }).props['data-map-id']).toBe('e50');
+  expect(
+    tree.root.findByProps({ 'data-point': 'e50' }).findAll((n) => n.props.className === 'ep-halo'),
+  ).toHaveLength(1);
   act(() => tree.update(show('timeline')));
   expect(select().props.value).toBe('all');
   act(() => select().props.onChange({ target: { value: 'e0' } }));
@@ -269,4 +287,62 @@ it('时间线每阶段默认前五条，各自展开、收起，定位到折叠�
   act(() => switches()[1].props.onClick());
   expect(dots()).toHaveLength(10);
   act(() => tree.unmount());
+});
+
+it('全线和阶段全景保留全部事件、直接边、独立汇报、跨段入口和未关联项', async () => {
+  const { buildPanorama } = await import('../src/apps/knowledge/evolutionPanorama');
+  const model = {
+    phases,
+    links: [
+      ...links,
+      { ...links[0], from: undefined, to: 'e50', rel: 'completes' },
+      { ...links[0], from: 'e51', to: 'e50', cross: false, rel: 'implements' },
+    ],
+  };
+  const all = buildPanorama(members, model);
+  expect(all.nodes.filter((n) => n.event)).toHaveLength(393);
+  expect(new Set(all.nodes.map((n) => n.key)).size).toBe(394);
+  expect(all.edges).toHaveLength(3);
+  expect(all.edges.every((e) => e.from.x < e.to.x)).toBe(true);
+  const local = buildPanorama(members, model, phases[1]);
+  expect(local.nodes.filter((n) => n.event && !n.external)).toHaveLength(50);
+  expect(local.nodes.filter((n) => n.external).map((n) => n.key)).toEqual(['e0']);
+  expect(local.edges).toHaveLength(3);
+  expect(local.nodes.every((n) => Number.isFinite(n.x + n.y))).toBe(true);
+  expect(new Set(local.nodes.map((n) => n.x + ',' + n.y)).size).toBe(local.nodes.length);
+});
+
+it('从全线查看局部后返回原范围，纯未关联事件也能在一屏铺开', async () => {
+  const { SpineViews } = await import('../src/apps/knowledge/SpineViews');
+  const { buildPanorama } = await import('../src/apps/knowledge/evolutionPanorama');
+  const model = { phases, links, focus: 'e50' };
+  const tree = create(
+    <MemoryRouter>
+      <SpineViews
+        mode="causal"
+        detail={{ label: '示例', members }}
+        stages={[]}
+        edges={[]}
+        richDetail={{ members, causality: { steps: [], evolution: model } } as never}
+        onChange={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  const hit = (name: string) =>
+    act(() =>
+      tree.root
+        .findAllByType('button')
+        .find((n) => n.children[0] === name)!
+        .props.onClick(),
+    );
+  hit('查看局部');
+  hit('全景');
+  expect(tree.root.findByProps({ 'aria-label': '选择业务阶段' }).props.value).toBe('all');
+  act(() => tree.unmount());
+  const isolated = buildPanorama(members, {
+    phases: [{ ...phases[0], ids: members.map((m) => m.key) }],
+    links: [],
+  });
+  expect(isolated.width).toBeGreaterThanOrEqual(isolated.height);
+  expect(isolated.edges).toHaveLength(0);
 });

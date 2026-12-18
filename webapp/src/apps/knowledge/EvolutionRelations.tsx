@@ -1,3 +1,4 @@
+import { endpoints } from './evolutionPanorama';
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -37,9 +38,7 @@ export function neighborhood(
     const peer = link.to === key ? link.from : link.to;
     const node = peer ? nodes.get(peer) : undefined;
     if (peer && !node) continue;
-    // 兼容滚动发布时旧接口的反向引用。
-    const reverse = link.cross || !link.from || ['implements', 'resolves', 'abstracted_from'].includes(link.rel);
-    const origin = link.origin ?? (reverse ? link.to : link.from);
+    const { origin } = endpoints(link);
     const phase = peer && phases.get(peer) !== phases.get(key) ? phases.get(peer) : undefined;
     (origin === key ? after : before).push({ node, link, phase });
   }

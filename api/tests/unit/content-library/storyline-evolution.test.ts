@@ -86,10 +86,10 @@ it('从讨论到决定、执行，独立履约汇报按汇报日归段，优先�
     { ...change, from: 'e18', to: 'e9', rel: 'implements', cross: false, at: steps[2].at },
     { ...change, from: undefined, to: 'e18', rel: 'completes', at: steps[3].at },
   ]);
-  expect(map.phases.map((p) => p.reason)).toEqual(['起点', '形成决定', '进入执行', '履约完成']);
-  expect(map.phases[1].lead).toBe('e9');
+  expect(map.phases.map((p) => p.reason)).toEqual(['起点', '履约完成']);
+  expect(map.phases[0].lead).toBe('e9');
   expect(map.focus).toBe('e9');
-  expect(map.phases[3].start).toBe(steps[3].at);
+  expect(map.phases[1].start).toBe(steps[3].at);
   expect(buildEvolution(batch, steps, [{ ...change, meetingId: '' }]).links).toEqual([]);
 });
 
@@ -102,9 +102,92 @@ it('承诺和实际进展分开，单纯重申不切段，汇报没有目标时�
     { ...change, from: undefined, to: 'e9', rel: 'progresses', at: steps[3].at },
     { ...change, from: undefined, to: 'missing', rel: 'completes', at: steps[3].at },
   ]);
-  expect(map.phases.map((p) => p.reason)).toEqual(['形成决定', '明确承诺', '汇报进展']);
+  expect(map.phases.map((p) => p.reason)).toEqual(['起点']);
   expect(map.links.map((e) => [e.origin, e.destination])).toEqual([
     ['e0', 'e18'],
     ['e9', undefined],
   ]);
+});
+
+it('孤立承诺、同场执行和普通引用只作辅助，形成连续跨会决策链后才标注两次转折', () => {
+  const batch = events.slice(0, 45).map((e, i) => ({ ...e, signalType: i === 10 ? 'commitment' : 'decision' }));
+  const first = { ...change, from: 'e18', to: 'e0', rel: 'based_on', at: steps[2].at };
+  const local = { ...change, from: 'e10', to: 'e9', cross: false, rel: 'implements', at: steps[1].at };
+  expect(buildEvolution(batch, steps, [local, first]).phases).toHaveLength(1);
+  const map = buildEvolution(batch, steps, [local, first, { ...first, from: 'e36', to: 'e18', at: steps[4].at }]);
+  expect(map.phases.map((p) => p.start)).toEqual([0, 2, 4].map((i) => steps[i].at));
+  expect(map.phases[1].basis).toEqual(['e0', 'e18']);
+  expect(map.phases[2].reason).toBe('跨会决策延续');
+});
+
+it('目标变化要有独立会议的决策延续，不能因一次旁支或同源副本切段', () => {
+  const batch = events
+    .slice(0, 45)
+    .map((e, i) => ({
+      ...e,
+      family: 'm' + Math.floor(i / 9),
+      signalType: 'decision',
+      agenda: i < 18 ? '确定试点范围' : '落实交付验收',
+    }));
+  expect(buildEvolution(batch.slice(0, 27), steps, []).phases).toHaveLength(1);
+  expect(
+    buildEvolution(
+      batch.map((e) => ({ ...e, family: 'copy' })),
+      steps,
+      [],
+    ).phases,
+  ).toHaveLength(1);
+  const map = buildEvolution(batch, steps, []);
+  expect(map.phases.map((p) => p.reason)).toEqual(['起点', '决策议题转移']);
+  expect(map.phases[1].start).toBe(steps[2].at);
+});
+it('阻塞与分歧需要牵涉多个决定，重复证据和同一矛盾延续不反复分段', () => {
+  const batch = events.slice(0, 36).map((e, i) => ({ ...e, signalType: i % 9 < 3 ? 'decision' : 'tension' }));
+  const links = [9, 18].flatMap((i) => [
+    { ...change, from: 'e' + (i + 3), to: 'e' + i, rel: 'blocks', cross: false },
+    { ...change, from: 'e' + (i + 1), to: 'e' + (i + 4), rel: 'contested_by', cross: false },
+  ]);
+  expect(buildEvolution(batch, steps, [links[0], links[0]]).phases).toHaveLength(1);
+  expect(buildEvolution(batch, steps, links).phases.map((p) => p.reason)).toEqual(['起点', '阻塞与分歧集中出现']);
+});
+
+it('同一议题的阻塞与分歧反复出现，中间有执行和汇报也不重复切段', () => {
+  const batch = events
+    .slice(0, 36)
+    .map((e, i) => ({ ...e, signalType: i % 9 < 3 ? 'decision' : 'tension', agenda: '核对验收范围' }));
+  const links = [9, 27].flatMap((i) => [
+    { ...change, from: 'e' + (i + 3), to: 'e' + i, rel: 'blocks', cross: false },
+    { ...change, from: 'e' + (i + 1), to: 'e' + (i + 4), rel: 'contested_by', cross: false },
+  ]);
+  links.push(
+    { ...change, from: 'e19', to: 'e18', rel: 'implements', cross: false },
+    { ...change, from: 'e20', to: 'e12', rel: 'progresses' },
+  );
+  expect(buildEvolution(batch, steps, links).phases).toHaveLength(2);
+});
+
+it('集中分歧之后出现多场独立的执行承接，下一次集中阻塞才重开阶段', () => {
+  const batch = events
+    .slice(0, 45)
+    .map((e, i) => ({ ...e, family: 'm' + Math.floor(i / 9), signalType: i % 9 < 3 ? 'decision' : 'tension' }));
+  const links = [9, 36].flatMap((i) => [
+    { ...change, from: 'e' + (i + 3), to: 'e' + i, rel: 'blocks', cross: false },
+    { ...change, from: 'e' + (i + 1), to: 'e' + (i + 4), rel: 'contested_by', cross: false },
+  ]);
+  const acts = [18, 27].map((i) => ({
+    ...change,
+    from: 'e' + (i + 5),
+    to: 'e' + i,
+    rel: 'implements',
+    cross: false,
+  }));
+  expect(buildEvolution(batch, steps, [...links, acts[0]]).phases).toHaveLength(2);
+  expect(buildEvolution(batch, steps, [...links, ...acts]).phases).toHaveLength(3);
+  expect(
+    buildEvolution(
+      batch.map((e) => ({ ...e, family: 'copy' })),
+      steps,
+      [...links, ...acts],
+    ).phases,
+  ).toHaveLength(2);
 });

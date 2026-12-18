@@ -2,18 +2,34 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Maximize2, Minimize2, Minus, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Evolution, StoryNode } from './storiesApi';
+import { EvolutionOverview } from './EvolutionOverview';
 import { EventFlow, category, day, neighborhood, relation, transcript } from './EvolutionRelations';
 import './evolution-map.css';
 
 type Props = {
   members: StoryNode[];
   evolution: Evolution;
+  scene?: 'line' | 'phase' | 'local';
+  setScene?: (scene: 'line' | 'phase' | 'local') => void;
   selectedKey?: string | null;
   onSelect: (key: string | null) => void;
   onOpenNode?: (kind: string, id: string) => void;
 };
 const memberKey = (m: StoryNode) => m.kind + ':' + m.id;
-export function EvolutionMap({ members, evolution, selectedKey, onSelect, onOpenNode }: Props) {
+export function EvolutionMap({
+  members,
+  evolution,
+  selectedKey,
+  onSelect,
+  onOpenNode,
+  scene = 'local',
+  setScene,
+}: Props) {
+  const overview = scene !== 'local';
+  const previousScope = useRef<'line' | 'phase'>('line');
+  useEffect(() => {
+    if (scene !== 'local') previousScope.current = scene;
+  }, [scene]);
   const { phases, links, spine = [] } = evolution;
   const nodes = useMemo(() => new Map(members.map((m) => [m.key, m])), [members]);
   const phasesByKey = useMemo(
@@ -40,10 +56,14 @@ export function EvolutionMap({ members, evolution, selectedKey, onSelect, onOpen
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [full, query]);
+  useEffect(() => {
+    scale(100);
+  }, [scene]);
   if (!center) return null;
   const { before, after } = neighborhood(center.key, links, nodes, phasesByKey);
   const phase = phases.find((p) => p.ids.includes(center.key));
   const highlights = phase?.highlights ?? [];
+
   const results =
     query === null
       ? []
@@ -69,6 +89,23 @@ export function EvolutionMap({ members, evolution, selectedKey, onSelect, onOpen
   return (
     <div className={'em-map' + (full ? ' em-full' : '')}>
       <div className="em-controls">
+        {setScene && (
+          <>
+            <button
+              type="button"
+              aria-pressed={overview}
+              onClick={() => {
+                if (!overview) setScene(previousScope.current);
+                else scale(100);
+              }}
+            >
+              全景
+            </button>
+            <button type="button" aria-pressed={!overview} onClick={() => setScene('local')}>
+              局部
+            </button>
+          </>
+        )}
         {history.length > 0 && (
           <button
             type="button"
@@ -91,16 +128,27 @@ export function EvolutionMap({ members, evolution, selectedKey, onSelect, onOpen
             more(40);
           }}
         >
-          {query === null ? <Search size={15} /> : <X size={15} />}查找事件
+          {query === null ? <Search size={15} /> : <X size={15} />}
+          <span className="ep-search-label">查找事件</span>
         </button>
         <div style={{ flex: 1 }} />
-        <button type="button" aria-label="缩小" disabled={zoom <= 75} onClick={() => scale(zoom - 25)}>
+        <button
+          type="button"
+          aria-label="缩小"
+          disabled={zoom <= (overview ? 100 : 75)}
+          onClick={() => scale(overview ? zoom / 2 : zoom - 25)}
+        >
           <Minus size={14} />
         </button>
         <button type="button" aria-label="复位" title="回到关键事件" onClick={reset}>
           {zoom === 100 ? <RotateCcw size={14} /> : zoom + '%'}
         </button>
-        <button type="button" aria-label="放大" disabled={zoom >= 200} onClick={() => scale(zoom + 25)}>
+        <button
+          type="button"
+          aria-label="放大"
+          disabled={zoom >= (overview ? 800 : 200)}
+          onClick={() => scale(overview ? zoom * 2 : zoom + 25)}
+        >
           <Plus size={14} />
         </button>
         <button type="button" aria-label={full ? '退出全屏' : '全屏'} onClick={() => expand(!full)}>
@@ -153,24 +201,41 @@ export function EvolutionMap({ members, evolution, selectedKey, onSelect, onOpen
           )}
         </div>
       )}
-      <div className="em-canvas" ref={canvas}>
-        <div className="em-graph" style={{ zoom: zoom / 100 }} key={center.key}>
-          <EventFlow
-            center={center}
-            before={before}
-            after={after}
-            spine={spine}
-            move={move}
-            open={() => onOpenNode?.(center.kind, center.id)}
-          />
-          {!before.length && !after.length && <p>暂无可回查原文的直接关系</p>}
+      {overview ? (
+        <EvolutionOverview
+          members={members}
+          model={evolution}
+          phase={scene === 'phase' ? phase : undefined}
+          center={center}
+          zoom={zoom}
+          pick={move}
+          openPhase={(n) => {
+            move(n);
+            setScene?.('phase');
+            scale(100);
+          }}
+          local={() => setScene?.('local')}
+        />
+      ) : (
+        <div className="em-canvas" ref={canvas}>
+          <div className="em-graph" style={{ zoom: zoom / 100 }} key={center.key}>
+            <EventFlow
+              center={center}
+              before={before}
+              after={after}
+              spine={spine}
+              move={move}
+              open={() => onOpenNode?.(center.kind, center.id)}
+            />
+            {!before.length && !after.length && <p>暂无可回查原文的直接关系</p>}
+          </div>
         </div>
-      </div>
+      )}
       <div className="em-evidence">
         <button type="button" onClick={() => onOpenNode?.(center.kind, center.id)}>
           {day(center.at)} · {category(center)}原始证据 <ArrowUpRight size={14} />
         </button>
-        <div>{center.title}</div>
+        {!overview && <div>{center.title}</div>}
         {!!(before.length + after.length) && (
           <details>
             <summary>关系原文 · {before.length + after.length}</summary>

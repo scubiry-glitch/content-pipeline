@@ -78,7 +78,7 @@ export interface EvolutionLink {
 export interface Evolution {
   focus?: string;
   phases: {
-    id?: string; reason?: string;
+    id?: string; reason?: string; basis?: string[];
     start: string | null; end: string | null; name: string; summary?: string; model: boolean;
     lead: string; ids: string[]; highlights: string[]; turns: string[];
     decisions: number; commitments: number; tracked?: number; fulfilled?: number; risks: number;

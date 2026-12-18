@@ -2,7 +2,7 @@
 import type { BusinessEdge } from '../../meeting-notes/index.js';
 import type { LLMAdapter } from '../types.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
-import { DEFAULT_SIMULTANEOUS_HOURS } from '../storylines/causality.js';
+import { storylineBoundaries } from './storylineBoundaries.js';
 import { complete, withdrawn } from '../storylines/changes.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { readContentModelJobOutput } from '../model/jobs.js';
@@ -19,6 +19,7 @@ export type EvolutionEvent = {
   signalType?: string | null;
   pinned?: boolean;
   agenda?: string;
+  family?: string;
   state?: string | null;
 };
 type Step = { at: string; eventIds: string[] };
@@ -137,59 +138,7 @@ export function buildEvolution(
       return { ids, at: step.at, index };
     })
     .filter((g) => g.ids.length);
-  // 阶段由有据可查的业务状态变化开启。时间组是不可拆分的日期单位，不设段数或长度目标。
-  const cuts: { at: number; reason: string; anchor: string }[] = [];
-  const groupOf = new Map(groups.flatMap((g, i) => g.ids.map((id) => [id, i] as const)));
-  const signals = groups.map(() => new Map<string, string>());
-  for (const edge of links) {
-    // 独立汇报没有新事件。仅在汇报所在的时间组切段，绝不把旧承诺的日期当履约日。
-    const i = edge.from
-      ? groupOf.get(edge.from)
-      : groups.findIndex((g) => {
-          const elapsed = Date.parse(edge.at) - Date.parse(g.at);
-          return elapsed >= 0 && elapsed <= DEFAULT_SIMULTANEOUS_HOURS * 3600000;
-        });
-    if (i == null || i < 0) continue;
-    const target = groupOf.get(edge.to);
-    if (edge.cross && (target == null || target >= i)) continue;
-    if (edge.cross || edge.rel === 'implements') signals[i].set(edge.rel, edge.from ?? groups[i].ids[0]);
-  }
-  let state: 'open' | 'decided' | 'promised' | 'acting' | 'closed' = 'open';
-  groups.forEach((group, i) => {
-    const marks = signals[i];
-    const decision = group.ids.find((id) => byKey.get(id)?.signalType === 'decision');
-    const action = group.ids.find((id) => byKey.get(id)?.signalType === 'commitment');
-    const turn = marks.get('supersedes') ?? marks.get('falsifies') ?? marks.get('invalidates');
-    const close = marks.get('cancels') ?? marks.get('completes') ?? marks.get('resolves');
-    const next = marks.get('based_on');
-    let reason = '',
-      anchor = group.ids[0];
-    if (turn) {
-      reason = marks.has('supersedes') ? '决定更替' : '前提被推翻';
-      anchor = turn;
-      state = decision ? 'decided' : 'open';
-    } else if (close && state !== 'closed') {
-      reason = marks.has('cancels') ? '取消履约' : marks.has('completes') ? '履约完成' : '问题解决';
-      anchor = close;
-      state = 'closed';
-    } else if (next || (decision && !marks.has('reaffirms') && (state === 'open' || state === 'closed'))) {
-      reason = next ? '跨会决策' : '形成决定';
-      anchor = next ?? decision!;
-      state = 'decided';
-    } else if (marks.has('re_raises') && state === 'closed') {
-      reason = '问题重启';
-      state = 'open';
-    } else if (state !== 'acting' && (marks.has('implements') || marks.has('progresses'))) {
-      reason = marks.has('progresses') ? '汇报进展' : '进入执行';
-      anchor = marks.get('progresses') ?? marks.get('implements')!;
-      state = 'acting';
-    } else if (action && state !== 'promised' && state !== 'acting') {
-      reason = '明确承诺';
-      anchor = action;
-      state = 'promised';
-    }
-    if (!i || reason) cuts.push({ at: i, reason: reason || '起点', anchor });
-  });
+  const cuts = storylineBoundaries(groups, byKey, links);
   const priority = (a: string, b: string) =>
     Number(peers.has(b)) - Number(peers.has(a)) || score.get(b)! - score.get(a)!;
   const order = (a: string, b: string) => priority(a, b) || a.localeCompare(b);
@@ -205,6 +154,7 @@ export function buildEvolution(
     const tracked = rows.filter((e) => e.signalType === 'commitment' && e.state && !withdrawn({ state: e.state }));
     return {
       id: boundary ? 'phase:' + ids[0] : 'undated',
+      basis: boundary?.basis ?? [],
       reason: boundary?.reason ?? '日期待补',
       start: subset[0]?.at ?? null,
       end:
@@ -220,6 +170,7 @@ export function buildEvolution(
         ? '日期待补'
         : caption?.name ||
           (boundary && byKey.get(boundary.anchor)?.agenda) ||
+          (boundary?.basis.includes(boundary.anchor) && byKey.get(boundary.anchor)?.title) ||
           byKey.get(lead)?.agenda ||
           byKey.get(lead)?.title ||
           '未命名事件',
@@ -294,6 +245,7 @@ export async function readEvolution(
     members.map((m) => ({
       ...m,
       agenda: facts.get(m.key)?.agenda,
+      family: families.get(facts.get(m.key)?.meetingId ?? ''),
       state: facts.get(m.key)?.state,
     })),
     steps,

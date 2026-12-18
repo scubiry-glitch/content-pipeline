@@ -40,6 +40,7 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
     }
   });
   const [explicit, setExplicit] = useState(false);
+  const [scene, setScene] = useState<'line' | 'phase' | 'local'>(mode === 'causal' ? 'line' : 'phase');
   const [allTimeline, setAllTimeline] = useState(false);
   const [choice, choose] = useState<string | null>();
   const rich = spine.richDetail;
@@ -146,10 +147,19 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
         <PhaseHeader
           phases={phases}
           current={current}
-          all={all}
-          showAll={mode === 'timeline' && phases.length > 1 ? () => setAllTimeline(true) : undefined}
+          all={all || (mode === 'causal' && scene === 'line' && phases.length > 1)}
+          showAll={
+            phases.length < 2
+              ? undefined
+              : mode === 'timeline'
+                ? () => setAllTimeline(true)
+                : mode === 'causal'
+                  ? () => setScene('line')
+                  : undefined
+          }
           move={(p) => {
             if (mode === 'timeline') setAllTimeline(false);
+            if (mode === 'causal') setScene('phase');
             if (p !== current) {
               select(keyOf(p.lead));
               setExplicit(false);
@@ -185,6 +195,8 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
         <EvolutionMap
           members={rich.members}
           evolution={map}
+          scene={scene}
+          setScene={setScene}
           onOpenNode={spine.onOpenNode}
           selectedKey={selected ?? keyOf(current?.lead)}
           onSelect={select}
