@@ -146,12 +146,22 @@ export async function prepareMnRunClaimWithFailover(
     offlineGraceMs: 90_000,
   });
   if (!decision.allowed) return { allowed: false };
-  return {
-    allowed: true,
-    ...(decision.failover
-      ? { failover: { from: preferred ?? 'none', to: params.node, reason: decision.reason ?? 'failover' } }
-      : {}),
-  };
+  if (decision.failover) {
+    return {
+      allowed: true,
+      failover: { from: preferred ?? 'none', to: params.node, reason: decision.reason ?? 'failover' },
+    };
+  }
+  // target_worker 会在失败重排时钉到当时选中的备援；首选冷却结束或选中的主节点恢复后，
+  // 路由门禁已放行本节点，但 claim UPDATE 仍按 target_worker 过滤会把它挡死。
+  // 用 failover 标记放行并归还给当前选中节点（routeMode=preferred / auto 都能回收）。
+  if (row.target_worker && row.target_worker !== params.node) {
+    return {
+      allowed: true,
+      failover: { from: row.target_worker, to: params.node, reason: 'target-reclaim' },
+    };
+  }
+  return { allowed: true };
 }
 
 export async function requeueOrFailMnRun(

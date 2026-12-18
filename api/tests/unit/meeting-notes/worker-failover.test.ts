@@ -130,6 +130,46 @@ describe('mn_runs 与 CEO 节点重试降级', () => {
     });
   });
 
+  it('首选节点恢复后可从备援 target_worker 回收已重新排队的 run，备援在有在线首选时不抢活', async () => {
+    const row = {
+      workspace_id: ws,
+      target_worker: 'local-mac',
+      preferred_worker: 'laptop-worker',
+      failed_workers: {},
+      created_at: new Date(Date.now() - 10 * 60_000),
+      next_retry_at: null,
+      route_mode: 'preferred',
+    };
+    const live = [
+      { workspace_id: ws, worker: 'laptop-worker', features: ['meeting'], free: 5 },
+      { workspace_id: ws, worker: 'local-mac', features: ['meeting'], free: 2 },
+    ];
+    const db = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('FROM mn_runs')) return { rows: [row] };
+        if (sql.includes("to_regclass('dispatch_workers')")) return { rows: [{ ready: true }] };
+        if (sql.includes('FROM dispatch_workers')) return { rows: live };
+        return { rows: [] };
+      }),
+    };
+    // 首选在线且已过冷却：首选可回收，target_worker 虽然指向备援也不应阻塞领取
+    expect(await prepareMnRunClaimWithFailover(db, { runId, node: 'laptop-worker' })).toEqual({
+      allowed: true,
+      failover: { from: 'local-mac', to: 'laptop-worker', reason: 'target-reclaim' },
+    });
+    // 备援仍让位给在线的首选
+    expect(await prepareMnRunClaimWithFailover(db, { runId, node: 'local-mac' })).toEqual({ allowed: false });
+
+    // auto 模式下 target_worker 被上次失败钉在备援，选中的主节点也应可回收
+    row.route_mode = 'auto';
+    row.preferred_worker = 'local-mac';
+    row.target_worker = 'laptop-worker';
+    expect(await prepareMnRunClaimWithFailover(db, { runId, node: 'local-mac' })).toEqual({
+      allowed: true,
+      failover: { from: 'laptop-worker', to: 'local-mac', reason: 'target-reclaim' },
+    });
+  });
+
   it('requeueOrFailMnRun 对瞬时错重入队并切换至健康备援，确定性错或耗尽次数直接放弃', async () => {
     let updatedParams: any[] | undefined;
     const db = {
