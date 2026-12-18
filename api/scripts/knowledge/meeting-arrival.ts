@@ -185,18 +185,19 @@ export function arrivalCatalog(
             prefix.flatMap((m) => {
               const row = clock?.firstDelivery?.get(m.id);
               if (!row) return [];
-              if (row.owners?.length || row.series?.length || row.company?.length || row.participants?.length) {
+              if (row.registered || row.owners?.length || row.series?.length || row.company?.length || row.participants?.length) {
+                const registered = row.registered && row.registered.at <= at ? row.registered : undefined;
                 const participants = (row.participants ?? []).filter((p) => p.at && p.at <= at);
                 const company = (row.company ?? []).filter((p) => p.at && p.at <= at);
                 const owners = (row.owners ?? []).filter((p) => p.at && p.at <= at);
                 const series = (row.series ?? []).filter((p) => p.at && p.at <= at);
                 if (row.proofs?.every((p) => p.at && p.at <= at))
-                  return [[m.id, { ...row, owners, series, company, participants }] as const];
-                return owners.length || series.length || company.length || participants.length
+                  return [[m.id, { ...row, owners, series, company, participants, registered }] as const];
+                return registered || owners.length || series.length || company.length || participants.length
                   ? [
                       [
                         m.id,
-                        { clients: [] as string[], projects: [] as string[], owners, series, company, participants },
+                        { clients: [] as string[], projects: [] as string[], owners, series, company, participants, registered },
                       ] as const,
                     ]
                   : [];

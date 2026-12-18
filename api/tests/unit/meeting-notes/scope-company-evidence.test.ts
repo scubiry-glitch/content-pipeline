@@ -1,3 +1,4 @@
+import { registeredDecisions } from '../../../src/modules/meeting-notes/scope/registeredDecisions.js';
 import type { StageEndpoint } from '../../../src/modules/content-library/index.js';
 import { expect, it } from 'vitest';
 import { companyEvidence } from '../../../src/modules/meeting-notes/scope/companyEvidence.js';
@@ -257,4 +258,112 @@ it('replay ignores a future source even when the full index knows the name', () 
   x.runs[0].at = '30';
   expect(replay().first).toEqual([]);
   expect(replay().back).toEqual([{ meeting: 'b', scope: 'co' }]);
+});
+
+function titledPair() {
+  const { docs, runs } = fixture();
+  const org = { workspace: 'w', id: 'registry', name, created: '01' };
+  const actions = docs.map((m, i) => {
+    const work = i ? '运输入场' : '设备采购';
+    runs[i].title = name + work;
+    const quote = name + '已批准' + work;
+    m.text = quote + '。\n\n' + name + (i ? '安排车辆停放位置。' : '负责核对采购预算。');
+    return {
+      workspace: 'w',
+      meeting: m.id,
+      key: 'mn.decision:' + i,
+      quote,
+      statement: (i ? '' : name) + '确认' + work,
+      turns: [1],
+      created: i ? '23' : '13',
+      changed: i ? '23' : '13',
+    };
+  });
+  const directory = [org];
+  const index = () => {
+    const result: DeliveryIndex = new Map();
+    for (const witness of registeredDecisions('w', docs, runs, directory, actions)) {
+      result.set(witness.meeting, { projects: [], clients: [], registered: witness });
+    }
+    return result;
+  };
+  const grow = (p = policy, scopes: Parameters<typeof deliveryGrowth>[1] = []) =>
+    deliveryGrowth(docs, scopes, index(), p, [], new Map());
+  return { docs, runs, actions, org, directory, index, grow };
+}
+
+it('discovers a related party from separately titled decisions and rechecks both sources on replay', () => {
+  const x = titledPair();
+  expect(x.grow()).toEqual([
+    { name, kind: 'client', id: undefined, deliveryOrigin: true, meetings: ['a', 'b'] },
+  ]);
+  const created = { ...entry, deliveryOrigin: true };
+  expect(x.grow(policy, [created])).toMatchObject([{ id: 'co', meetings: ['a', 'b'] }]);
+  expect(x.grow({ ...policy, deny: new Set(['a:co']) }, [created])).toEqual([]);
+  expect(x.grow({ ...policy, cutoff: '24' })).toEqual([]);
+  expect(x.grow({ ...policy, families: new Map([['a', 'b']]) })).toEqual([]);
+  expect(x.grow({ ...policy, reservations: [{ name, owner: 'else', alias: true }] })).toEqual([]);
+  expect(x.grow(policy, [created, { ...entry, id: 'child', name: '分组', parentId: 'co' }])).toEqual([]);
+  const checkClock = () => {
+    const proposals = { first: [], back: [] };
+    const index = x.index();
+    arrivalCatalog(
+      'w',
+      x.docs,
+      [],
+      [],
+      new Map(),
+      new Set(),
+      [],
+      () => false,
+      { first: new Set(), back: new Set() },
+      proposals,
+      {
+        finished: new Map(x.runs.map((r) => [r.meeting, r.at])),
+        namesAt: new Map(),
+        agendas: [],
+        deliveryPolicy: policy,
+        firstDelivery: index,
+        backDelivery: index,
+      },
+    );
+    return proposals;
+  };
+  expect(checkClock().first).toEqual([{ meeting: 'b', kind: 'client', name }]);
+  x.runs[0].at = '30';
+  expect(checkClock().first).toEqual([]);
+  expect(checkClock().back).toHaveLength(2);
+  x.actions.pop();
+  expect(x.grow(policy, [created])).toEqual([]);
+});
+
+it('keeps a registry entry, an original heading, two independent utterances and a live decision mandatory', () => {
+  for (const change of [
+    (x: ReturnType<typeof titledPair>) => (x.org.workspace = 'else'),
+    (x) => (x.org.created = '10'),
+    (x) => x.directory.push({ ...x.org, id: 'duplicate' }),
+    (x) => (x.runs[0].title = '普通会议'),
+    (x) => (x.actions[0].statement = '批准设备采购'),
+    (x) => (x.actions[1].changed = '26'),
+    (x) => (x.actions[0].turns = [2]),
+    (x) => (x.docs[0].text = x.actions[0].quote),
+    (x) => (x.docs[1].text += '\n\n' + name + '不再参与合作。'),
+    (x) => (x.docs[0].text = '<!--' + x.docs[0].text + '-->'),
+    (x) => (x.actions[0].workspace = 'other'),
+    (x) => (x.actions[1].statement = '安排下次会议'),
+    (x) => (x.actions[1].key = 'mn.commitment:1'),
+    (x) => {
+      x.directory.push({ ...x.org, id: 'other', name: '星云剧社' });
+      x.actions[1].statement = '星云剧社确认运输入场';
+    },
+    (x) => {
+      x.actions[1].quote = x.actions[0].quote;
+      x.actions[1].statement = '参加设备采购';
+      x.docs[1].text = x.actions[1].quote + '。\n\n' + name + '安排车辆停放。';
+    },
+  ] as ((x: ReturnType<typeof titledPair>) => unknown)[]) {
+    const x = titledPair();
+    change(x);
+    expect(x.grow(), String(change)).toEqual([]);
+  }
 });

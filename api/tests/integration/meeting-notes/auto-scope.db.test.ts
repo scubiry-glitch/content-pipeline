@@ -33,14 +33,16 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
  CREATE TABLE assets(id text primary key,workspace_id uuid,title text,content text,confidentiality text default 'internal',metadata jsonb default '{}',is_hidden boolean,is_deleted boolean,created_at timestamptz default now());
  CREATE VIEW v_mn_meeting AS SELECT id,workspace_id,title,now() AS meeting_date FROM assets;
  CREATE TABLE mn_scope_extractions(workspace_id uuid,meeting_id uuid,names jsonb,fingerprint text);
- CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text,external_key text,merged_into uuid,created_at timestamptz default now());
+ CREATE TABLE kernel_registry_entries(id uuid,workspace_id uuid,name text,state text,kind text,role text,external_key text,merged_into uuid,created_at timestamptz default now(),
+   name_key text GENERATED ALWAYS AS (lower(trim(name))) STORED);
  CREATE TABLE mn_people(workspace_id uuid,canonical_name text,aliases text[],metadata jsonb);
  CREATE TABLE mn_meeting_same_as(workspace_id uuid,meeting_id uuid,canonical_meeting_id uuid);
  CREATE TABLE content_entities(id uuid PRIMARY KEY,entity_type text,canonical_name text,aliases text[]);
  CREATE TABLE content_facts(id uuid PRIMARY KEY,asset_id text,subject text,
       predicate text,object text,context jsonb,confidence real,is_current boolean,
       created_at timestamptz DEFAULT now(),superseded_by uuid);
- CREATE TABLE kernel_registry_aliases(entry_id uuid,workspace_id uuid,alias text);
+ CREATE TABLE kernel_registry_aliases(entry_id uuid,workspace_id uuid,alias text,
+   alias_key text GENERATED ALWAYS AS (lower(trim(alias))) STORED);
  CREATE TABLE mn_scopes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text,workspace_id uuid,name text,description text,parent_scope_id uuid,entity_id uuid,created_at timestamptz DEFAULT now(),slug text UNIQUE,metadata jsonb,status text DEFAULT 'active',dirty_at timestamptz,dirty_reason text);
  CREATE TABLE mn_scope_members(scope_id uuid,meeting_id uuid,workspace_id uuid,reason text,bound_by uuid,bound_at timestamptz default now(),primary key(scope_id,meeting_id));`);
     await db.query('INSERT INTO workspaces(id) VALUES ($1),($2)', [w, other]);
@@ -1329,6 +1331,42 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect(await readTalk()).toEqual([{scope_id:directClient}]);
     await db.query("UPDATE kernel_registry_entries SET state='rejected' WHERE workspace_id=$1 AND id=$2",[w,primaryClientRecord]);
     expect(await readTalk()).toEqual([]);
+
+    // A registry identity alone must not create a Scope. Each meeting must
+    // independently name it in the original heading and decision evidence.
+    const organization = randomUUID();
+    const namedMeetings = [randomUUID(), randomUUID()];
+    const orgName = '星港制造';
+    await db.query(`INSERT INTO kernel_registry_entries(id,workspace_id,name,state,kind,role,created_at)
+      VALUES($1,$2,$3,'confirmed','entity','org',now()-interval '2 days')`,[organization,w,orgName]);
+    const decisionLinks = async () => {
+      await reconcileTags(db,w);
+      return (await db.query(`SELECT s.id FROM mn_scopes s JOIN mn_scope_members m ON m.scope_id=s.id AND m.workspace_id=$1
+        WHERE s.workspace_id=$1 AND s.name=$2 AND s.kind='client' AND m.meeting_id=ANY($3::uuid[])`,
+        [w,orgName,namedMeetings])).rows.map(r=>r.id);
+    };
+    for(const [i,id] of namedMeetings.entries()) {
+      const task = i ? '运输入场' : '设备采购';
+      const quote = orgName+'已批准'+task;
+      const body = quote+'。\n\n'+orgName+(i?'安排车辆停放位置。':'负责核对采购预算。');
+      await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,$3,$4)",[id,w,orgName+task,body]);
+      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())",[randomUUID(),w,id]);
+      await db.query(`INSERT INTO mn_decisions(id,workspace_id,meeting_id,title,source,anchor_turns,metadata,
+        created_at,updated_at,node_status,confidentiality,is_current)
+        VALUES(gen_random_uuid(),$1,$2,$3,'staged','{1}',$4,now(),now(),'active','internal',true)`,
+        [w,id,(i?'':orgName)+'确认'+task,JSON.stringify({quote})]);
+      if(!i) expect(await decisionLinks()).toEqual([]);
+    }
+    const paired = await decisionLinks();
+    expect(paired.length).toBe(2);
+    expect(paired[0]).toBe(paired[1]);
+    expect(await decisionLinks()).toEqual(paired);
+    await db.query("UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2",[w,namedMeetings[0]]);
+    expect(await decisionLinks()).toEqual([]);
+    await db.query("UPDATE assets SET is_hidden=false WHERE workspace_id=$1 AND id=$2",[w,namedMeetings[0]]);
+    expect(await decisionLinks()).toEqual(paired);
+    await db.query("UPDATE kernel_registry_entries SET state='rejected' WHERE workspace_id=$1 AND id=$2",[w,organization]);
+    expect(await decisionLinks()).toEqual([]);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

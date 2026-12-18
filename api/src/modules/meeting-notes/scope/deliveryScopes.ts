@@ -1,3 +1,4 @@
+import { readRegisteredDecisions } from './registeredDecisions.js';
 import { verifiedParticipant } from './pairedParticipants.js';
 import { visibleActivityTurns } from './activityTurns.js';
 import { matchesAction } from '../runs/staged/actionVersion.js';
@@ -97,6 +98,7 @@ export type DeliveryIndex = Map<
     owners?: OrganizationAction[];
     series?: SeriesFact[];
     company?: CompanyEvidence[];
+    registered?: Awaited<ReturnType<typeof readRegisteredDecisions>>[number];
   }
 >;
 
@@ -340,7 +342,8 @@ export async function readDeliveries(
       );
     }
   }
-  if (!ids.length && !owners.length && !series.length && !company.length) return new Map() as DeliveryIndex;
+  const registered = await readRegisteredDecisions(db, ws, meetings, selected);
+  if (!registered.length && !ids.length && !owners.length && !series.length && !company.length) return new Map() as DeliveryIndex;
   const relations = roleIds.length
     ? await (await import('../../content-library/index.js')).readStageRelations(db, ws, roleIds)
     : [];
@@ -372,6 +375,11 @@ export async function readDeliveries(
     relations,
     endpoints,
   );
+  for (const witness of registered) {
+    const row = result.get(witness.meeting) ?? { projects: [], clients: [] };
+    row.registered = witness;
+    result.set(witness.meeting, row);
+  }
   for (const c of company) {
     const row = result.get(c.meeting) ?? { projects: [], clients: [] };
     (row.company ??= []).push(c);

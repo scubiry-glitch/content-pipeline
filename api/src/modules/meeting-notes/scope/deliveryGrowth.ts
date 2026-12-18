@@ -1,3 +1,4 @@
+import { pairedDecisions } from './registeredDecisions.js';
 import { classificationIdentity } from './classificationIdentity.js';
 import { pairedParticipants } from './pairedParticipants.js';
 import { commissionProjects } from './commissionProject.js';
@@ -352,6 +353,15 @@ export function deliveryGrowth(
       meetings.some(m => m.id === id && m.names.some(n => n.kind === 'client' && norm(n.name) === name)),
   );
   for (const a of focused) add(a.meeting, 'owner', a.name, a.entity);
+  const decisions = meetings.flatMap(m => {
+    const a = index.get(m.id)?.registered;
+    return a && a.meeting === m.id && m.ingestedAt && a.created < m.ingestedAt && a.at >= m.ingestedAt &&
+      (!policy.cutoff || a.at <= policy.cutoff) ? [a] : [];
+  });
+  const pairs = pairedDecisions(decisions, policy, scopes, families, (meeting, name) =>
+    !names.has(norm(name)) && ![...groups.values(), ...base].some(g => norm(g.name) === norm(name)) &&
+    allowed(meeting, 'owner', name));
+  for (const a of pairs) add(a.meeting, 'owner', a.name);
   const eligibleOwners = owners.filter(permittedInstitution);
   for (const a of eligibleOwners) {
     if (
