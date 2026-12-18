@@ -187,7 +187,8 @@ function safeScene(value: unknown): value is string {
   return !likelyName.test(text.replace(/(?:[一两三四五六七八九十下这]周后?|周末|周围|一张|这张|那张|一段|这段|那段|阶段|片段|手段|叶子|方向|方法|方式|方案|地方|流程|程序|过程|进程|工程|程度|江上|高光|阳光|白天|曾经|如果|为什么|记得|长案|白瓷|青石|石阶|远山|山水|水榭|松枝|竹影|茶盏|茶瓯|月洞门|太湖石|芭蕉|粉墙|黛瓦|回廊|身影|远客|来客|故人|主客|对坐|相迎|檐下|茶灶|空盏|双盏|青瓷|茶壶|余温|热气|微升|微光|暖金|素白|待墨|砚墨|竹笔|线装|册页|天光|清朗|老梅|花前|花树|石径|案角|静候|候客|奉茶|凝望|蜿蜒|覆置|静静|素纱|曲水|锦鲤)/gu, '，'));
 }
 
-export function parseMomentWriting(raw: string): { title: string; body: string; scene?: string } | null {
+export function parseMomentWriting(raw: string, reject?: (reason:string)=>void): { title: string; body: string; scene?: string } | null {
+  const fail=(reason:string)=>{reject?.(reason);return null;};
   if (typeof raw !== 'string' || raw.length > 2048) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -199,10 +200,11 @@ export function parseMomentWriting(raw: string): { title: string; body: string; 
     // JSON.parse overwrites duplicate keys. Require exact string-token count matching keys.
     if (raw.match(/"(?:[^"\\]|\\.)*"/g)?.length !== keys.length * 2) return null;
     const { title, body, scene } = parsed as Record<string, unknown>;
-    if (!safeWriting(title, 2, 20) || !safeWriting(body, 8, 90)) return null;
-    if (metaCommentary.test(title) || metaCommentary.test(body)) return null;
+    if (!safeWriting(title, 2, 20)) return fail('title');
+    if (!safeWriting(body, 8, 90)) return fail('body');
+    if (metaCommentary.test(title) || metaCommentary.test(body)) return fail('commentary');
     if (hasScene) {
-      if (!safeScene(scene)) return null;
+      if (!safeScene(scene)) return fail('scene');
       return { title: title.trim(), body: body.trim(), scene: scene.trim() };
     }
     return { title: title.trim(), body: body.trim() };

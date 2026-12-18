@@ -83,7 +83,7 @@ export async function claimWritingJob(
 
 // 输入是「摘句：…」加角度；成稿照搬原句里任意十个字以上就算复述。
 // 照抄角度（规则模板的标题或正文里任意十个字）也不算写过：那只是把模板换了个状态存回去。
-function copiesInput(parsed: { title: string; body: string }, input: string): boolean {
+function copyReason(parsed: { title: string; body: string }, input: string) {
   const quote = /^摘句：(.*)$/mu.exec(input)?.[1] ?? input;
   const angle = /^写作角度：(.*?)——(.*)$/mu.exec(input);
   const text = parsed.title + '\n' + parsed.body;
@@ -92,9 +92,20 @@ function copiesInput(parsed: { title: string; body: string }, input: string): bo
     for (let i = 0; i + 10 <= src.length; i++) if (text.includes(src.slice(i, i + 10))) return true;
     return false;
   };
-  if (runs(quote)) return true;
-  if (angle && (parsed.title.trim() === angle[1].trim() || runs(angle[2]))) return true;
-  return false;
+  if (runs(quote)) return 'quote_copy';
+  if (angle && (parsed.title.trim() === angle[1].trim() || runs(angle[2]))) return 'angle_copy';
+  return null;
+}
+
+export function assessWriting(raw:string|null,input:string,errored=false) {
+  if (errored || !raw?.trim()) return {parsed:null,reason:errored?'model_error':'empty'};
+  // Only strip one complete Markdown envelope. Never mine a JSON substring from prose.
+  const fenced=raw.length<=2048 && /^```(?:json)?[ \t]*\r?\n([\s\S]+?)\r?\n```$/i.exec(raw.trim());
+  let reason='format';
+  const parsed=parseMomentWriting(fenced ? fenced[1] : raw, r=>{reason=r;});
+  if (!parsed) return {parsed:null,reason};
+  const copy=copyReason(parsed,input);
+  return {parsed:copy?null:parsed,reason:copy};
 }
 
 /** raw=null 表示模型调用失败（errored=true）或无输出。返回值与 writeNextMoment 一致。 */
@@ -103,26 +114,31 @@ export async function settleWritingJob(
   ws: string,
   job: Pick<WritingJob, 'id' | 'quote' | 'lease' | 'attempt'>,
   raw: string | null,
-  opts?: { errored?: boolean; fastRetrySeconds?: number },
+  opts?: { errored?: boolean; fastRetrySeconds?: number; rejected?: (reason:string)=>void },
 ): Promise<'written' | 'stale' | 'retry' | 'local'> {
-  const parsed = raw === null ? null : parseMomentWriting(raw);
-  if (!parsed || copiesInput(parsed, job.quote)) {
+  const {parsed,reason}=assessWriting(raw,job.quote,opts?.errored);
+  if (!parsed) {
+    opts?.rejected?.(reason ?? 'format');
     if (job.attempt !== 3) {
-      if (opts?.errored && opts.fastRetrySeconds) {
-        await tx(ws, db => db.query(
-          `UPDATE cl_moments SET writing_due_at = now() + ($4::int * interval '1 second')
-           WHERE workspace_id=$1 AND id=$2 AND writing_lease=$3 AND writing_state='leased'`,
-          [ws, job.id, job.lease, opts.fastRetrySeconds],
+      if (opts?.fastRetrySeconds) {
+        const delay=opts.errored ? opts.fastRetrySeconds : 90*job.attempt;
+        const updated=await tx(ws, db => db.query(
+          `UPDATE cl_moments SET writing_due_at = least(writing_due_at,now() + ($4::int * interval '1 second'))
+           WHERE workspace_id=$1 AND id=$2 AND writing_lease=$3 AND writing_state='leased'
+             AND writing_revision=source_revision AND writing_due_at>now() RETURNING id`,
+          [ws, job.id, job.lease, delay],
         ));
+        if (!updated.rows.length) return 'stale';
       }
       return 'retry';
     }
-    await tx(ws, db => db.query(
+    const fallback=await tx(ws, db => db.query(
       `UPDATE cl_moments SET writing_state='local', writing_lease=NULL, writing_due_at=NULL
-       WHERE workspace_id=$1 AND id=$2 AND writing_lease=$3 AND writing_revision=source_revision`,
+       WHERE workspace_id=$1 AND id=$2 AND writing_lease=$3 AND writing_revision=source_revision
+         AND writing_state='leased' AND writing_due_at>now() RETURNING id`,
       [ws, job.id, job.lease],
     ));
-    return 'local';
+    return fallback.rows.length ? 'local' : 'stale';
   }
   const { title, body, scene } = parsed;
   // A timeout, edit, revocation or second claimant during inference invalidates this response.

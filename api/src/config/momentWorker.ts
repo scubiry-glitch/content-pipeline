@@ -1,6 +1,9 @@
 import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
-import { hostname } from 'node:os';
-import { isAbsolute } from 'node:path';
+import { homedir, hostname } from 'node:os';
+import { join, isAbsolute } from 'node:path';
+
+export const writingDir = () => process.env.MOMENT_INBOX_STATE?.trim()
+  || join(homedir(), 'Library/Application Support/content-pipeline/moment-inbox');
 
 export function momentWorkerEnabled(env: NodeJS.ProcessEnv): true | string | null {
   if (env.MOMENTS_ENABLED !== 'true') return null;

@@ -3,14 +3,18 @@
  * 统计写入 MOMENT_INBOX_STATE/stats.jsonl（只有计数与耗时，不含正文）。
  */
 import { spawn } from 'node:child_process';
-import { appendFile, mkdir, open, rm, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { rename,writeFile,appendFile, mkdir, open, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import 'dotenv/config';
 import pg, { type Pool } from 'pg';
 import { DEFAULT_BELLA_GATEWAY } from '../modules/content-library/infographics/renderer.js';
 import { runCourierCycle, type MailboxRequest, type MailboxResponse } from '../modules/content-library/moments/inbox.js';
-import { claimWritingJob, settleWritingJob } from '../modules/content-library/moments/writing.js';
+import { writingDir } from '../config/momentWorker.js';
+import { readWritingHealth,type WritingHealth } from '../kernel/operations/writingRoute.js';
+import { createMomentWriter } from '../modules/content-library/moments/claude.js';
+import { writingTargetApproved } from '../modules/content-library/moments/writingPolicy.js';
+import { routedClaim,runMiniBackup } from '../modules/content-library/moments/courierDispatch.js';
+import { claimWritingJob,settleWritingJob } from '../modules/content-library/moments/writing.js';
 import type { MomentTransaction } from '../modules/content-library/moments/worker.js';
 
 function workspaceTransaction(pool: Pool): MomentTransaction {
@@ -39,15 +43,16 @@ function exchangeOverSsh(remote: string, command: string, timeoutMs: number) {
       remote, command,
     ], { stdio: ['pipe', 'pipe', 'pipe'] });
     const out: Buffer[] = [];
-    let errTail = '';
+
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stdout.on('data', (c: Buffer) => out.push(c));
-    child.stderr.on('data', (c: Buffer) => { errTail = (errTail + c.toString()).slice(-200); });
+    child.stderr.resume();
+    child.stdin.on('error', () => reject(Error('ssh-input')));
     child.on('error', (e) => { clearTimeout(timer); reject(e); });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
       if (code !== 0) {
-        reject(Error(signal ? `ssh-${signal}` : `ssh-exit-${code} ${errTail.replace(/\s+/g, ' ').trim()}`));
+        reject(Error(signal ? `ssh-${signal}` : `ssh-exit-${code}`));
         return;
       }
       try {
@@ -62,8 +67,7 @@ function exchangeOverSsh(remote: string, command: string, timeoutMs: number) {
 
 async function main() {
   const env = process.env;
-  const stateDir = env.MOMENT_INBOX_STATE?.trim()
-    || join(homedir(), 'Library/Application Support/content-pipeline/moment-inbox');
+  const stateDir = writingDir();
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   const lockPath = join(stateDir, 'courier.lock');
   let lock = await open(lockPath, 'wx').catch(() => null);
@@ -87,20 +91,48 @@ async function main() {
     const tx = workspaceTransaction(pool);
     const target = { destination: env.MOMENT_INBOX_DESTINATION?.trim() || `${DEFAULT_BELLA_GATEWAY}/v1/messages`, model: 'glm-5.3-flash' };
     const leaseMinutes = Number(env.MOMENT_INBOX_LEASE_MINUTES ?? 60) || 60;
-    const s = await runCourierCycle({
-      stateDir,
-      cap: Number(env.MOMENT_INBOX_CAP ?? 15) || 15,
-      leaseMinutes,
-      workspaces: async () => (await pool.query('SELECT id::text FROM workspaces ORDER BY id')).rows.map((r) => r.id as string),
-      claim: (ws) => claimWritingJob(tx, ws, target, env, { leaseMinutes }),
-      settle: (job, raw, errored) => settleWritingJob(tx, job.ws, job, raw, { errored, fastRetrySeconds: 15 }),
-      exchange: exchangeOverSsh(
-        env.MOMENT_INBOX_REMOTE?.trim() || 'root@14.103.101.18',
-        env.MOMENT_INBOX_REMOTE_CMD?.trim() || 'node /root/worker/moment-inbox/moment-inbox.cjs mailbox',
-        Number(env.MOMENT_INBOX_SSH_TIMEOUT_MS ?? 90000) || 90000,
-      ),
-      stat: (st) => appendFile(join(stateDir, 'stats.jsonl'), JSON.stringify({ ts: new Date().toISOString(), ...st }) + '\n'),
+    const unified=env.MOMENT_INBOX_DISPATCH==='true';
+    const writer=unified && env.MOMENT_INBOX_MINI_FALLBACK==='true' ? createMomentWriter(env) : null;
+    const approved=writingTargetApproved(env,target);
+    const mini=writingTargetApproved(env,writer);
+    const previous=await readWritingHealth(stateDir);
+    const workspaces=(await pool.query('SELECT id::text FROM workspaces ORDER BY id')).rows.map(r=>r.id as string);
+    const exchange=exchangeOverSsh(
+      env.MOMENT_INBOX_REMOTE?.trim() || 'root@14.103.101.18',
+      env.MOMENT_INBOX_REMOTE_CMD?.trim() || 'node /root/worker/moment-inbox/moment-inbox.cjs mailbox',
+      Number(env.MOMENT_INBOX_SSH_TIMEOUT_MS ?? 90000) || 90000,
+    );
+    const record=async (st:import('../modules/content-library/moments/inbox.js').CourierStat)=>{
+      await appendFile(join(stateDir,'stats.jsonl'),JSON.stringify({ts:new Date().toISOString(),...st})+'\n',{mode:0o600});
+    };
+    let seen=0;
+    let cooldownUntil=previous?.cooldownUntil??0;
+    const s=await runCourierCycle({
+      stateDir,cap:Number(env.MOMENT_INBOX_CAP ?? 15)||15,leaseMinutes,
+      workspaces:async()=>workspaces,
+      claim:async ws=> !unified ? claimWritingJob(tx,ws,target,env,{leaseMinutes}) : previous && approved
+        ? routedClaim(tx,ws,'volcano-beijing',{...previous,mini,claimFailed:false},target,env,leaseMinutes) : 'disabled',
+      settle:(job,raw,errored,rejected)=>settleWritingJob(tx,job.ws,job,raw,{errored,fastRetrySeconds:15,rejected}),
+      exchange:async req=>{
+        const resp=await exchange(req);
+        if(resp.status?.destination===target.destination) seen=Date.parse(resp.status.seenAt)||0;
+        // A healthy heartbeat alone cannot detect a failing model process.
+        if (resp.results.length && resp.results.every(r=>!r.ok && r.error==='write-failed')) {
+          cooldownUntil=Date.now()+180000;
+        }
+        return resp;
+      },
+      stat:record,
     });
+    if (!unified) {
+      console.log('[moment-courier]',JSON.stringify(s));
+      return;
+    }
+    const health:WritingHealth={at:Date.now(),seen,ok:s.ok===true,approved,mini,cooldownUntil,claimFailed:!!s.claimError};
+    const file=join(stateDir,'writing-health.json');
+    await writeFile(file+'.tmp',JSON.stringify(health),{mode:0o600});
+    await rename(file+'.tmp',file);
+    if(writer && approved && mini) await runMiniBackup(tx,workspaces,health,writer,env,record);
     console.log('[moment-courier]', JSON.stringify(s));
   } finally {
     await pool.end().catch(() => {});
@@ -110,6 +142,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[moment-courier] 失败', (err as { code?: string })?.code ?? (err as Error)?.message?.slice(0, 120));
+  console.error('[moment-courier] 失败', (err as { code?: string })?.code ?? 'courier-failed');
   process.exitCode = 1;
 });

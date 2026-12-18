@@ -222,7 +222,7 @@ export type CourierDeps = {
   graceMinutes?: number;
   workspaces: () => Promise<string[]>;
   claim: (ws: string) => Promise<Omit<InboxJob, 'v' | 'ws' | 'issuedAt' | 'expiresAt'> | 'idle' | 'local' | 'disabled'>;
-  settle: (job: InboxJob, raw: string | null, errored: boolean) => Promise<string>;
+  settle: (job: InboxJob, raw: string | null, errored: boolean, rejected: (reason:string)=>void) => Promise<string>;
   exchange: (req: MailboxRequest) => Promise<MailboxResponse>;
   stat: (s: CourierStat) => void | Promise<void>;
   now?: () => Date;
@@ -261,6 +261,7 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
     for (const ws of await deps.workspaces()) {
       while (inflight.size < deps.cap) {
         const c = await deps.claim(ws);
+        if (c==='local') await deps.stat({type:'job',ws,outcome:'local',reason:'policy'});
         // 'local'：这张卡不外发（已在库里标记），继续领下一张；每轮最多跳过 50 张防止空转。
         if (c === 'local' && localOnly < 50) {
           localOnly++;
@@ -289,7 +290,7 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
     resp = await deps.exchange({ put, ack: [...acks] });
   } catch (err) {
     const s: CourierStat = {
-      type: 'cycle', ok: false, error: String((err as Error)?.message ?? 'exchange-failed').slice(0, 80),
+      type: 'cycle', ok: false, error: 'exchange-failed',
       exchangeMs: Date.now() - t0, claimed, localOnly, lost, inflight: inflight.size, claimError,
     };
     await deps.stat(s);
@@ -309,12 +310,13 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
     const j = inflight.get(r.lease);
     if (!j || j.ws !== r.ws || j.id !== r.id) {
       outcomes.late = (outcomes.late ?? 0) + 1;
-      await deps.stat({ type: 'job', outcome: 'late' });
+      await deps.stat({ type: 'job', outcome: 'late', ws:j?.ws ?? null });
       continue;
     }
+    let reason:string|null=null;
     let outcome: string;
     try {
-      outcome = await deps.settle(j, r.ok ? (r.raw ?? null) : null, !r.ok);
+      outcome = await deps.settle(j, r.ok ? (r.raw ?? null) : null, !r.ok, r=>{reason=r;});
     } catch (err) {
       acks.delete(r.lease); // 入库失败：不确认，下轮再取
       outcome = 'settle-failed';
@@ -322,11 +324,13 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
       outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
       continue;
     }
+    if (!r.ok && (r.error==='expired'||r.error==='prompt-mismatch')) reason=r.error;
     inflight.delete(r.lease);
     await rm(join(flightDir, `${r.lease}.json`), { force: true });
     outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
     await deps.stat({
-      type: 'job', outcome, ws: j.ws, attempt: j.attempt, error: r.error ?? null,
+      type: 'job', outcome, ws: j.ws, attempt: j.attempt, executor:'volcano-beijing', reason,
+      error: r.ok ? null : (r.error==='expired'||r.error==='prompt-mismatch' ? r.error : 'write-failed'),
       roundTripS: Math.round((now().getTime() - Date.parse(j.issuedAt)) / 1000),
       modelS: Math.round((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000),
     });

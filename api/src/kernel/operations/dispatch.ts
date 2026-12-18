@@ -1,3 +1,4 @@
+import { writingPanel } from './writingRoute.js';
 import { workerMetrics } from './workerMetrics.js';
 import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -317,7 +318,10 @@ export async function dispatchStatus(db: Db, ws: string, admin = false) {
     `SELECT count(*)::int AS pending FROM dispatch_enrichment WHERE workspace_id=$1 AND completed IS NULL`,
     [ws],
   );
-  return { ready: true, workers: workers.rows, tasks: tasks.rows, enrichment: queue.rows[0] };
+  const live=workers.rows.filter(w=>w.online && !w.paused);
+  const writing=live.some(w=>w.features.includes('writing')) ? null
+    : await writingPanel(ws,live,undefined,tasks.rows.find(t=>t.task==='writing'));
+  return { ready: true, workers: workers.rows, tasks: tasks.rows, enrichment: queue.rows[0], writing };
 }
 
 export async function workerPanel(db: Db, ws: string, change?: {worker:string; instance:string; paused:boolean}) {
@@ -339,5 +343,5 @@ export async function workerPanel(db: Db, ws: string, change?: {worker:string; i
   const workers = nodes.filter(w=>!merged || w.worker!=='cloud-worker-14' || w.online);
   const metrics = await workerMetrics(db,ws);
   return {workers, metrics, tasks:(status.tasks??[]).map(({task,worker,outcome,leased,attempts}) =>
-    ({task,worker,outcome,leased,attempts})), runs:runs.rows, mailbox:mail.rows[0]};
+    ({task,worker,outcome,leased,attempts})), runs:runs.rows, mailbox:mail.rows[0],writing:status.writing};
 }
