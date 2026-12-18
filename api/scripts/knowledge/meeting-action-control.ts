@@ -5,6 +5,7 @@ import {
   visibleActivityTurns,
 } from '../../src/modules/meeting-notes/scope/activityTurns.js';
 import type { readSeriesActivity } from '../../src/modules/meeting-notes/scope/organizationSeries.js';
+import { eligibleSubject } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import { veto } from '../../src/modules/meeting-notes/scope/projectProof.js';
 import type { Sample } from './meeting-witness-transfer.js';
 import { feedbackFreeReport } from './meeting-feedback-free.js';
@@ -19,8 +20,6 @@ type Pair = { source: string; available: string; example: string; control: strin
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
 const family = (d: Study['docs'][number]) => d.family || d.id;
 
-// Pick the nearest unanchored turn that can supply the same number of
-// characters. Never choose a control by its similarity to the target.
 function uniqueRuns(x: Study, first: boolean) {
   const runs = new Map<string, Study['runs'][number] | null>();
   for (const r of x.runs)
@@ -29,7 +28,60 @@ function uniqueRuns(x: Study, first: boolean) {
   return runs;
 }
 
-export function pairSpeech(x: Study, first: boolean) {
+type Local = { near: Proposal[]; focused: Proposal[] };
+
+// Compare the whole action pattern with every circular shift. A common
+// name also near many shifted actions has little positional evidence.
+function localNames(
+  x: Study,
+  first: boolean,
+  d: Study['docs'][number],
+  turns: { n: number; text: string }[],
+  anchors: Set<number>,
+  out: Local,
+) {
+  if (!anchors.size || (first && !x.triggers.has(d.id))) return;
+  const catalog = x.catalog.filter(
+    (c) => c.workspace === x.workspace && (!first || (!!c.createdAt && c.createdAt < d.when)),
+  );
+  const lines = turns.map((t) => norm(t.text));
+  const N = lines.length;
+  for (const kind of ['project', 'client'] as const) {
+    const best = new Uint32Array(N);
+    let winner: string | undefined;
+    for (const c of catalog) {
+      if (c.kind !== kind || c.status !== 'active') continue;
+      const name = norm(c.name);
+      if (!eligibleSubject(name, name) || catalog.some((o) => o.id !== c.id && norm(o.name) === name))
+        continue;
+      const found = lines.flatMap((line, i) => (eligibleSubject(name, line) ? [i] : []));
+      if (
+        new Set(found.map((i) => lines[i])).size < 2 ||
+        found.some((i) => veto.test(lines[i]) || !eligibleSubject(name, lines[i], lines[i]))
+      )
+        continue;
+      const score = new Uint32Array(N);
+      // Convert each name/action pair into the offset giving exact or
+      // adjacent alignment. Neighbours at the ends never wrap.
+      for (const i of found)
+        for (const a of anchors) {
+          score[(i - a + N) % N] += 2;
+          if (i > 0 && turns[i - 1].n + 1 === turns[i].n) score[(i - 1 - a + N) % N]++;
+          if (i + 1 < N && turns[i + 1].n === turns[i].n + 1) score[(i + 1 - a + N) % N]++;
+        }
+      if (score[0] >= best[0]) winner = score[0] > best[0] ? c.id : undefined;
+      for (let i = 0; i < N; i++) best[i] = Math.max(best[i], score[i]);
+    }
+    if (!winner) continue;
+    const row = { meeting: d.id, scope: winner };
+    out.near.push(row);
+    if (best.filter((v) => v >= best[0]).length * 20 <= N) out.focused.push(row);
+  }
+}
+
+// Pick the nearest unanchored turn that can supply the same number of
+// characters. Never choose a control by its similarity to the target.
+export function pairSpeech(x: Study, first: boolean, local?: Local) {
   const result: Pair[] = [];
   const runs = uniqueRuns(x, first);
   for (const d of x.docs) {
@@ -62,7 +114,9 @@ export function pairSpeech(x: Study, first: boolean) {
     if (!actions.length) continue;
     const reserved = new Set(actions.flatMap((a) => a.turns));
     const quotes = new Set(actions.map((a) => norm(a.quote)));
-    const others = visibleActivityTurns(d.text, buildStage0({ content: d.text }).turns)
+    const visible = visibleActivityTurns(d.text, buildStage0({ content: d.text }).turns);
+    const positions = new Set<number>();
+    const others = visible
       .filter((t) => !reserved.has(t.n) && !veto.test(t.text))
       .map((t) => ({ n: t.n, text: norm(t.text) }))
       .filter((t) => ![...quotes].some((q) => t.text.includes(q)));
@@ -72,6 +126,8 @@ export function pairSpeech(x: Study, first: boolean) {
       const hit = locate(a.quote, a.turns),
         example = norm(a.quote);
       if (!hit || veto.test(hit.context) || seen.has(example)) continue;
+      const index = visible.findIndex((t) => t.n === hit.turn);
+      if (index >= 0) positions.add(index);
       const control = others
         .filter((t) => t.text.length >= example.length)
         .sort((a, b) => Math.abs(a.n - hit.turn) - Math.abs(b.n - hit.turn) || a.n - b.n)[0]
@@ -80,6 +136,7 @@ export function pairSpeech(x: Study, first: boolean) {
       result.push({ source: d.id, available: r.at, example, control });
       seen.add(example);
     }
+    if (local) localNames(x, first, d, visible, positions, local);
   }
   return result;
 }
@@ -94,12 +151,13 @@ function terms(s: string) {
   return out;
 }
 type Match = { source: string; action: number; control: number };
-type Trial = { pairs: number; sources: number; queries: Map<string, Match[]> };
+type Trial = { local: Local; pairs: number; sources: number; queries: Map<string, Match[]> };
 // Index both arms identically. A target window cannot collect hits from
 // unrelated parts of a long meeting. No corpus statistics or labels are fitted.
 function retrieve(x: Study, first: boolean): Trial {
   const docs = new Map(x.docs.filter((d) => d.workspace === x.workspace).map((d) => [d.id, d]));
-  const pairs = pairSpeech(x, first);
+  const local: Local = { near: [], focused: [] };
+  const pairs = pairSpeech(x, first, local);
   const index = new Map<string, number[]>(),
     lengths: number[] = [];
   for (const p of pairs)
@@ -160,7 +218,7 @@ function retrieve(x: Study, first: boolean): Trial {
     }
     queries.set(d.id, [...bySource.values()]);
   }
-  return { pairs: pairs.length, sources: new Set(pairs.map((p) => p.source)).size, queries };
+  return { local, pairs: pairs.length, sources: new Set(pairs.map((p) => p.source)).size, queries };
 }
 
 type Mode = 'action' | 'control' | 'difference' | 'repeated';
@@ -206,6 +264,16 @@ export async function actionControl(x: Study, load: () => Promise<Feedback>) {
       difference: new Map(),
       repeated: new Map(),
     };
+    const added = {
+      action: 0,
+      controlOnly: 0,
+      unbound: 0,
+      directoryLate: 0,
+      bindingLate: 0,
+      ambiguous: 0,
+      available: 0,
+      atFinish: 0,
+    };
     let matched = 0,
       withHistory = 0;
     for (const [meeting, matches] of t.queries) {
@@ -240,6 +308,34 @@ export async function actionControl(x: Study, load: () => Promise<Feedback>) {
         if (direct.has(m.source) && known?.size === 1) votes.push({ ...m, scope: [...known][0], group });
       }
       if (votes.length) withHistory++;
+      // Diagnose only newly reachable targets. Neither later bindings nor
+      // future directory entries may enter the actual votes above.
+      if (t === early && !arrival.queries.get(meeting)?.length) {
+        if (matches.some((m) => m.action > 0)) added.action++;
+        else added.controlOnly++;
+        const sources = new Set(matches.map((m) => m.source));
+        const origin = refs.filter((r) => r.kind === 'project' && sources.has(r.meetingId));
+        const inDirectory = (id: string, when: string) => {
+          const at = active.get(id)?.createdAt;
+          return !!at && at < when;
+        };
+        if (votes.length) added.available++;
+        else if (!origin.length) added.unbound++;
+        else if (!origin.some((r) => inDirectory(r.scopeId, q.when))) added.directoryLate++;
+        else if (!matches.some((m) => direct.has(m.source))) added.bindingLate++;
+        else added.ambiguous++;
+        const finish = runs.get(meeting)!.at;
+        if (
+          origin.some(
+            (r) =>
+              inDirectory(r.scopeId, finish) &&
+              r.boundAt &&
+              r.boundAt >= docs.get(r.meetingId)!.when &&
+              r.boundAt < finish,
+          )
+        )
+          added.atFinish++;
+      }
       for (const mode of Object.keys(picks) as Mode[]) {
         const choice = choose(votes, mode);
         if (choice) picks[mode].set(meeting, choice);
@@ -247,11 +343,16 @@ export async function actionControl(x: Study, load: () => Promise<Feedback>) {
     }
     async function branch(choices: Map<string, string>) {
       const rows: Proposal[] = [...choices].map(([meeting, scope]) => ({ meeting, scope }));
-      const base = first ? { first: rows, back: [] } : { first: [], back: rows };
+      const result = await scoreExtra(rows);
+      return { ...result, veto: result.veto.project };
+    }
+    async function scoreExtra(rows: Proposal[]) {
+      const extra = rows.filter((r) => !frozen.kept.has(r.meeting));
+      const base = first ? { first: extra, back: [] } : { first: [], back: extra };
       const r = (await feedbackFreeReport({ ...common, base }, async () => feedback))[pass];
       return {
         gain: r.afterVeto,
-        veto: r.rejected.project,
+        veto: r.rejected,
         total: r.afterVeto.covered + baseline[pass].afterVeto.covered,
       };
     }
@@ -278,6 +379,8 @@ export async function actionControl(x: Study, load: () => Promise<Feedback>) {
       sources: t.sources,
       matched,
       withHistory,
+      added,
+      local: { near: await scoreExtra(t.local.near), focused: await scoreExtra(t.local.focused) },
       baseline: baseline[pass].afterVeto,
       overlap,
       action: await branch(picks.action),

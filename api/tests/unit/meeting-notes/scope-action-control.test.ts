@@ -196,7 +196,17 @@ it('isolates earlier imports whose analysis finishes during the target run witho
   const result = await grade(x);
   expect(result.first.action.total).toBe(0);
   expect(result.byCompletion.action.total).toBe(1);
-  expect((await grade(x, [{ ...ref, boundAt: '21' }])).byCompletion.action.total).toBe(0);
+  expect(result.byCompletion.added).toMatchObject({ available: 1, action: 1 });
+  const delayed = await grade(x, [{ ...ref, boundAt: '21' }]);
+  expect(delayed.byCompletion.action.total).toBe(0);
+  expect(delayed.byCompletion.added).toMatchObject({ bindingLate: 1, atFinish: 1 });
+  expect((await grade(x, [])).byCompletion.added).toMatchObject({ unbound: 1 });
+  x.catalog[0].createdAt = '23';
+  expect((await grade(x, [{ ...ref, boundAt: '24' }])).byCompletion.added).toMatchObject({
+    directoryLate: 1,
+    atFinish: 1,
+  });
+  x.catalog[0].createdAt = '01';
   x.runs[0].at = '30';
   expect((await grade(x)).byCompletion.action.total).toBe(0);
   x.runs[0].at = '24';
@@ -213,4 +223,53 @@ it('cannot use a same-time intake or later import at completion', async () => {
   expect((await grade(x, [{ ...ref, boundAt: '21' }])).byCompletion.action.total).toBe(0);
   x.docs[0].when = '21';
   expect((await grade(x, [{ ...ref, boundAt: '22' }])).byCompletion.action.total).toBe(0);
+});
+it('checks actions against all shifted positions without using source bindings or future directory names', async () => {
+  const x = sample();
+  x.triggers = new Set(['a']);
+  x.docs = x.docs.slice(0, 1);
+  const text = Array.from({ length: 50 }, (_, i) => '下一轮讨论具体资料的核验事项' + i);
+  text[8] = '机房改造的预算还在审批';
+  text[9] = quote;
+  text[10] = '核对机房改造交付时间';
+  x.actions[0].turns = [10];
+  x.docs[0].text = text.join('。\n\n');
+  // Three equal alignments among 50 shifts fail the preselected 5% bound.
+  expect((await grade(x, [])).first.local.focused.total).toBe(0);
+  text.push(...Array.from({ length: 10 }, (_, i) => '补充议题' + i));
+  x.docs[0].text = text.join('。\n\n');
+  const r = await grade(x, []);
+  expect(r.first.local.near.gain.project.unknown).toBe(1);
+  expect(r.first.local.focused.gain.project.unknown).toBe(1);
+  expect((await grade(x, [ref], ['a:p'])).first.local.focused.total).toBe(0);
+  x.catalog[0].createdAt = '10';
+  const cold = await grade(x);
+  expect(cold.first.local.focused.total).toBe(0);
+  expect(cold.back.local.focused.gain.project.hit).toBe(1);
+  x.catalog[0].createdAt = '01';
+  x.catalog.push({ ...catalog, id: 'q', kind: 'client' });
+  expect((await grade(x)).first.local.near.total).toBe(0);
+  x.catalog.pop();
+  x.docs[0].text = text.map((t, i) => (i === 9 ? t : '机房改造' + t)).join('。\n\n');
+  const broad = await grade(x);
+  expect(broad.first.local.near.total).toBe(1);
+  expect(broad.first.local.focused.total).toBe(0);
+});
+it('separates related-party and project counts and never promotes a target veto runner-up', async () => {
+  const x = sample();
+  x.triggers = new Set(['a']);
+  x.docs = x.docs.slice(0, 1);
+  x.catalog.push({ ...catalog, id: 'c', kind: 'client', name: '青禾集团' });
+  x.docs[0].text = ['机房改造要青禾集团配合', quote, '青禾集团审核机房改造文件'].join('。\n\n');
+  x.actions[0].turns = [2];
+  const r = await grade(x, [], ['a:p']);
+  expect(r.first.local.near.gain).toMatchObject({
+    covered: 1,
+    client: { unknown: 1 },
+    project: { unknown: 0 },
+  });
+  expect(r.first.local.near.veto.project).toBe(1);
+  expect(r.first.local.focused.total).toBe(0);
+  x.docs[0].text += '。\n\n明确不属于机房改造，青禾集团不参与';
+  expect((await grade(x, [])).first.local.near.total).toBe(0);
 });
