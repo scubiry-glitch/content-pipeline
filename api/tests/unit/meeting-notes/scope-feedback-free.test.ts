@@ -632,3 +632,19 @@ it('counts one opportunity for several answers and ignores aliases, hidden names
     },
   });
 });
+
+it('audits mixed voices once per original paragraph, never per speaker in that paragraph', async () => {
+  const { evidence, speech, replay } = voices();
+  const rows = speech.map((s, i) =>
+    [
+      '🟢 说话人' + (i === 1 ? 2 : 1) + ' [00:00:0' + (2 * i + 1) + '] ' + s.split('：')[1],
+      '🟣 说话人3 [00:00:0' + (2 * i + 2) + '] 讨论议题' + i,
+    ].join('\n'),
+  );
+  for (const separator of ['\n\n', '\n']) {
+    const text = ['Get达人', '📑 智能总结', '青禾集团启动合作。', '原文', rows.join(separator)].join('\n\n');
+    evidence.texts.set('now', { text });
+    const result = await replay();
+    expect(result.first.gaps?.voices?.exchange.links).toBe(separator === '\n' ? 0 : 1);
+  }
+});

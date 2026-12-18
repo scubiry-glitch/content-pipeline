@@ -42,6 +42,15 @@ export function visibleActivityTurns(content: string, turns: Stage0Turn[]): Stag
   });
 }
 
+// Use only after visibleActivityTurns. A paragraph can contain several
+// local voice keys but still supplies just one numbered evidence anchor.
+export function labelledSpeech(turn: Stage0Turn) {
+  return speechParts(turn).flatMap((text, i) => {
+    const speaker = turn.speechSpans ? turn.speechSpans[i].speaker : turn.speaker;
+    return speaker && text.trim() ? [{ n: turn.n, speaker, text }] : [];
+  });
+}
+
 // Positive statements use the voice section when marked. Rejections
 // anywhere in the document still veto the proposed relationship.
 export function activityText(content: string) {

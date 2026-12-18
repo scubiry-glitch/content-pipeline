@@ -348,3 +348,32 @@ it('replays the original conversation before reading feedback and applies a late
   const expected = { raw: { covered: 1 }, rejected: { client: 1 }, afterVeto: { covered: 0 } };
   expect(r).toMatchObject({ first: expected, back: expected });
 });
+
+it('uses the actual voice on each statement and requires three independent anchors in mixed recordings', () => {
+  const lines = [
+    '🟢 说话人1 [00:00:01] 今天请青禾集团 协调舞台图纸。',
+    '🟣 说话人2 [00:00:02] 明天要下雨。',
+    '🟣 说话人2 [00:00:03] 青禾集团 确认之后我们安排运输。',
+    '🟢 说话人1 [00:00:04] 今天在会上讨论。',
+    '🟢 说话人1 [00:00:05] 明天青禾集团 会签收设备。',
+    '🟣 说话人2 [00:00:06] 软件测试也完成了。',
+  ];
+  const transcript = (rows: string[]) =>
+    [
+      'Get达人',
+      '📑 智能总结',
+      '青禾集团 启动合作。',
+      '原文',
+      rows.slice(0, 2).join('\n'),
+      rows.slice(2, 4).join('\n'),
+      rows.slice(4).join('\n'),
+    ].join('\n\n');
+  const text = transcript(lines);
+  expect(dialogue({ text })).toEqual(trial());
+  expect(dialogue({ text }, false)).toEqual(trial());
+  expect(dialogue({ text: transcript([lines.join('\n')]) })).toEqual([]);
+  expect(dialogue({ text: transcript(lines.slice(0, 4)) })).toEqual([]);
+  expect(dialogue({ text: text.replace('说话人2 [00:00:03]', '说话人1 [00:00:03]') })).toEqual([]);
+  expect(dialogue({ text: text.replace('协调舞台', '说明舞台') })).toEqual([]);
+  expect(dialogue({ text: text.replace('青禾集团 确认', '青禾集团 不参与，确认') })).toEqual([]);
+});

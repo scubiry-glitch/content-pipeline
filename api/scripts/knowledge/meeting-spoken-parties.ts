@@ -1,3 +1,4 @@
+import { labelledSpeech } from '../../src/modules/meeting-notes/scope/activityTurns.js';
 import type { Stage0Turn } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
 import {
   stagePartyDirectory,
@@ -75,22 +76,26 @@ export function spokenParties(
         witnesses.set(name, items);
       }
     const directory = stagePartyDirectory(workspace, catalog, registry, first ? target.when : undefined);
-    const speech = (turns.get(target.id) ?? []).flatMap((t) =>
-      t.speaker && !t.speechSpans && !veto.test(t.text) ? [{ speaker: t.speaker, text: norm(t.text) }] : [],
-    );
+    const speech = (turns.get(target.id) ?? [])
+      .flatMap(labelledSpeech)
+      .filter((t) => !veto.test(t.text))
+      .map((t) => ({ ...t, text: norm(t.text) }));
     for (const [name, sources] of witnesses) {
       const entity = sources[0].entity;
       if (sources.some((s) => s.entity !== entity)) continue;
       const seen = new Set<string>();
+      const anchors = new Set<number>();
       const lines = speech.filter((t) => {
         if (!t.text.includes(name) || !tokenized(t.text).has(name)) return false;
         const key = compact(t.text);
         if (
           key.length < compact(name).length + 4 ||
+          anchors.has(t.n) ||
           seen.has(key) ||
           sources.some((s) => s.quote.includes(key) || key.includes(s.quote))
         )
           return false;
+        anchors.add(t.n);
         seen.add(key);
         return true;
       });

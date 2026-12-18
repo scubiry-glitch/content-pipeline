@@ -1,3 +1,4 @@
+import { labelledSpeech } from '../../src/modules/meeting-notes/scope/activityTurns.js';
 import type { readAttendees } from './meeting-relations.js';
 import type { Teams } from './meeting-team-control.js';
 import type { kernel } from '../../src/modules/meeting-notes/scope/projectResidual.js';
@@ -19,9 +20,7 @@ const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 // Only a comparison signal. Local channel keys and apparent names can
 // never provide a person ID or satisfy the independent attendance test.
 export function speakerLabels(source: Stage0Result, turns: Stage0Result['turns']) {
-  const used = new Set(
-    turns.filter((t) => t.speaker && !t.speechSpans && t.text.trim()).map((t) => t.speaker),
-  );
+  const used = new Set(turns.flatMap(labelledSpeech).map((t) => t.speaker));
   return new Set(
     source.speakers
       .filter((s) => used.has(s.key))

@@ -4,7 +4,7 @@ import type { DeliveryPolicy, DeliveryScope, GrowthTag } from './deliveryGrowth.
 import { tokenized } from './projectAgenda.js';
 import { veto } from './projectProof.js';
 import { eligibleSubject } from './scopeDiscovery.js';
-import { visibleActivityTurns } from './activityTurns.js';
+import { labelledSpeech, visibleActivityTurns } from './activityTurns.js';
 import { generic, clientActivity, scopeEvidence } from './scopeEvidence.js';
 import { meetingHeading, type MeetingClue } from './subjectGrowth.js';
 
@@ -131,13 +131,12 @@ function registeredDialogue(doc: MeetingClue, title: string, scope: Scope, polic
     speakers = new Set<string>(),
     turns = new Set<number>();
   let activity = false;
-  for (const t of visibleActivityTurns(doc.text, buildStage0({ content: doc.text }).turns)) {
+  const visibleTurns = visibleActivityTurns(doc.text, buildStage0({ content: doc.text }).turns);
+  for (const t of visibleTurns.flatMap(labelledSpeech)) {
     for (const part of norm(t.text).split(/[。!?;\n]/)) {
       if (!part.includes(name)) continue;
       if (negative(part)) return false;
       if (
-        !t.speaker ||
-        t.speechSpans ||
         !tokenized(part).has(name) ||
         (heading !== name && part.includes(heading)) ||
         people.some((p) => clean(part).includes(p))
