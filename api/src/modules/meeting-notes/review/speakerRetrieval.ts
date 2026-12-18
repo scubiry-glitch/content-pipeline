@@ -59,6 +59,7 @@ export function collectQuotes(
   people: Person[],
   keywords: string[] = [],
   speakers: Record<string, string> = {},
+  evidenceLines: number[] = [],
 ) {
   const turns = turnsFor(doc, label).filter((t) => t.text.trim() && !t.text.trim().startsWith('<!--'));
   const target = turns.flatMap((s, i) => (key(s.speaker) === key(label) ? [i] : []));
@@ -70,7 +71,8 @@ export function collectQuotes(
     (/我负责|我是|我叫|上次|之前|我们团队|我来|我跟|我提/.test(turns[i].text) ? 90 : 0) +
     (/老师|总|请|哥|姐|介绍/.test(turns[i - 1]?.text ?? '') ? 60 : 0);
   const focus = target.sort((a, b) => priority(b) - priority(a)).slice(0, 14);
-  const indexes = [...new Set(focus.flatMap((i) => [i - 2, i - 1, i, i + 1, i + 2]))]
+  const anchors = turns.flatMap((t, i) => (evidenceLines.includes(t.line) ? [i] : [])).slice(0, 12);
+  const indexes = [...new Set([...anchors, ...focus.flatMap((i) => [i - 2, i - 1, i, i + 1, i + 2])])]
     .filter((i) => turns[i])
     .sort((a, b) => a - b);
   const quotes: Quote[] = indexes.map((i) => ({

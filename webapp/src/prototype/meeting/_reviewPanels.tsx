@@ -1,6 +1,6 @@
 // 「核」视图的参会人确认与原文面板（P6.17）
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
+import { meetingNotesApi, type ParticipantReviewCandidate, type SpeakerClue } from '../../api/meetingNotes';
 import { BatchSpeakerAdvice } from './BatchSpeakerAdvice';
 import { SpeakerAdvice } from './SpeakerAdvice';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
@@ -8,6 +8,7 @@ import { MonoMeta } from './_atoms';
 import { AskButton, type AskRespondentRef } from '../../apps/meeting/ask/askContext';
 
 type ReviewEntry = {
+  clues?: SpeakerClue[];
   participantId: string; canLearnAlias?: boolean; sourceVersion?: string; sourceObservation?: boolean;
   reviewed: boolean; rejected: boolean; canonicalName: string | null; candidates: ParticipantReviewCandidate[];
 };
@@ -33,7 +34,7 @@ export function useParticipantReview(meetingId: string | undefined) {
         const m: Record<string, ReviewEntry> = {};
         (r.items ?? []).forEach((it) => {
           m[it.rawLabel] = {
-            participantId: it.participantId,
+            participantId: it.participantId, clues: it.clues,
             canLearnAlias: it.canLearnAlias, sourceVersion: it.sourceVersion,
             reviewed: it.status === 'confirmed', rejected: it.status === 'rejected',
             sourceObservation: it.sourceObservation,
@@ -107,7 +108,7 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
         {!readOnly && meetingId && entry?.participantId && !entry.reviewed && !entry.rejected && (
           <SpeakerAdvice key={meetingId + entry.participantId + entry.sourceVersion}
             meetingId={meetingId} participantId={entry.participantId} sourceVersion={entry.sourceVersion}
-            candidates={entry.candidates} onReview={candidate => setMergeFor({
+            clues={entry.clues} candidates={entry.candidates} onReview={candidate => setMergeFor({
               id: fallbackId ?? entry.participantId, name, participantId: entry.participantId,
               candidates: [candidate], canLearnAlias: entry.canLearnAlias, sourceVersion: entry.sourceVersion,
             })} />

@@ -344,3 +344,68 @@ it('只有一场历史分工且无点名时最多给中可信', async () => {
     { tier: 'medium', verify: expect.any(String) },
   ]);
 });
+import { speakerClues } from '../../../src/modules/meeting-notes/review/speakerClues.js';
+import { readIdentitySource } from '../../../src/modules/meeting-notes/review/identitySource.js';
+it('按原稿版本和来源编号回查已核出席，不把出席当作已确认发言', async () => {
+  const text = '说话人2(00:00:03): 我在核对接口字段。';
+  const doc = readIdentitySource(text);
+  const row = {
+    canonical_name: '林明',
+    confirmed_person_id: 'a',
+    source_id: 'p',
+    evidence: { personId: 'a', sourceHash: doc.hash, lines: [1] },
+  };
+  expect(speakerClues(doc, '说话人2', 'p', [row])).toMatchObject([{ name: '林明', kind: 'attendance' }]);
+  for (const other of [
+    { source_id: 'q' },
+    { confirmed_person_id: 'b' },
+    { evidence: { ...row.evidence, sourceHash: 'old' } },
+  ])
+    expect(speakerClues(doc, '说话人2', 'p', [{ ...row, ...other }])).toEqual([]);
+  const f = setup(text);
+  f.query.mockResolvedValueOnce({ rows: [{ raw_label: '说话人2', content: text, attendance: [row] }] });
+  f.propose.mockResolvedValue(JSON.stringify({ items: [], leads: [] }));
+  const result = await f.run({ ...input, sourceVersion: doc.hash });
+  expect(f.audit.mock.calls[0][0].proposals).toMatchObject([{ attendanceOnly: true }]);
+  expect(result.items).toMatchObject([{ tier: 'medium' }]);
+  const v = JSON.parse(f.propose.mock.calls[0][1]);
+  expect(v.people[0]).toMatchObject({ name: '林明', attendanceOnly: true });
+  expect(v.quotes[0].confirmedSpeaker).toBe(-1);
+});
+it('无档案也保留点名加实质应答，过滤附和与第三方转述', () => {
+  const run = (call: string, reply: string) =>
+    speakerClues(
+      readIdentitySource('说话人1(00:00:01): ' + call + '\n说话人2(00:00:03): ' + reply),
+      '说话人2',
+      'p',
+      [],
+    );
+  expect(run('好。刘平，那你训练到月中。', '我十五号交付。')).toMatchObject([
+    { name: '刘平', kind: 'handoff', quotes: [{ line: 1 }, { line: 2 }] },
+  ]);
+  expect(run('刘平，那你训练到月中。', '好的。')).toEqual([]);
+  expect(run('刘平他们月底交付。', '我十五号交付。')).toEqual([]);
+});
+it('当前编号喊对方发言，不因该段登记了出席就反推为本人', () => {
+  const doc = readIdentitySource('说话人2(00:00:03): 那小林你先说。');
+  expect(
+    speakerClues(doc, '说话人2', 'p', [
+      {
+        canonical_name: '林明',
+        aliases: ['小林'],
+        confirmed_person_id: 'a',
+        source_id: 'p',
+        evidence: { personId: 'a', sourceHash: doc.hash, lines: [1] },
+      },
+    ]),
+  ).toEqual([]);
+});
+it('档案之外的原文点名也提交终审，只能作为称呼', async () => {
+  const text = '说话人1(00:00:01): 刘平，那你训练到月中。\n说话人2(00:00:03): 我十五号交付。';
+  const f = setup(text);
+  f.propose.mockResolvedValue(JSON.stringify({ items: [], leads: [] }));
+  expect(await f.run({ ...input, sourceVersion: sourceHash(text) })).toMatchObject({
+    items: [],
+    leads: [{ tier: 'low', name: '刘平' }],
+  });
+});

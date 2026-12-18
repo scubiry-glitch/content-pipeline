@@ -1501,6 +1501,12 @@ export const meetingNotesApi = {
     jpost<{ ok: boolean; person: { id: string; canonical_name: string; aliases: string[] } }>('/people', body),
 };
 
+export interface SpeakerClue {
+  name: string;
+  kind: 'attendance' | 'handoff';
+  quotes: { line: number; text: string; target: boolean }[];
+}
+
 export interface SpeakerAdviceResponse {
   rounds?: {profile: string; historyCount: number; review: string; counterexamples: {line:number; text:string}[]};
   items: SpeakerSuggestion[];
@@ -1545,6 +1551,7 @@ export interface ParticipantReview {
   canLearnAlias?: boolean;
   sourceVersion?: string;
   participantId: string;
+  clues?: SpeakerClue[];
   rawLabel: string;
   normalizedLabel: string;
   labelKind: 'generic_asr' | 'named' | 'unknown';

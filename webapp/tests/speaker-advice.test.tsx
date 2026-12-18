@@ -247,3 +247,19 @@ it('批量按标签汇总三级，待核只展示证据和核实动作', async (
   expect(button('复核李明')).toBeDefined();
   expect(button('复核杨青')).toBeUndefined();
 });
+it('无需发送给模型就能看见已核出席线索，不能直接绑定', () => {
+  adviseSpeaker.mockClear();
+  const view = create(
+    <SpeakerAdvice
+      meetingId="m"
+      participantId="p"
+      candidates={[]}
+      onReview={vi.fn()}
+      clues={[{ name: '周明', kind: 'attendance', quotes: [{ line: 6, text: '核对接口字段', target: true }] }]}
+    />,
+  );
+  const text = JSON.stringify(view.toJSON());
+  for (const part of ['周明', '已确认出席', '核对接口字段']) expect(text).toContain(part);
+  expect(view.root.findAllByType('button')).toHaveLength(0);
+  expect(adviseSpeaker).not.toHaveBeenCalled();
+});

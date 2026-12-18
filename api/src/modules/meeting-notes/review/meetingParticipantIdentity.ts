@@ -1,3 +1,4 @@
+import { speakerClues, type SpeakerClue } from './speakerClues.js';
 import type { MeetingNotesDeps } from '../types.js';
 import { legacyNormalizeName as normalizeName, isLikelyNonPerson } from '../parse/participantExtractor.js';
 import { reassignMeetingPerson, type ReassignResult } from './reassignMeetingPerson.js';
@@ -21,6 +22,7 @@ export interface MeetingParticipantReviewItem {
   normalizedLabel: string;
   updatedAt: string | null;
   sourceVersion: string | null;
+  clues?: SpeakerClue[];
   canLearnAlias: boolean;
   sourceObservation: boolean;
   labelKind: LabelKind;
@@ -216,6 +218,9 @@ export async function listMeetingParticipantReview(
             mp.label_kind,
             mp.role,
             mp.occurrences, mp.updated_at, (mp.metadata ? 'observedHash' OR mp.metadata->>'source' = 'attendance_review') AS source_observation,
+            CASE WHEN mp.status='confirmed' AND mp.metadata->>'source'='attendance_review'
+              THEN mp.metadata->>'sourceParticipantId' END AS source_id,
+            mp.metadata->'identityEvidence' AS evidence, p.aliases AS aliases,
             mp.status,
             p.id::text AS confirmed_person_id,
             p.canonical_name,
@@ -254,6 +259,7 @@ export async function listMeetingParticipantReview(
       normalizedLabel: String(row.normalized_label),
       updatedAt: row.updated_at ?? null,
       sourceVersion: source?.hash ?? null,
+      clues: source && status === 'pending' ? speakerClues(source, row.raw_label, row.id, r.rows) : undefined,
       sourceObservation: row.source_observation === true,
       canLearnAlias: !!source && !!aliasHeaderLine(source, row.raw_label),
       labelKind: (row.label_kind ?? 'unknown') as LabelKind,

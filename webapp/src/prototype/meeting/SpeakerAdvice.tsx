@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { disclosure, useSpeakerAdvice } from './BatchSpeakerAdvice';
-import { type ParticipantReviewCandidate } from '../../api/meetingNotes';
+import { type ParticipantReviewCandidate, type SpeakerClue } from '../../api/meetingNotes';
 
 const button = {
   background: 'transparent',
@@ -16,12 +16,14 @@ export function SpeakerAdvice({
   participantId,
   sourceVersion,
   candidates,
+  clues = [],
   onReview,
 }: {
   meetingId: string;
   participantId: string;
   sourceVersion?: string;
   candidates: ParticipantReviewCandidate[];
+  clues?: SpeakerClue[];
   onReview: (candidate: ParticipantReviewCandidate) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
@@ -32,6 +34,24 @@ export function SpeakerAdvice({
   );
   return (
     <div style={{ fontSize: 12, lineHeight: 1.65, marginTop: 6, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>
+      {clues.length > 0 && (
+        <div style={{ background: 'var(--paper-2)', padding: '7px 10px', borderRadius: 6, marginBottom: 6 }}>
+          <b>本场姓名线索</b> · 发言归属待核
+          {clues.map((c) => (
+            <details key={c.name + c.kind}>
+              <summary style={{ cursor: 'pointer' }}>
+                <strong>{c.name}</strong> · {c.kind === 'attendance' ? '已确认出席' : '点名后接话，按原稿用字'} ·
+                查看原话
+              </summary>
+              {c.quotes.map((q) => (
+                <div key={q.line}>
+                  第 {q.line} 行 · {q.target ? '当前编号' : '其他发言人'} · {q.text}
+                </div>
+              ))}
+            </details>
+          ))}
+        </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         {candidates.length > 0 && <span>档案推荐</span>}
         {candidates.slice(0, 3).map((c) => (
