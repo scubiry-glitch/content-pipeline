@@ -459,10 +459,19 @@ export async function auditBusiness(
       const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
       const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
       const { readTopicSources } = await import('./meeting-topic-control.js');
+      const { readSeriesActivity } = await import('../../src/modules/meeting-notes/scope/organizationSeries.js');
+      const { teamAssignments, readAssignmentPeople } = await import('./meeting-assignment-control.js');
+      const texts = await readIntakeSources(db, ws, ids);
+      const actions = await readSeriesActivity(db, ws, ids);
+      const people = await readAssignmentPeople(db, ws, actions);
       return feedbackFreeReport(args, load, {
+        teams: teamAssignments({
+          ...args, runs: captured, actions, people, triggers: memoryTriggers!,
+          docs: args.docs.map(d => ({ ...d, text: texts.get(d.id)?.text ?? '' })),
+        }),
         topics: await readTopicSources(db, ws, ids),
         registry: timing.deliveryPolicy,
-        texts: await readIntakeSources(db, ws, ids),
+        texts,
         runs: captured,
         facts: await readStageRelations(db, ws, ids),
         endpoints: await readStageEndpoints(db, ws, ids),

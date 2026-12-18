@@ -1,3 +1,4 @@
+import { teamAssignments } from '../../../scripts/knowledge/meeting-assignment-control.js';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import type { GapEvidence } from '../../../scripts/knowledge/meeting-project-gaps.js';
@@ -220,4 +221,142 @@ it('isolates title versions, stale source content and later analysis from first-
   expect((await replay()).first.gaps?.transfer.topics.eligible).toBe(0);
   t.proof = { ...proof('target'), turns: [1, 1] };
   expect((await replay()).first.gaps?.transfer.topics.triple.hit).toBe(1);
+});
+
+function collaboration() {
+  const { catalog } = input();
+  const workspace = 'w';
+  const docs = ['popular1', 'popular2', 'source', 'copy', 'target'].map((id, i) => {
+    const common = id.startsWith('popular');
+    const parts = common
+      ? ['复核票房销售报表', '更新票价调整方案']
+      : id === 'target'
+        ? ['今天完成调音设备验收', '安排复核舞台供电线路']
+        : ['昨天启动调音设备验收', '明天安排舞台供电线路'];
+    return {
+      id,
+      workspace,
+      when: at(i + 2),
+      family: id === 'copy' ? 'source' : id,
+      parts,
+      text: parts.join('。\n\n') + '。',
+    };
+  });
+  const people = ['solo', 'clerk', 'engineer'].map((id) => ({ id, workspace, at: at(1) }));
+  const runs = docs.map((d) => ({
+    meeting: d.id,
+    workspace,
+    first: true,
+    last: true,
+    runId: d.id,
+    at: d.when,
+  }));
+  const actions = docs.flatMap((d) =>
+    d.parts.map((quote, j) => ({
+      meeting: d.id,
+      workspace,
+      actor: d.id.startsWith('popular') ? 'solo' : people[j + 1].id,
+      key: 'mn.commitment:' + d.id + j,
+      quote,
+      statement: quote,
+      task: quote,
+      turns: [j + 1],
+      created: d.when,
+      changed: d.when,
+    })),
+  );
+  const refs = docs.map((d) => ({
+    meetingId: d.id,
+    kind: 'project',
+    scopeId: d.id.startsWith('popular') ? 'a' : 'b',
+    boundAt: d.when,
+  }));
+  const base = docs.slice(0, -1).map((d) => ({ meeting: d.id, scope: 'a' }));
+  const x = {
+    workspace,
+    docs,
+    catalog,
+    people,
+    actions,
+    runs,
+    base: { first: base, back: base },
+    triggers: new Set<string>(),
+  };
+  const replay = (deny: string[] = []) =>
+    feedbackFreeReport(x, async () => ({ refs, deny: new Set(deny) }), {
+      runs,
+      facts: [],
+      endpoints: [],
+      texts: new Map(docs.map((d) => [d.id, d])),
+      teams: teamAssignments(x),
+    });
+  return { replay, actions, people, refs, runs, docs, base };
+}
+
+it('separates uncommon projects with grounded joint work from team overlap, copies and binding batches', async () => {
+  const { replay, actions, refs } = collaboration();
+  const r = await replay();
+  for (const v of [r.first, r.back]) {
+    expect(v.earliest.covered).toBe(3);
+    expect(v.gaps?.transfer.team).toMatchObject({
+      compared: 1,
+      popular: { different: 1 },
+      pairPopular: { different: 1 },
+      pairSpeech: { hit: 1 },
+      pair: { hit: 1 },
+      roles: { hit: 1 },
+      work: { hit: 1 },
+      agreement: { hit: 1 },
+      blind: { hit: 1 },
+      separated: { hit: 1 },
+      projects: 1,
+      largest: 1,
+      sources: 1,
+      recurringSource: 1,
+      actorPairs: 1,
+      recurringPair: 1,
+      reciprocal: 0,
+    });
+    expect(JSON.stringify(v.gaps?.transfer.team)).not.toMatch(/设备|engineer|clerk|target/);
+  }
+  refs[4].boundAt = at(4);
+  expect((await replay()).back.gaps?.transfer.team.separated.hit).toBe(0);
+  expect((await replay(['target:b'])).first.gaps?.transfer.team.blind.veto).toBe(1);
+  actions[4].statement = actions[5].statement = '办理其他手续';
+  expect((await replay()).back.gaps?.transfer.team).toMatchObject({ roles: { hit: 1 }, work: { hit: 0 } });
+  actions[5].actor = actions[4].actor;
+  expect((await replay()).back.gaps?.transfer.team.pair.hit).toBe(0);
+});
+
+it('requires two live independent people and excludes late analysis and stale quotes', async () => {
+  const { replay, people, runs, actions } = collaboration();
+  runs[2].at = at(6);
+  const late = await replay();
+  expect(late.first.gaps?.transfer.team.pair.hit).toBe(0);
+  expect(late.back.gaps?.transfer.team.pair.hit).toBe(1);
+  runs[2].at = at(4);
+  people[2].at = at(5);
+  expect((await replay()).first.gaps?.transfer.team.pair.hit).toBe(0);
+  people[2].workspace = 'other';
+  expect((await replay()).back.gaps?.transfer.team.pair.hit).toBe(0);
+  people[2].workspace = 'w';
+  actions[5].turns = [1];
+  expect((await replay()).back.gaps?.transfer.team.pair.hit).toBe(0);
+});
+
+it('counts mutual choices in both directions without turning them into earlier evidence', async () => {
+  const { replay, base, docs } = collaboration();
+  base.splice(2);
+  const r = await replay();
+  expect(r.first.gaps?.transfer.team).toMatchObject({ earlier: 1, reciprocal: 0 });
+  expect(r.back.gaps?.transfer.team).toMatchObject({
+    pair: { hit: 2 },
+    sources: 2,
+    earlier: 1,
+    reciprocal: 2,
+    actorPairs: 1,
+    recurringPair: 2,
+  });
+  docs.reverse();
+  expect((await replay()).back.gaps?.transfer.team).toEqual(r.back.gaps?.transfer.team);
 });

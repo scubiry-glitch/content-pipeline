@@ -1,3 +1,4 @@
+import { prepareTeam, type Teams } from './meeting-team-control.js';
 import { topicComparison, type Topic } from './meeting-topic-control.js';
 import type { kernel } from '../../src/modules/meeting-notes/scope/projectResidual.js';
 import type { freezeStack } from './meeting-stack.js';
@@ -79,6 +80,7 @@ export function prepareTransfer(
   spoken: ReturnType<typeof kernel>,
   first: boolean,
   topics: (Topic | undefined)[],
+  teams?: Teams,
 ) {
   const compareTitles = topicComparison(topics, first);
   const queries: Query[] = docs.map((d, i) => ({
@@ -88,10 +90,13 @@ export function prepareTransfer(
     speech: spoken.row(i),
     stage: rows[i].example?.claims ? spoken.probe(rows[i].example!.claims) : undefined,
   }));
+  const compareTeam = prepareTeam(queries, first, teams);
   return (covered: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => {
+    const team = compareTeam();
     const titles = compareTitles();
     const out = {
       topics: titles.out,
+      team: team.out,
       blank: 0,
       withStage: 0,
       speech: counts(),
@@ -163,6 +168,12 @@ export function prepareTransfer(
                 : 'different'
         ]++;
       };
+      team.check(
+        i,
+        ranked,
+        grade,
+        actual?.boundAt && actual.boundAt >= q.when ? micros(actual.boundAt) : NaN,
+      );
       titles.check(i, q.when, ranked, grade);
       grade(out.speech, a);
       grade(out.stage, b);

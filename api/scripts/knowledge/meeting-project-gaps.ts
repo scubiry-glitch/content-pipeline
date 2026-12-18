@@ -1,3 +1,4 @@
+import type { Teams } from './meeting-team-control.js';
 import { topicAt, type TopicSource } from './meeting-topic-control.js';
 import { quantityControl } from './meeting-quantity-control.js';
 import { prepareTransfer } from './meeting-transfer-control.js';
@@ -25,6 +26,7 @@ type Run = {
   persistedFacts?: string | null;
 };
 export type GapEvidence = {
+  teams?: Teams;
   topics?: ReadonlyMap<string, TopicSource>;
   registry?: PartyRegistry;
   texts: ReadonlyMap<string, { text: string }>;
@@ -228,6 +230,7 @@ function retrieve(
           first,
         ),
       ),
+      evidence.teams,
     ),
     quantities: quantityControl(docs, rows, speech, spoken, first),
   };

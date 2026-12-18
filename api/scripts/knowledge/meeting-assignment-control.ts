@@ -383,3 +383,14 @@ export async function assignmentReport(
     back: { baseline: base.back.afterVeto, ...replay(feedback) },
   };
 }
+
+// Keep only verified action/actor pairs. The transfer study selects the
+// earliest representative of each family before comparing these maps.
+export function teamAssignments(x: AssignmentInput) {
+  const pass = (first: boolean) => {
+    const records: Recorded[] = [];
+    pairSpeech(x, first, undefined, undefined, records);
+    return assignedActions(x, records, first);
+  };
+  return { first: pass(true), back: pass(false) };
+}
