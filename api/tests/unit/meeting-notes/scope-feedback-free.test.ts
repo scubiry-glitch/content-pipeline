@@ -779,3 +779,114 @@ it('keeps the project side separate and never merges conflicting subject IDs on 
   input.facts.push({ ...input.facts[1], id: 'other' });
   expect((await grade())?.subjects.proposed).toBe(0);
 });
+
+it('distinguishes the project being acted on from the named organization and freezes goals before feedback', async () => {
+  const { x, refs, evidence } = gapInput();
+  x.base.first = x.base.first.map((r) => (r.meeting === 'old' ? { meeting: 'old', scope: '1' } : r));
+  const agendas = [{ meeting: 'now', runId: 'rnow', at: '41', title: '甲计划的预算' }];
+  const points = ['old', 'now'].map((meeting, i) => {
+    const f = evidence.facts[i];
+    const quote = '青禾集团批准甲计划的第' + (i + 1) + '期预算';
+    Object.assign(f, { object: '甲计划', objectEntityId: 'entity-p', quote });
+    evidence.endpoints[i].quote = quote;
+    evidence.texts.set(meeting, { text: quote });
+    return {
+      ...evidence.endpoints[i],
+      side: 'object' as const,
+      entityType: 'project' as const,
+      name: f.object,
+      entity: 'entity-p',
+      quote,
+    };
+  });
+  const run = async () => {
+    const r = await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), {
+      ...evidence,
+      agendas,
+      endpoints: [...evidence.endpoints, ...points],
+    });
+    expect(r.first.earliest.covered).toBe(2);
+    return r.first.gaps?.targets;
+  };
+  expect(await run()).toMatchObject({
+    typed: 1,
+    repeated: 1,
+    goal: { hit: 1 },
+    object: { hit: 1 },
+    joint: { hit: 1 },
+  });
+  agendas[0].at = '42';
+  points[1].entity = 'changed';
+  expect(await run()).toMatchObject({
+    typed: 0,
+    repeated: 0,
+    goal: { hit: 0 },
+    object: { hit: 1 },
+    joint: { hit: 0 },
+  });
+  points[1].entity = 'entity-p';
+  evidence.runs[0].at = '4';
+  expect((await run())?.repeated).toBe(0);
+  x.catalog[0].createdAt = '4';
+  expect(await run()).toMatchObject({ typed: 1, object: { hit: 0 } });
+  points[1].workspaceId = 'other';
+  expect((await run())?.typed).toBe(0);
+});
+
+it('keeps project delivery, commissioning and ambiguous same-meeting goals separate', async () => {
+  const { x, refs, evidence } = gapInput();
+  const row = {
+    workspace: 'w',
+    meeting: 'now',
+    key: 'a',
+    at: '41',
+    action: '交付图纸',
+    quote: '甲计划交付图纸',
+    deliverable: '图纸',
+    project: '甲计划',
+    commissioner: '青禾集团',
+  };
+  const firstDelivery = new Map([['now', { projects: [], clients: [], proofs: [row] }]]);
+  const agendas = [{ meeting: 'now', runId: 'rnow', at: '41', title: '甲计划与乙计划' }];
+  evidence.texts.set('now', { text: '甲计划与乙计划。甲计划交付图纸' });
+  const run = async () =>
+    (
+      await feedbackFreeReport(x, async () => ({ refs, deny: new Set(['now:0']) }), {
+        ...evidence,
+        agendas,
+        firstDelivery,
+      })
+    ).first.gaps?.targets;
+  expect(await run()).toMatchObject({
+    goal: { competing: 1 },
+    commissioned: 1,
+    delivery: { veto: 1 },
+    joint: { veto: 1 },
+  });
+  row.workspace = 'another';
+  expect(await run()).toMatchObject({ commissioned: 0, delivery: { veto: 0 }, joint: { veto: 0 } });
+});
+
+it('counts embedded project names separately from exact objects and rejects titles of a different run', async () => {
+  const { x, refs, evidence } = gapInput();
+  const f = evidence.facts[1];
+  f.object = '甲计划的本期预算';
+  f.predicate = '批准';
+  f.quote = evidence.endpoints[1].quote = '青禾集团批准甲计划的本期预算';
+  evidence.texts.set('now', { text: f.quote });
+  const agendas = [{ meeting: 'now', at: '41', runId: 'stale', title: '甲计划的本期预算' }];
+  const result = async () =>
+    (await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), { ...evidence, agendas })).first
+      .gaps?.targets;
+  expect(await result()).toMatchObject({
+    embedded: { hit: 1 },
+    object: { hit: 0 },
+    goal: { hit: 0 },
+    joint: { hit: 0 },
+  });
+  agendas[0].runId = 'rnow';
+  expect((await result())?.joint.hit).toBe(1);
+  f.quote = '青禾集团批准本期预算';
+  evidence.texts.set('now', { text: '甲计划。' + f.quote });
+  expect((await result())?.embedded.hit).toBe(0);
+});

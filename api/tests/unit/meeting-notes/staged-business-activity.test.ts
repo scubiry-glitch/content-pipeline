@@ -136,6 +136,7 @@ function milestone(id: string, matter = '第' + id + '期预算', who = project,
 it.each([
   { kind: 'client', expected: name, make: (id: string) => identified(id) },
   { kind: 'project', expected: project, make: (id: string) => milestone(id) },
+  { kind: 'project', expected: project, make: (id: string) => id === '1' ? milestone(id) : approval(id).e },
 ])(
   'uses only available $kind evidence on arrival, and later backfills the first meeting',
   ({ kind, expected, make }) => {
@@ -534,8 +535,8 @@ it('知识分路的参与和交付示例都能逐条解析、签名并按版本�
   );
   const task = buildStage3BranchTask({ branches: ['knowledge'] });
   const samples = task.split('\n').filter((line) => line.startsWith('{"subject":')).map((line) => JSON.parse(line));
-  expect(samples).toHaveLength(3);
-  expect(samples.map((s) => s.activity?.kind ?? 'work')).toEqual(['client', 'project', 'work']);
+  expect(samples).toHaveLength(4);
+  expect(samples.map((s) => s.activity?.kind ?? 'work')).toEqual(['client', 'project', 'project', 'work']);
   const { restoreFactWork } = await import('../../../src/modules/meeting-notes/runs/staged/stageFactWork.js');
   for (const s of samples) {
     expect([s.activity, s.work].filter(Boolean)).toHaveLength(1);
@@ -551,4 +552,125 @@ it('知识分路的参与和交付示例都能逐条解析、签名并按版本�
   }
   const next = milestone('2', '二期验收', project, STAGE3_PROMPT_VERSION);
   expect(tags([milestone('1'), next])).toMatchObject([{ kind: 'project', name: project, meetings: ['1', '2'] }]);
+});
+
+function approval(id: string, quote = name + '批准了' + project + '的第' + id + '期预算。', linked = false) {
+  const matter = '第' + id + '期预算';
+  const e = event(id, matter, quote, {}, name, 'stage3@v14');
+  const stage0 = buildStage0({
+    content: quote,
+    entities: linked ? [{ id: 'p', name: project, type: 'project' }] : [],
+  });
+  const object = linked ? { name: project, refId: 'E:01' } : project + '的' + matter;
+  const activity = { kind: 'project', cue: '批准', matter, targetProject: project };
+  const fact = { subject: { name }, object, predicate: '批准', anchorTurns: [1], quote, activity };
+  const { output } = parseStage3Output(JSON.stringify({ facts: [fact] }), ['knowledge'], {
+    stage0,
+    skeletonIds: {},
+  });
+  e.run.work = snapshotFactWork(e.run, stage0, output.facts);
+  Object.assign(e.fact, {
+    predicate: '批准',
+    object: linked ? project : object,
+    objectEntityId: linked ? 'p' : null,
+  });
+  return { e, stage0, facts: output.facts };
+}
+
+it('keeps the original decision maker but only tags the corroborated project', () => {
+  const { e, stage0, facts } = approval('2');
+  expect(e.run.work).toHaveLength(1);
+  expect(facts[0].subject.name).toBe(name);
+  expect(JSON.stringify(e.run.work)).not.toMatch(/剧社|飞羽|预算/);
+  expect(index([e]).get('2')).toMatchObject({
+    participants: [{ kind: 'project', name: project }],
+    proofs: [],
+  });
+  expect(tags([e])).toEqual([]);
+  expect(tags([approval('1').e, e])).toEqual([]);
+  const pair = [milestone('1'), e];
+  expect(tags(pair)).toMatchObject([{ kind: 'project', name: project, meetings: ['1', '2'] }]);
+  expect(tags(pair, { ...policy, families: new Map([['2', '1']]) })).toEqual([]);
+  expect(tags(pair, { ...policy, manualProjects: new Map([['2', 'wrong']]) })).toEqual([]);
+  expect(snapshotFactWork({ ...e.run, promptVersion: 'stage3@v13' }, stage0, facts)).toEqual([]);
+  e.fact.object = '其他计划的第二期预算';
+  expect(index([e]).size).toBe(0);
+});
+
+it('requires a unique same-clause project, organization, matter and action', () => {
+  for (const quote of [
+    '青禾剧社批准了建设方案，飞羽计划的第1期预算。',
+    '青禾剧社未批准飞羽计划的第1期预算。',
+    '青禾剧社批准了飞羽计划的第1期预算和飞羽计划追加经费。',
+    '青禾剧社批准了第1期预算。',
+  ])
+    expect(approval('1', quote).e.run.work).toEqual([]);
+  const { e, stage0, facts } = approval('1');
+  for (const patch of [
+    { predicate: '了解' },
+    { object: '第1期预算' },
+    { subject: { name: project, refId: null } },
+  ])
+    expect(snapshotFactWork(e.run, stage0, [{ ...facts[0], ...patch }])).toEqual([]);
+});
+
+it('binds the project object to its original ID and verifies the current local endpoint', () => {
+  const samples = ['1', '2'].map((id) => approval(id, undefined, true));
+  const rows = samples.map((s) => s.e);
+  const ends: StageEndpoint[] = rows.map(({ fact }) => ({
+    ...fact,
+    entity: 'p',
+    name: project,
+    side: 'object',
+    entityType: 'project',
+  }));
+  expect(tags(rows, policy, [], ends)).toMatchObject([
+    { kind: 'project', name: project, meetings: ['1', '2'] },
+  ]);
+  expect(tags(rows, policy, [], [])).toEqual([]);
+  for (const patch of [
+    { side: 'subject' as const },
+    { entityType: 'company' as const },
+    { workspaceId: 'other' },
+  ])
+    expect(tags(rows, policy, [], [{ ...ends[0], ...patch }, ends[1]])).toEqual([]);
+  const { e, stage0, facts } = samples[0];
+  stage0.entities[0].type = 'company';
+  expect(snapshotFactWork(e.run, stage0, facts)).toEqual([]);
+  Object.assign(e.fact, { objectEntityId: null });
+  expect(index([e]).size).toBe(0);
+});
+
+it('requires the referenced approving institution to remain valid and separate from the project', () => {
+  const { e, facts } = approval('2');
+  const original = buildStage0({ content: e.doc.text, entities: [{ id: 'org', name, type: 'company' }] });
+  facts[0].subject.refId = 'E:01';
+  e.fact.subjectEntityId = 'org';
+  e.run.work = snapshotFactWork(e.run, original, facts);
+  const rows = [milestone('1'), e];
+  expect(tags(rows)).toMatchObject([{ kind: 'project', name: project }]);
+  expect(tags(rows, policy, [], [])).toEqual([]);
+  expect(tags(rows, policy, [], [{ ...endpoints(rows)[0], entityType: 'project' }])).toEqual([]);
+});
+
+it('does not treat mention, comparison or future approval as an effective decision', () => {
+  const { e, facts } = approval('1');
+  for (const cue of ['提及', '讨论', '拟批准', '借鉴', '申请批准', '否决']) {
+    const quote = e.fact.quote.replace('批准', cue);
+    const changed = { ...facts[0], quote, predicate: cue, activity: { ...facts[0].activity!, cue } };
+    expect(snapshotFactWork(e.run, buildStage0({ content: quote }), [changed])).toEqual([]);
+  }
+});
+
+it('keeps ordinary facts but never accepts a malformed project or issuer reference as an unlinked decision', () => {
+  const { e, facts, stage0 } = approval('1');
+  for (const patch of [{ object: { name: project, refId: 'bad' } }, { subject: { name, refId: 123 } }]) {
+    const { output } = parseStage3Output(
+      JSON.stringify({ facts: [{ ...facts[0], ...patch }] }),
+      ['knowledge'],
+      { stage0, skeletonIds: {} },
+    );
+    expect(output.facts).toHaveLength(1);
+    expect(snapshotFactWork(e.run, stage0, output.facts)).toEqual([]);
+  }
 });

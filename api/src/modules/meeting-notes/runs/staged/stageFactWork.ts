@@ -4,10 +4,11 @@ import type { StageRelation } from '../../../content-library/index.js';
 import type { Stage0Result } from './stage0.js';
 import type { S3Fact } from './stage3.js';
 import { eligibleSubject } from '../../scope/scopeDiscovery.js';
+import { decisionSpan, referencedParty, targetVersion } from './stageProjectTarget.js';
 import { meetingNames } from '../../scope/subjectGrowth.js';
 
 // Keep historical signing formats separate. Unknown versions never enable a new role.
-const projectVersions = ['stage3@v12', 'stage3@v13'];
+const projectVersions = ['stage3@v12', 'stage3@v13', targetVersion];
 const clauseVersions = ['stage3@v11', ...projectVersions];
 const activityVersions = ['stage3@v10', ...clauseVersions];
 export const factWorkVersions = ['stage3@v8', 'stage3@v9', ...activityVersions];
@@ -35,13 +36,15 @@ export const activitySchema = z
     kind: z.enum(['client', 'project']).optional(),
     cue: fragments.cue,
     matter: fragments.deliverable,
+    targetProject: z.string().trim().min(3).max(80).optional(),
   })
-  .strict();
+  .strict()
+  .refine((a) => !a.targetProject || a.kind === 'project');
 export type FactActivity = z.infer<typeof activitySchema>;
 // A common offset format binds either claim to the source without storing names.
-type SignedClaim = FactWork | { role: 'participant' | 'projectActivity'; cue: string; deliverable: string };
-function participation({ kind, cue, matter }: FactActivity): SignedClaim {
-  return { role: kind === 'project' ? 'projectActivity' : 'participant', cue, deliverable: matter };
+type SignedClaim = FactWork | { role: 'participant' | 'projectActivity'; targetProject?: string; cue: string; deliverable: string };
+function participation({ kind, cue, matter, targetProject }: FactActivity): SignedClaim {
+  return { role: kind === 'project' ? 'projectActivity' : 'participant', cue, deliverable: matter, targetProject };
 }
 const offset = z.number().int().min(0).max(300);
 const position = z.tuple([offset, offset]);
@@ -56,6 +59,7 @@ const snapshot = z
         recipient: position.optional(),
         cue: position,
         item: position,
+        target: position.optional(),
         hash: z.string().regex(/^[a-f0-9]{64}$/),
       })
       .strict()
@@ -63,7 +67,7 @@ const snapshot = z
   )
   .max(64);
 type Stored = z.infer<typeof snapshot>[number];
-type Triple = Pick<StageRelation, 'subject' | 'predicate' | 'object' | 'quote' | 'turns'>;
+type Triple = Pick<StageRelation, 'subject' | 'predicate' | 'object' | 'quote' | 'turns' | 'subjectEntityId' | 'objectEntityId'>;
 const sentences = new Intl.Segmenter('zh', { granularity: 'sentence' });
 const phrase = (s: string) => s.trim().replace(/[。！？.!?]+$/u, '');
 const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -198,12 +202,15 @@ function signer(ctx: Identity, stage: Stage0Result) {
       (!/\p{L}/u.test(cue) || /未|否认|没有|并非|取消|退出|作废|仅供参考|终止合作/u.test(quote))
     )
       return;
+    const target = 'targetProject' in work ? work.targetProject : undefined;
+    const span = target && decisionSpan(f, target, cue, deliverable);
+    if (target && (ctx.promptVersion !== targetVersion || !span)) return;
     const parties: Partial<Record<Role, string>> = {};
-    if ('role' in work) parties[work.role] = subject;
+    if ('role' in work) parties[work.role] = target ?? subject;
     else for (const k of roles) if (work[k]) parties[k] = work[k];
     const values = Object.values(parties);
     if (
-      !values.includes(subject) ||
+      !values.includes(target ?? subject) ||
       new Set(values.map((s) => s.normalize('NFKC').toLowerCase())).size !== values.length
     )
       return;
@@ -219,6 +226,7 @@ function signer(ctx: Identity, stage: Stage0Result) {
     }
     return {
       ...positions,
+      ...(span ? { target: span } : {}),
       hash: digest([
         ctx.workspace,
         ctx.meeting,
@@ -227,6 +235,7 @@ function signer(ctx: Identity, stage: Stage0Result) {
           ? [ctx.promptVersion]
           : []),
         source,
+        ...(target ? [target, f.subjectEntityId ?? null, f.objectEntityId ?? null] : []),
         'role' in work ? work.role : roles.map((k) => parties[k] ?? null),
         cue,
         deliverable,
@@ -261,25 +270,17 @@ export function captureFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fac
     if (f.activity && projectVersions.includes(ctx.promptVersion ?? '') && !f.activity.kind) continue;
     // Explicit identity evidence cannot silently degrade to a name-only
     // claim. The signer independently checks the literal party and role.
-    const { refId, name } = f.subject;
-    if (refId) {
-      const entries = stage.entities.filter((e) => e.ref === refId);
-      const [entry] = entries;
-      const project = 'role' in claim
-        ? claim.role === 'project' || claim.role === 'projectActivity'
-        : claim.project === name;
-      if (
-        !refId.startsWith('E:') ||
-        entries.length !== 1 ||
-        !entry.id ||
-        stage.refMap.entities[refId] !== entry.id ||
-        (entry.name !== name && !entry.aliases.includes(name)) ||
-        (project ? entry.type !== 'project' : entry.type !== 'company' && entry.type !== 'organization')
-      )
-        continue;
-    }
+    const target = f.activity?.targetProject;
+    const project = 'role' in claim
+      ? claim.role === 'project' || (claim.role === 'projectActivity' && !target)
+      : claim.project === f.subject.name;
+    const subjectEntityId = referencedParty(stage, f.subject, project);
+    const objectEntityId = target && typeof f.object !== 'string' ? referencedParty(stage, f.object, true) : null;
+    if (subjectEntityId === undefined || objectEntityId === undefined) continue;
     const row = sign(claim, {
       subject: f.subject.name,
+      subjectEntityId,
+      objectEntityId,
       predicate: f.predicate,
       object: typeof f.object === 'string' ? f.object : f.object.name,
       quote: f.quote,
@@ -335,7 +336,9 @@ export function restoreFactWork(
     if (typeof f.quote !== 'string') return [];
     const hits = rows.flatMap((row) => {
       const parties: Partial<Record<Role, string>> = {};
-      if (row.role) parties[row.role] = f.subject;
+      const targetProject = row.target ? f.quote.slice(...row.target) : undefined;
+      if (row.target && row.role !== 'projectActivity') return [];
+      if (row.role) parties[row.role] = targetProject ?? f.subject;
       else for (const k of roles) if (row[k]) parties[k] = f.quote.slice(...row[k]);
       const cue = f.quote.slice(...row.cue);
       const item = f.quote.slice(...row.item);
@@ -343,7 +346,7 @@ export function restoreFactWork(
         row.role === 'participant' || row.role === 'projectActivity'
           ? activitySchema
               .transform(participation)
-              .safeParse({ kind: row.role === 'projectActivity' ? 'project' : 'client', cue, matter: item })
+              .safeParse({ kind: row.role === 'projectActivity' ? 'project' : 'client', cue, matter: item, targetProject })
           : factWorkSchema.safeParse({
               ...(row.role ? { role: row.role } : parties),
               cue,
@@ -352,7 +355,7 @@ export function restoreFactWork(
       if (!work.success) return [];
       const signed = sign(work.data, f);
       return signed && JSON.stringify(signed) === JSON.stringify(row)
-        ? [{ parties, deliverable: work.data.deliverable, itemStart: row.item[0] }]
+        ? [{ parties, targetProject, deliverable: work.data.deliverable, itemStart: row.item[0] }]
         : [];
     });
     if (hits.length !== 1) return [];
@@ -368,6 +371,7 @@ export function restoreFactWork(
         itemStart: stage.turns[f.turns[0] - 1].text.indexOf(f.quote) + hits[0].itemStart,
         deliverable: hits[0].deliverable,
         ...hits[0].parties,
+        ...(hits[0].targetProject ? { targetProject: true as const } : {}),
       },
     ];
   });

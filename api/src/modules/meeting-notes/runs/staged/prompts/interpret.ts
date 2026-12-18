@@ -11,7 +11,7 @@ import { DECORATOR_FRAGMENTS } from '../../promptTemplates/claudeCliFullPipeline
 import { renderTurn, type Stage0Result } from '../stage0.js';
 import type { ResolvedSkeleton } from '../stage15.js';
 
-export const STAGE3_PROMPT_VERSION = 'stage3@v13';
+export const STAGE3_PROMPT_VERSION = 'stage3@v14';
 
 export type Stage3Branch = 'people' | 'knowledge' | 'tension' | 'meta';
 export const STAGE3_BRANCHES: Stage3Branch[] = ['people', 'knowledge', 'tension', 'meta'];
@@ -76,11 +76,13 @@ const BRANCH_TASK: Record<Stage3Branch, { schema: string; rules: string }> = {
 - facts 是 主体-谓词-宾语 三元组，只收有信息量的事实（数字、关系、状态），主体尽量用主体注册表的 E:xx。
 - activity 或 work 的 quote 取完整原句。长句可只摘一个完整分句，从逗号或分号之后到下一标点之前，保留所有角色、动作与事项。引文须在同一轮里唯一，最多80字。须通读整句及后文，条件未满足、转述、撤销、更正、交接有歧义或无法完整引用时，两项均留空，仍可保留普通事实。
 - activity 与 work 二选一，也可均为空。非交付事实中，subject.name、cue（动作）、matter（具体事项）分别摘自同一分句，连续逐字且不重叠，标单一发言轮次。举例、转述、竞品、背景介绍、待定方案、个人、地名、产品均不能作活动主体。
-- 核对本次实际推进的事项。对每条有原话的决定、承诺或进展，先问原句中谁做了什么。机构参与、项目决定、交付各自成条。普通事实的 activity 和 work 都为 null。下列三条仅示范字段写法，不要抄入结果，轮次改用实际原文编号。
+- 核对本次实际推进的事项。对每条有原话的决定、承诺或进展，先问原句中谁做了什么。机构参与、项目决定、交付各自成条。普通事实的 activity 和 work 都为 null。下列四条仅示范字段写法，不要抄入结果，轮次改用实际原文编号。
 - 机构实际参与本次业务时填 client。不能据此推断交付、付款或项目归属。
 {"subject":{"name":"青禾剧社","refId":null},"predicate":"确认","object":"巡演档期","activity":{"kind":"client","cue":"确认","matter":"巡演档期"},"work":null,"anchorTurns":[1],"quote":"青禾剧社确认了巡演档期。","confidence":0.9}
 - 具名项目本身是主语，且已作出立项、变更、验收等决定时填 project。不能从机构、议题、会议标题或上下文补出项目名。
 {"subject":{"name":"飞羽计划","refId":null},"predicate":"通过","object":"一期预算","activity":{"kind":"project","cue":"通过","matter":"一期预算"},"work":null,"anchorTurns":[1],"quote":"飞羽计划通过了一期预算。","confidence":0.9}
+- 具名机构明确批准或验收某个项目的具体事项时，保留机构作主语。仅此情形在 project 活动中填 targetProject，逐字摘录宾语中完整的项目名，cue 只取原文中的“批准”或“验收”，谓词须含该动作。机构、动作、项目名和具体事项必须在同一分句分别出现。多项目并列、借鉴案例、仅讨论方案、尚待批准或项目身份不明时不填此活动。不要据此另造机构参与或交付。
+{"subject":{"name":"青禾剧社","refId":null},"predicate":"批准","object":"飞羽计划的二期预算","activity":{"kind":"project","targetProject":"飞羽计划","cue":"批准","matter":"二期预算"},"work":null,"anchorTurns":[1],"quote":"青禾剧社批准了飞羽计划的二期预算。","confidence":0.9}
 - 交付只填 work。先读完后文核实纠正、撤销和交接。逐项记录最终有效的交付，保留全部明确角色，主语取其中一个。project 是所属具名项目，provider 是承制或交付的机构，recipient 是接收机构。缺失角色省略，至少有一个角色。角色名、cue（交付动词）和 deliverable（具体交付物，含批次号）须分别逐字摘自该句，互不重叠。谓词和宾语可归纳。同句多项委托也要拆开，两句举证则写两条，不能跨句补全或串用相邻项目和机构。
 {"subject":{"name":"云岬馆","refId":null},"predicate":"接收","object":"光栅板","activity":null,"work":{"project":"灯苇计划","provider":"雪瓦社","recipient":"云岬馆","cue":"接收","deliverable":"光栅板"},"anchorTurns":[1],"quote":"云岬馆接收了雪瓦社为灯苇计划制作的光栅板。","confidence":0.9}
 - 举例、借鉴、背景、转述、条件未满足、撤销、待定方案、个人、类型或角色不清时两项均为 null，不以提及次数替代证据。`,

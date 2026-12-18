@@ -133,3 +133,129 @@ export function topicComparison(topics: (Topic | undefined)[], first: boolean) {
     return { out, check };
   };
 }
+
+type TargetRow = {
+  meeting: string;
+  projects: { id: string; name: string }[];
+  example?: {
+    runId: string;
+    at: string;
+    when: string;
+    speech: string;
+    embedded: { object: string; quote: string }[];
+    objects: ReadonlyMap<string, Set<string>>;
+    targets: { name: string; entity: string; quote: string }[];
+  };
+};
+type GradeInput = Parameters<typeof import('./meeting-stack.js').freezeStack>[0];
+const selection = () => ({ ...counts(), competing: 0 });
+const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
+
+// Measure how much direct project evidence is actually present. A goal,
+// a fact object or their agreement is never a binding instruction.
+export function projectTargets(
+  workspace: string,
+  rows: TargetRow[],
+  topics: (Topic | undefined)[],
+  first: boolean,
+  evidence: import('./meeting-project-gaps.js').GapEvidence,
+) {
+  const delivery = first ? evidence.firstDelivery : evidence.backDelivery;
+  const actions = first ? evidence.teams?.first : evidence.teams?.back;
+  const plans = rows.flatMap(({ meeting, projects, example: d }, i) => {
+    if (!d) return [];
+    const goals = (evidence.agendas ?? [])
+      .filter(
+        (g) => g.meeting === meeting && g.runId === d.runId && g.title && g.at >= d.when && g.at <= d.at,
+      )
+      .map((g) => norm(g.title));
+    const topic = topics[i];
+    if (topic?.at === d.at) goals.push(norm(topic.text));
+    const proofs = (delivery?.get(meeting)?.proofs ?? []).filter(
+      (p) => p.workspace === workspace && p.meeting === meeting && p.at === d.at,
+    );
+    const points = (actions?.get(meeting) ?? []).filter((a) => a.at === d.at);
+    const repeated = d.targets.some((a) =>
+      rows.some((r) => {
+        const b = r.example;
+        if (r.meeting === meeting || !b || (first && b.at >= d.when)) return false;
+        return b.targets.some(
+          (t) =>
+            t.name === a.name &&
+            t.entity === a.entity &&
+            !t.quote.includes(a.quote) &&
+            !a.quote.includes(t.quote),
+        );
+      }),
+    );
+    const picks = projects.flatMap(({ id, name }) => {
+      const n = norm(name);
+      if (n.length < 2 || !d.speech.includes(n)) return [];
+      const goal = goals.some((g) => g.includes(n));
+      const object = d.objects.has(n);
+      const embedded = d.embedded.some((f) => f.object !== n && f.object.includes(n) && f.quote.includes(n));
+      const action = points.some((p) => p.quote.includes(n) && p.statement.includes(n));
+      const delivered = proofs.some((p) => p.project && norm(p.project) === n && norm(p.quote).includes(n));
+      if (!goal && !object && !embedded && !action && !delivered) return [];
+      return [
+        {
+          id,
+          goal,
+          object,
+          embedded,
+          action,
+          delivery: delivered,
+          joint: [goal, object || embedded, action, delivered].filter(Boolean).length >= 2,
+        },
+      ];
+    });
+    return [
+      {
+        meeting,
+        typed: d.targets.length > 0,
+        repeated,
+        commissioned: proofs.some((p) => p.commissioner || p.context),
+        picks,
+      },
+    ];
+  });
+  return (covered: ReadonlyMap<string, unknown>, refs: GradeInput['refs'], deny: GradeInput['deny']) => {
+    const out = {
+      typed: 0,
+      repeated: 0,
+      commissioned: 0,
+      any: 0,
+      goal: selection(),
+      object: selection(),
+      embedded: selection(),
+      action: selection(),
+      delivery: selection(),
+      joint: selection(),
+    };
+    for (const r of plans) {
+      if (covered.has(r.meeting)) continue;
+      if (r.typed) out.typed++;
+      if (r.repeated) out.repeated++;
+      if (r.commissioned) out.commissioned++;
+      if (r.picks.length) out.any++;
+      const truth = refs.filter((a) => a.meetingId === r.meeting && a.kind === 'project');
+      for (const k of ['goal', 'object', 'embedded', 'action', 'delivery', 'joint'] as const) {
+        const choices = r.picks.filter((p) => p[k]);
+        if (!choices.length) continue;
+        const id = choices[0].id;
+        out[k][
+          choices.length > 1
+            ? 'competing'
+            : deny.has(r.meeting + ':' + id)
+              ? 'veto'
+              : !truth.length
+                ? 'unknown'
+                : truth.some((t) => t.scopeId === id)
+                  ? 'hit'
+                  : 'different'
+        ]++;
+      }
+    }
+    return out;
+  };
+}

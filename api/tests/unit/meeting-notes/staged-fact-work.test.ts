@@ -160,7 +160,7 @@ it('reads active Stage facts via the public contract only for the selected succe
         expect(params).toEqual([
           'w',
           ['1'],
-          ['stage3@v8', 'stage3@v9', 'stage3@v10', 'stage3@v11', 'stage3@v12', 'stage3@v13'],
+          ['stage3@v8', 'stage3@v9', 'stage3@v10', 'stage3@v11', 'stage3@v12', 'stage3@v13', 'stage3@v14'],
         ]);
       } else expect(params).toEqual(['w', ['1']]);
       expect(sql).toContain('a.workspace_id=$1');

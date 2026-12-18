@@ -31,7 +31,7 @@ export async function readEvidenceClock(db: SuggestDb, ws: string, ids: string[]
   for (const row of names.rows)
     if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(row.at)) namesAt.set(row.id, row.at);
   const { rows } = await db.query(
-    `SELECT a.id AS meeting,g.title,${utc('g.created_at')} AS at
+    `SELECT a.id AS meeting,g.title,g.run_id::text AS "runId",${utc('g.created_at')} AS at
  FROM mn_agenda_items g JOIN assets a ON a.id=g.meeting_id::text AND a.workspace_id=$1
  WHERE g.workspace_id=$1 AND ${visible} ORDER BY a.id,g.title,g.id`,
     [ws, ids],

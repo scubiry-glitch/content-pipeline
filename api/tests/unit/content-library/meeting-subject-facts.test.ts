@@ -82,3 +82,15 @@ it('checks both Stage endpoints against the local fact and keeps the evidence cl
     expect(sql).toContain(x);
   expect(sql.split('FROM content_facts')[0]).not.toMatch(/e\.(aliases|canonical_name)/);
 });
+
+it('keeps the local object ID for checking typed targets without projecting global names', async () => {
+  const { readStageRelations } = await import(
+    '../../../src/modules/content-library/facts/meetingSubjectFacts.js'
+  );
+  const db = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+  await readStageRelations(db, 'w', ['m']);
+  const [sql, args] = db.query.mock.calls[0];
+  expect(args).toEqual(['w', ['m']]);
+  expect(sql).toContain("f.context->>'objectEntityId'");
+  expect(sql).not.toContain('content_entities');
+});

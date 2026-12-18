@@ -16,7 +16,7 @@ export function verifiedParticipant(
   const name = f.projectActivity ?? f.participant;
   if (!name || !runId || (f.projectActivity && f.participant)) return;
   // The signed activity fixes the original fact and utterance. Only its
-  // subject endpoint can identify the project or institution. A stale link is not
+  // designated endpoint can identify the project or institution. A stale link is not
   // equivalent to a historical fact with no identity.
   const source = relations.filter(
     (x) =>
@@ -27,34 +27,36 @@ export function verifiedParticipant(
   );
   if (source.length !== 1) return;
   const [fact] = source;
-  const entity = fact.subjectEntityId;
-  if (entity != null) {
-    const subjects = endpoints.filter(
+  const side = f.targetProject ? 'object' : 'subject';
+  const entity = f.targetProject ? fact.objectEntityId : fact.subjectEntityId;
+  function verified(side: StageEndpoint['side'], id: string, label: string, project: boolean) {
+    const matches = endpoints.filter(
       (e) =>
-        e.workspaceId === f.workspace &&
-        e.meetingId === f.meeting &&
-        e.id === fact.id &&
-        e.side === 'subject',
+        e.workspaceId === f.workspace && e.meetingId === f.meeting && e.id === fact.id && e.side === side,
     );
-    if (subjects.length !== 1) return;
-    const [e] = subjects;
-    if (
-      !entity ||
-      e.entity !== entity ||
-      (f.projectActivity
-        ? e.entityType !== 'project'
-        : !['company', 'organization'].includes(e.entityType)) ||
-      e.name !== name ||
-      e.quote !== f.quote ||
-      e.createdAt !== fact.createdAt ||
-      e.turns?.length !== 1 ||
-      e.turns[0] !== f.turn
-    )
-      return;
+    if (!id || matches.length !== 1) return false;
+    const [e] = matches;
+    return (
+      e.entity === id &&
+      e.name === label &&
+      (project ? e.entityType === 'project' : ['company', 'organization'].includes(e.entityType)) &&
+      e.quote === f.quote &&
+      e.createdAt === fact.createdAt &&
+      e.turns?.length === 1 &&
+      e.turns[0] === f.turn
+    );
   }
+  if (entity != null && !verified(side, entity, name, !!f.projectActivity)) return;
+  if (
+    f.targetProject &&
+    fact.subjectEntityId != null &&
+    !verified('subject', fact.subjectEntityId, fact.subject, false)
+  )
+    return;
 
   return {
     ...(entity ? { entity } : {}),
+    ...(f.targetProject ? { targetProject: true as const } : {}),
     workspace: f.workspace,
     meeting: f.meeting,
     at: f.at,
@@ -146,6 +148,8 @@ export function pairedParticipants(
         peers.some(
           (b) =>
             a.entity === b.entity &&
+            // Two name-only targets cannot establish a new project on their own.
+            (!a.targetProject || !b.targetProject || !!a.entity) &&
             a.key !== b.key &&
             families.get(a.meeting) !== families.get(b.meeting) &&
             compact(a.quote) !== compact(b.quote) &&

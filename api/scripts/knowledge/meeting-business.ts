@@ -473,6 +473,7 @@ export async function auditBusiness(
           docs: args.docs.map(d => ({ ...d, text: texts.get(d.id)?.text ?? '' })),
         }),
         topics: await readTopicSources(db, ws, ids),
+        agendas: timing.agendas, firstDelivery: timing.firstDelivery, backDelivery: timing.backDelivery,
         registry: timing.deliveryPolicy,
         texts,
         runs: captured,

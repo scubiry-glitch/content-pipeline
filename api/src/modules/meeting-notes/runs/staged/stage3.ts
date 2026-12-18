@@ -383,7 +383,11 @@ export function parseStage3Output(raw: string, branches: Stage3Branch[], ctx: St
       if (!a || !subject || !predicate || !objText) return;
       const work = factWorkSchema.safeParse(it?.work);
       const activity = activitySchema.safeParse(it?.activity);
-      const claim = work.success && it?.activity == null ? { work: work.data }
+      // Invalid supplied IDs must not turn into unlinked evidence when ref()
+      // preserves the ordinary factual text. Only target decisions use the object ID.
+      const badRef = (it?.subject?.refId != null && !subject.refId)
+        || (activity.success && activity.data.targetProject && it?.object?.refId != null && !objRef?.refId);
+      const claim = badRef ? {} : work.success && it?.activity == null ? { work: work.data }
         : it?.work == null && activity.success ? { activity: activity.data } : {};
       out.facts.push({ ...a, ...claim, subject, predicate: predicate.slice(0, 200), object: objText, confidence: clamp(it?.confidence, 0, 1, 0.6) });
     });

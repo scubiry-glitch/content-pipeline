@@ -691,7 +691,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await reconcileTags(db, w);
     expect(await countRoles()).toBe(0);
     // Same evidence lifecycle, distinct roles. v10 had no explicit institution kind.
-    const activityPair = async (kind:'project'|'client', subject:string, subjectEntityId:string, matters:[string,string]) => {
+    const activityPair = async (kind:'project'|'client', subject:string, subjectEntityId:string, matters:[string,string], target=false) => {
       const pair = [randomUUID(),randomUUID()];
       const linked = async () => (await db.query(
         `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
@@ -700,16 +700,24 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       )).rowCount;
       for (const [i,meeting] of pair.entries()) {
         const runId = randomUUID(), matter = matters[i];
-        const quote = subject+'确认了'+matter+'。';
+        const directed = target && i === 1;
+        const quote = directed ? '明远剧场批准了'+subject+'的'+matter+'。' : subject+'确认了'+matter+'。';
         const mixed = kind === 'project' && i === 1;
-        const promptVersion = mixed ? 'stage3@v13' : kind === 'project' ? 'stage3@v12' : 'stage3@v10';
+        const promptVersion = directed ? 'stage3@v14' : mixed ? 'stage3@v13' : kind === 'project' ? 'stage3@v12' : 'stage3@v10';
         const content = mixed ? [
           'Get达人', '📑 智能总结', '尚未整理。', '原文',
           '🟢 说话人1 [00:00:01] 如果有时间再讨论。\n🟣 说话人2 [00:00:02] ' + quote,
         ].join('\n\n') : quote;
-        const fact = {subject,subjectEntityId,predicate:'确认',object:matter,quote,anchorTurns:[mixed ? 5 : 1],confidence:1};
-        const factWork = snapshotFactWork({workspace:w,meeting,runId,promptVersion}, buildStage0({content}), [{
-          ...fact,subject:{name:subject,refId:null},activity:{...(kind==='project'?{kind}:{}),cue:'确认',matter},
+        const fact = {
+          ...(directed ? {subject:'明远剧场', objectEntityId:subjectEntityId, predicate:'批准', object:subject}
+            : {subject,subjectEntityId,predicate:'确认',object:matter}),
+          quote, anchorTurns:[mixed ? 5 : 1],confidence:1,
+        };
+        const stage = buildStage0({content,entities:directed?[{id:subjectEntityId,name:subject,type:kind}]:[]});
+        const factWork = snapshotFactWork({workspace:w,meeting,runId,promptVersion}, stage, [{
+          ...fact,subject:{name:fact.subject,refId:null},
+          object: directed ? {name:subject,refId:'E:01'} : matter,
+          activity:{...(kind==='project'?{kind}:{}),...(directed?{targetProject:subject}:{}),cue:fact.predicate,matter},
         }]);
         expect(factWork.length).toBe(1);
         await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)",[meeting,w,content]);
@@ -738,6 +746,19 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1',[milestones.pair[0]]);
     await reconcileTags(db,w);
     expect(await milestones.linked()).toBe(0);
+
+    const approvalProject = randomUUID();
+    await db.query("INSERT INTO content_entities VALUES($1,'project','潮汐计划','{}')",[approvalProject]);
+    const directed = await activityPair('project','潮汐计划',approvalProject,['一期立项','二期预算'],true);
+    await db.query("UPDATE content_entities SET entity_type='company' WHERE id=$1",[approvalProject]);
+    await reconcileTags(db,w);
+    expect(await directed.linked()).toBe(0);
+    await db.query("UPDATE content_entities SET entity_type='project' WHERE id=$1",[approvalProject]);
+    await reconcileTags(db,w);
+    expect(await directed.linked()).toBe(2);
+    await db.query("UPDATE content_facts SET context=context-'objectEntityId' WHERE asset_id=$1",[directed.pair[1]]);
+    await reconcileTags(db,w);
+    expect(await directed.linked()).toBe(0);
 
     const troupe = randomUUID(), namesake = randomUUID();
     await db.query("INSERT INTO content_entities VALUES($1,'organization','青禾剧社','{}'),($2,'company','青禾剧社','{}')",

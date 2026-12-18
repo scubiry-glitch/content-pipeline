@@ -85,6 +85,7 @@ export type DeliveryProof = {
 export type Participation = Pick<DeliveryProof, 'workspace' | 'meeting' | 'key' | 'at' | 'quote'> & {
   name: string;
   kind?: 'project'; // Absent for institutional activity (v10 onwards).
+  targetProject?: true;
   matter: string;
   entity?: string;
 };
@@ -347,7 +348,7 @@ export async function readDeliveries(
   const relations = roleIds.length
     ? await (await import('../../content-library/index.js')).readStageRelations(db, ws, roleIds)
     : [];
-  if (selected.length < 2 && relations.some((r) => r.subjectEntityId)) {
+  if (selected.length < 2 && relations.some((r) => r.subjectEntityId || r.objectEntityId)) {
     endpoints = await (await import('../../content-library/index.js')).readStageEndpoints(db, ws, roleIds);
   }
   const facts = mandateIds.length ? await readProjectFacts(db, ws, mandateIds) : new Map();
