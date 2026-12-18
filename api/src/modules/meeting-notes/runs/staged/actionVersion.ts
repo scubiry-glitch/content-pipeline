@@ -35,37 +35,45 @@ function digest(ctx: Identity, a: Fields) {
 }
 export function snapshotActions(
   ctx: Identity,
-  sk: Pick<ResolvedSkeleton, 'decisions' | 'commitments'>,
+  sk: Pick<ResolvedSkeleton, 'decisions' | 'commitments'> & Partial<Pick<ResolvedSkeleton, 'openQuestions'>>,
   ids: PersistResult['ids'],
 ) {
   if (!ctx.workspace || !ctx.meeting || !ctx.runId) return [];
   const versions = new Set<string>();
-  for (const node of [...sk.decisions, ...sk.commitments]) {
-    const id = ids[node.localId];
-    const decision = 'title' in node;
-    if (
-      !id?.id ||
-      id.type !== (decision ? 'mn.decision' : 'mn.commitment') ||
-      node.origin ||
-      node.summaryConflict ||
-      !node.quote?.trim() ||
-      !node.anchorTurns.length
-    )
-      continue;
-    const person = decision ? node.proposer : node.owner;
-    const statement = decision ? node.title.slice(0, 500) : node.text;
-    if (!statement?.trim()) continue;
-    versions.add(
-      digest(ctx, {
-        key: id.type + ':' + id.id,
-        statement,
-        quote: node.quote,
-        turns: node.anchorTurns,
-        actor: person?.personId,
-        rawName: person?.name || null,
-      }),
-    );
-  }
+  // A subsequent resolution updates the question row even when the
+  // original wording, owner and quotation remain unchanged.
+  const groups = [
+    ['mn.decision', sk.decisions],
+    ['mn.commitment', sk.commitments],
+    ['mn.question', sk.openQuestions ?? []],
+  ] as const;
+  for (const [type, nodes] of groups)
+    for (const node of nodes) {
+      const id = ids[node.localId];
+      const decision = 'title' in node;
+      if (
+        !id?.id ||
+        id.type !== type ||
+        node.origin ||
+        node.summaryConflict ||
+        !node.quote?.trim() ||
+        !node.anchorTurns.length
+      )
+        continue;
+      const person = decision ? node.proposer : node.owner;
+      const statement = decision ? node.title.slice(0, 500) : node.text;
+      if (!statement?.trim()) continue;
+      versions.add(
+        digest(ctx, {
+          key: id.type + ':' + id.id,
+          statement,
+          quote: node.quote,
+          turns: node.anchorTurns,
+          actor: person?.personId,
+          rawName: person?.name || null,
+        }),
+      );
+    }
   return [...versions].sort();
 }
 

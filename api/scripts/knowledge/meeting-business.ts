@@ -97,6 +97,7 @@ export async function auditBusiness(
     | 'material-link'
     | 'action-control'
     | 'assignment-control'
+    | 'followup'
     | 'witness-transfer'
     | 'original-clients'
     | 'unseen'
@@ -213,7 +214,7 @@ export async function auditBusiness(
   const banned = (s: { name: string; kind: string }) =>
     blocked.some((x) => x.role === s.kind && norm(x.name) === norm(s.name));
   for (const s of scopes) if (banned(s)) s.status = 'blocked';
-  const blind = methodsOnly === 'material-link' || methodsOnly === 'assignment-control' || methodsOnly === 'action-control' || methodsOnly === 'witness-transfer' || methodsOnly === 'original-clients' || methodsOnly === 'unseen' || methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
+  const blind = methodsOnly === 'material-link' || methodsOnly === 'followup' || methodsOnly === 'assignment-control' || methodsOnly === 'action-control' || methodsOnly === 'witness-transfer' || methodsOnly === 'original-clients' || methodsOnly === 'unseen' || methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
   if (blind && !validation) throw Error('feedback-free replay requires validation');
   const loadFeedback = async () => readReplayFeedback(db, ws);
   const { refs, deny, hasEvents } = blind
@@ -259,7 +260,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'material-link', 'action-control', 'assignment-control', 'witness-transfer', 'original-clients', 'unseen', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'material-link', 'action-control', 'assignment-control', 'followup', 'witness-transfer', 'original-clients', 'unseen', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -378,7 +379,7 @@ export async function auditBusiness(
         const { readSources } = await import('./meeting-reference-sources.js');
         return { ...await loadFeedback(), sources: await readSources(db, ws, ids) };
       };
-      if (methodsOnly === 'witness-transfer' || methodsOnly === 'assignment-control' || methodsOnly === 'action-control' || methodsOnly === 'material-link') {
+      if (methodsOnly === 'witness-transfer' || methodsOnly === 'followup' || methodsOnly === 'assignment-control' || methodsOnly === 'action-control' || methodsOnly === 'material-link') {
         const { transferReport } = await import('./meeting-witness-transfer.js');
         const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
         const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
@@ -388,13 +389,23 @@ export async function auditBusiness(
           ...args, runs: captured, triggers: memoryTriggers!,
           docs: args.docs.map(d => ({ ...d, family: groups.get(d.id), text: raw.get(d.id)?.text ?? '' })),
         };
-        if (methodsOnly === 'assignment-control' || methodsOnly === 'action-control' || methodsOnly === 'material-link') {
+        if (methodsOnly === 'followup' || methodsOnly === 'assignment-control' || methodsOnly === 'action-control' || methodsOnly === 'material-link') {
           const { actionControl } = await import('./meeting-action-control.js');
           const { readSeriesActivity } = await import('../../src/modules/meeting-notes/scope/organizationSeries.js');
           const study = { ...sample, actions: await readSeriesActivity(db, ws, ids) };
           if (methodsOnly === 'material-link') {
             const { materialReport, readCitations } = await import('./meeting-reference-sources.js');
             return materialReport(study, await readCitations(db, ws), loadFeedback);
+          }
+          if (methodsOnly === 'followup') {
+            const { readAssignmentPeople } = await import('./meeting-assignment-control.js');
+            const { readTimelineDates } = await import('../../src/modules/meeting-notes/scope/projectTimeline.js');
+            const { readEvolution } = await import('./meeting-evolution.js');
+            const { readQuestions, followupReport } = await import('./meeting-followup.js');
+            const people = await readAssignmentPeople(db, ws, study.actions);
+            const { days } = await readTimelineDates(db, ws, ids);
+            const actions = [...study.actions, ...await readQuestions(db, ws, ids)];
+            return followupReport({ ...study, people, days, actions }, () => readEvolution(db, ws, ids), loadFeedback);
           }
           if (methodsOnly === 'assignment-control') {
             if (!modelRoot) throw Error('assignment control requires a local encoder');

@@ -302,6 +302,7 @@ async function main() {
       ['--material-link', 'material-link'],
       ['--action-control', 'action-control'],
       ['--assignment-control', 'assignment-control'],
+      ['--followup', 'followup'],
       ['--witness-transfer', 'witness-transfer'],
       ['--reference-sources', 'reference-sources'],
       ['--activity-replay', 'activity-replay'],

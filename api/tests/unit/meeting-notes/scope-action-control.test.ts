@@ -1,3 +1,5 @@
+import { snapshotActions } from '../../../src/modules/meeting-notes/runs/staged/actionVersion.js';
+import { followupReport } from '../../../scripts/knowledge/meeting-followup.js';
 import {
   assignmentReport,
   type AssignmentInput,
@@ -534,4 +536,123 @@ it('fixes equal exposure by turn distance before comparing task similarity', asy
   expect(first.swapped.assisted.project.conflict).toBe(1);
   expect(first.hidden.assisted.project.conflict).toBe(1);
   expect(first.reach.pairs).toBe(2);
+});
+
+function continuation() {
+  const x = sample();
+  const item = '机房改造消防设备安装清单如何验收';
+  const sibling = '机房改造消防设备应急照明如何维护';
+  x.docs[0].text = item + '？\n\n' + sibling + '？';
+  x.actions = [item, sibling].map((quote, i) => ({
+    ...action,
+    key: 'mn.question:' + i,
+    turns: [i + 1],
+    quote,
+    statement: quote,
+  }));
+  return {
+    ...x,
+    people: [],
+    days: new Map([
+      ['a', '2025-02-01'],
+      ['b', '2025-02-03'],
+    ]),
+  };
+}
+function follow(
+  x: AssignmentInput & { days: Map<string, string> },
+  deny: string[] = [],
+  to = 'mn.question:0',
+) {
+  return followupReport(
+    x,
+    async () => ({
+      nodes: x.actions.map((a) => ({ workspace, meeting: a.meeting, key: a.key, at: '12' })),
+      edges: [
+        {
+          workspace,
+          meeting: 'b',
+          id: 'edge',
+          from: 'mn.meeting:b',
+          to,
+          rel: 're_raises',
+          layer: 'L2',
+          at: '30',
+          quote: '查完了消防设备安装清单',
+          turns: [1],
+        },
+      ],
+    }),
+    async () => ({ refs: [ref, { ...ref, meetingId: 'b' }], deny: new Set(deny) }),
+  );
+}
+it('retrieves one earlier question from original speech without an owner and audits the exact item separately', async () => {
+  const x = continuation();
+  const r = await follow(x);
+  expect(r.first.distinct).toMatchObject({
+    selected: 1,
+    withoutActor: 1,
+    related: { same: 1 },
+    direct: { project: { hit: 1 } },
+    audit: { eligible: 1, exact: 1, siblings: 1 },
+  });
+  const other = await follow(x, [], 'mn.question:1');
+  expect(other.first.distinct.audit).toMatchObject({ exact: 0, siblingInstead: 1 });
+  expect(other.first.distinct.direct).toEqual(r.first.distinct.direct);
+  expect((await follow(x, ['a:p'])).back.distinct.direct.covered).toBe(0);
+  expect(JSON.stringify(r)).not.toMatch(/机房|清单|mn.question/);
+});
+it('rejects duplicate meetings, hidden responses, copied questions and ties, with time and baseline gates', async () => {
+  const x = continuation();
+  x.runs[0].at = '21';
+  const late = await follow(x);
+  expect(late.first.distinct.selected).toBe(0);
+  expect(late.back.distinct.selected).toBe(1);
+  for (const patch of [
+    { family: 'one' },
+    { text: '<!--' + target.text + '-->' },
+    { text: x.actions[0].quote },
+    { text: '今天查完了消防设备。' },
+  ]) {
+    const y = continuation();
+    Object.assign(y.docs[1], patch);
+    expect((await follow(y)).back.distinct.selected).toBe(0);
+  }
+  x.base.back.push({ meeting: 'b', scope: 'p' });
+  expect((await follow(x)).back.distinct.selected).toBe(0);
+});
+it('keeps later state changes out of historical predictions and audits current item and project independently', async () => {
+  const x = continuation();
+  for (const a of x.actions) a.changed = '29';
+  const r = await follow(x);
+  expect(r.first.all.selected).toBe(0);
+  expect(r.back.all.selected).toBe(0);
+  expect(r.current.all.audit).toMatchObject({ eligible: 1, exact: 1, project: { same: 1 } });
+  expect(r.current.all.direct.project.hit).toBe(1);
+  const { quote } = x.actions[0];
+  x.runs[0].actionVersions = snapshotActions(
+    first,
+    {
+      decisions: [],
+      commitments: [],
+      openQuestions: [
+        {
+          localId: 'Q1',
+          text: quote,
+          quote,
+          category: 'operational',
+          anchorTurns: [1],
+          owner: null,
+        },
+      ],
+    },
+    { Q1: { type: 'mn.question', id: '0' } },
+  );
+  const preserved = await follow(x);
+  expect(preserved.first.all.audit.exact).toBe(1);
+  expect(preserved.back.all.direct.project.hit).toBe(1);
+  x.actions[0].rawName = '另一个人';
+  expect((await follow(x)).first.all.selected).toBe(0);
+  x.actions[0].turns = [2];
+  expect((await follow(x)).current.all.audit.eligible).toBe(0);
 });

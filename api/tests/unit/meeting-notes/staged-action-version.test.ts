@@ -119,3 +119,32 @@ it('preserves provenance across status updates only while every original field i
     expect(check({}, { created: '3' }).size).toBe(0);
   }
 });
+it('retains original question evidence across resolution, never borrowing a commitment version', () => {
+  const question = {
+    localId: 'Q1',
+    text: action,
+    quote: action,
+    anchorTurns: [1],
+    category: 'operational' as const,
+    owner: null,
+  };
+  const sk = { ...skeleton(), openQuestions: [question] };
+  const nodes = { ...ids, Q1: { type: 'mn.question', id: 'node' } };
+  const versions = snapshotActions(identity, sk, nodes);
+  const q = { ...row, key: 'mn.question:node', actor: null, rawName: null };
+  expect(versions).toHaveLength(3);
+  expect(versions).toEqual(expect.arrayContaining(actionVersions));
+  expect(matchesAction({ ...run, actionVersions: versions }, q)).toBe(true);
+  expect(matchesAction(run, q)).toBe(false);
+  expect(matchesAction({ ...run, actionVersions: versions }, { ...q, statement: '更改后的问题' })).toBe(
+    false,
+  );
+  expect(snapshotActions(identity, sk, { ...ids, Q1: ids.C1 })).toEqual(actionVersions);
+  expect(
+    snapshotActions(
+      identity,
+      { ...sk, openQuestions: [{ ...question, summaryConflict: { quote, note: '冲突' } }] },
+      nodes,
+    ),
+  ).toEqual(actionVersions);
+});

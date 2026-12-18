@@ -108,7 +108,7 @@ function top(list: Link[]) {
     return { ...best, project: undefined };
   return best;
 }
-function assignmentTrial(
+export function assignedActions(
   x: AssignmentInput,
   records: Recorded[],
   first: boolean,
@@ -118,16 +118,6 @@ function assignmentTrial(
   const people = new Map<string, Person | null>();
   for (const p of x.people)
     if (p.workspace === x.workspace && p.id) people.set(p.id, people.has(p.id) ? null : p);
-  const pass = first ? 'first' : 'back';
-  const empty = {
-    workspace: x.workspace,
-    docs: x.docs,
-    catalog: x.catalog,
-    roots: new Set<string>(),
-    refs: [],
-    deny: new Set<string>(),
-  };
-  const frozen = freezeStack(empty, [{ name: 'base', rows: x.base[pass] }], first);
   const pool = new Map<string, Point[]>();
   const roles = new Map<string, Set<string>>();
   for (const { a, at, turn } of records) {
@@ -169,6 +159,26 @@ function assignmentTrial(
     if (rows.length) pool.set(id, rows);
     else pool.delete(id);
   }
+  return pool;
+}
+function assignmentTrial(
+  x: AssignmentInput,
+  records: Recorded[],
+  first: boolean,
+  vectors?: Map<Activity, number[]>,
+) {
+  const docs = new Map(x.docs.filter((d) => d.workspace === x.workspace).map((d) => [d.id, d]));
+  const pass = first ? 'first' : 'back';
+  const empty = {
+    workspace: x.workspace,
+    docs: x.docs,
+    catalog: x.catalog,
+    roots: new Set<string>(),
+    refs: [],
+    deny: new Set<string>(),
+  };
+  const frozen = freezeStack(empty, [{ name: 'base', rows: x.base[pass] }], first);
+  const pool = assignedActions(x, records, first, vectors);
   const choices: Record<Mode, Map<string, Link>> = {
     anyOwner: new Map(),
     singleOrTeam: new Map(),
