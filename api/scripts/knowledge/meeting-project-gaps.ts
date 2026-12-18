@@ -50,13 +50,21 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
   );
   const locate = activityLocator(x.texts.get(doc.id)?.text ?? '');
   const entities = new Set<string>();
+  const objects = new Map<string, Set<string>>();
   const claims: string[] = [],
     quotes: string[] = [];
   for (const f of facts) {
     const hit = locate(f.quote, f.turns);
     if (!hit) continue;
     claims.push(norm([f.subject, f.predicate, f.object].join('\n')));
-    quotes.push(norm(f.quote));
+    const quote = norm(f.quote);
+    quotes.push(quote);
+    const item = norm(f.object);
+    if (item.length >= 2 && /\p{L}/u.test(item) && quote.includes(item) && item !== norm(f.subject)) {
+      const spans = objects.get(item) ?? new Set<string>();
+      spans.add(quote);
+      objects.set(item, spans);
+    }
     const subjects = x.endpoints.filter(
       (e) =>
         e.workspaceId === doc.workspace && e.meetingId === doc.id && e.id === f.id && e.side === 'subject',
@@ -99,6 +107,7 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
       ),
     speech,
     entities,
+    objects,
     claims: claims.join('\n'),
     quotes: quotes.join('\n'),
   };
@@ -111,7 +120,7 @@ type Row = {
   projects: Project[];
   example?: Example;
   named?: string;
-  pool?: { source: string; shared: boolean }[];
+  pool?: { source: Example; shared: boolean }[];
   uploads?: string[];
   intake?: Neighbor;
   speech?: Neighbor;
@@ -171,7 +180,7 @@ function retrieve(
     // The contrast changes only when an earlier upload's first run must
     // have finished. Never move the directory or upload cutoff.
     const rank = (out: Row, eligible: typeof peers) => {
-      out.pool = eligible.map((p) => ({ source: p.t.id, shared: p.common }));
+      out.pool = eligible.map((p) => ({ source: p.t, shared: p.common }));
       const ranked = eligible.map((p) => ({ ...p, shared: p.common ? p.stage : 0 }));
       for (const k of ['speech', 'stage', 'shared'] as const) {
         const [top, runner] = ranked.sort((l, r) => r[k] - l[k]);
@@ -192,6 +201,29 @@ function retrieve(
   return { rows, completion };
 }
 
+// Retrospective only. Even when the right prior meetings are given, the
+// project and a repeated object may appear in completely different facts.
+function traceSource(d: Example, target: Project, sources: Example[]) {
+  const project = norm(target.name);
+  const items = [...d.objects].filter(([k]) => !project.includes(k) && !k.includes(project));
+  const flags = { spoken: false, quoted: false, literal: false, object: false, both: false, joint: false };
+  for (const s of sources) {
+    const spoken = includes(s.speech, target);
+    flags.spoken ||= spoken;
+    flags.quoted ||= includes(s.quotes, target);
+    for (const [item, current] of items) {
+      flags.literal ||= s.speech.includes(item);
+      for (const quote of s.objects.get(item) ?? []) {
+        if (current.has(quote)) continue;
+        flags.object = true;
+        flags.both ||= spoken;
+        flags.joint ||= includes(quote, target);
+      }
+    }
+  }
+  return flags;
+}
+
 const comparison = () => ({ retrieved: 0, same: 0, different: 0, unnamedSame: 0, unnamedDifferent: 0 });
 const gradeName = () => ({ hit: 0, conflict: 0, unknown: 0, veto: 0 });
 
@@ -204,6 +236,7 @@ function score(rows: Row[], covered: ReadonlyMap<string, unknown>, refs: Input['
     evidence: { unproven: 0, missingStored: 0, laterFacts: 0, unlocated: 0, anchored: 0, entity: 0 },
     reference: { none: 0, ambiguous: 0, late: 0, available: 0 },
     names: { quoted: 0, statedOnly: 0, spokenOnly: 0, absent: 0 },
+    trace: { spoken: 0, quoted: 0, literal: 0, object: 0, both: 0, joint: 0 },
     pool: { anchored: 0, sameProject: 0, unnamed: 0, shared: 0 },
     intake: { ...comparison(), sameProject: 0, alsoAnchored: 0 },
     intakeName: gradeName(),
@@ -254,11 +287,17 @@ function score(rows: Row[], covered: ReadonlyMap<string, unknown>, refs: Input['
     if (target && d.claims) {
       result.pool.anchored++;
       const possible = row.pool?.filter((p) => {
-        const origin = projectRefs(p.source);
+        const origin = projectRefs(p.source.id);
         return origin.size === 1 && origin.has(target.id);
       });
       if (possible?.length) {
         result.pool.sameProject++;
+        const flags = traceSource(
+          d,
+          target,
+          possible.map((p) => p.source),
+        );
+        for (const key of Object.keys(flags) as (keyof typeof flags)[]) if (flags[key]) result.trace[key]++;
         if (!includes(d.speech, target)) result.pool.unnamed++;
         if (possible.some((p) => p.shared)) result.pool.shared++;
       }
@@ -324,13 +363,13 @@ export function prepareGaps(
     const result = score(initial ? first.rows : back.rows, covered, refs, deny);
     let completion;
     if (initial) {
-      const { pool, speech, stage, shared, sourceName, agreement } = score(
+      const { pool, trace, speech, stage, shared, sourceName, agreement } = score(
         first.completion,
         covered,
         refs,
         deny,
       );
-      completion = { pool, speech, stage, shared, sourceName, agreement };
+      completion = { pool, trace, speech, stage, shared, sourceName, agreement };
     }
     return { ...result, completion };
   };

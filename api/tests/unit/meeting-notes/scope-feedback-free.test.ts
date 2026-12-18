@@ -261,7 +261,9 @@ function gapInput() {
     })),
   };
   const refs = x.docs.map((d) => ({ meetingId: d.id, scopeId: '0', kind: 'project' }));
-  return { x, evidence, refs };
+  const replay = (denied: string[] = []) =>
+    feedbackFreeReport(x, async () => ({ refs, deny: new Set(denied) }), evidence);
+  return { x, evidence, refs, replay };
 }
 it('separates locating similar prior work from recognizing the project, without borrowing later labels', async () => {
   const { x, evidence, refs } = gapInput();
@@ -280,6 +282,7 @@ it('separates locating similar prior work from recognizing the project, without 
     reference: { available: 1 },
     evidence: { anchored: 1, entity: 1 },
     names: { absent: 1 },
+    trace: { spoken: 1, quoted: 0, literal: 1, object: 0, both: 0, joint: 0 },
     speech: { same: 1 },
     stage: { same: 1 },
     shared: { same: 1 },
@@ -289,10 +292,10 @@ it('separates locating similar prior work from recognizing the project, without 
   expect(JSON.stringify(report)).not.toMatch(/甲计划|青禾集团|图纸|company-id/);
 });
 it('does not substitute later runs for a missing fact, count same-family sources, or turn vetoes into alternative picks', async () => {
-  const { x, evidence, refs } = gapInput();
+  const { evidence, replay } = gapInput();
   evidence.facts[1].runId = 'superseding';
   evidence.runs[0].at = '5';
-  const result = await feedbackFreeReport(x, async () => ({ refs, deny: new Set(['now:0']) }), evidence);
+  const result = await replay(['now:0']);
   expect(result.first.gaps).toMatchObject({
     blank: 1,
     reference: { none: 1 },
@@ -303,12 +306,12 @@ it('does not substitute later runs for a missing fact, count same-family sources
   expect(result.first.earliest.covered).toBe(2);
 });
 it('audits late directories and hidden quotes without using the latest title or current alias as a first-pass name', async () => {
-  const { x, evidence, refs } = gapInput();
+  const { x, evidence, replay } = gapInput();
   x.base.first[0] = { meeting: 'old', scope: '1' };
   x.catalog[0].createdAt = '4';
   x.catalog[0].aliases = ['青禾集团'];
   evidence.texts.set('now', { text: '<!--青禾集团明天交付桥梁图纸。甲计划-->' });
-  const report = await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), evidence);
+  const report = await replay();
   expect(report.first.gaps).toMatchObject({
     reference: { late: 1 },
     evidence: { unlocated: 1 },
@@ -322,50 +325,76 @@ it('audits late directories and hidden quotes without using the latest title or 
 });
 
 it('measures whether any same-project fact source existed before ranking without feeding it into retrieval', async () => {
-  const { x, evidence, refs } = gapInput();
-  const load = async () => ({ refs, deny: new Set<string>() });
-  const before = await feedbackFreeReport(x, load, evidence);
+  const { evidence, refs, replay } = gapInput();
+  const before = await replay();
   expect(before.first.gaps?.pool).toMatchObject({ anchored: 1, sameProject: 1, unnamed: 1, shared: 1 });
   refs[0].scopeId = '1';
-  const changed = await feedbackFreeReport(x, load, evidence);
+  const changed = await replay();
   expect(changed.first.gaps?.pool).toMatchObject({ anchored: 1, sameProject: 0, shared: 0 });
   expect(changed.first.gaps?.shared).toMatchObject({ different: 1, retrieved: 1 });
   expect(changed.first.gaps?.sourceName.hit).toBe(1);
+  expect(changed.first.gaps?.trace.spoken).toBe(0);
   expect(changed.back.gaps?.pool.sameProject).toBe(1);
   evidence.endpoints[0].workspaceId = 'foreign';
-  const restricted = await feedbackFreeReport(x, load, evidence);
+  const restricted = await replay();
   expect(restricted.first.gaps?.shared.retrieved).toBe(0);
   expect(restricted.first.gaps?.stage.retrieved).toBe(1);
 });
 it('reports a later surviving version without using it to reconstruct first-run facts', async () => {
-  const { x, evidence, refs } = gapInput();
+  const { evidence, replay } = gapInput();
   evidence.runs[1].last = false;
   evidence.runs.push({ ...evidence.runs[1], first: false, last: true, runId: 'newer', at: '8' });
   evidence.facts[1].runId = 'newer';
   evidence.facts[1].createdAt = '7';
-  const report = await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), evidence);
+  const report = await replay();
   expect(report.first.gaps?.evidence).toMatchObject({ missingStored: 1, laterFacts: 1, anchored: 0 });
   expect(report.back.gaps?.evidence).toMatchObject({ anchored: 1, missingStored: 0, laterFacts: 0 });
 });
 
 it('separates prior uploaded speech from completed Stage work without consulting later analyses', async () => {
-  const { x, evidence, refs } = gapInput();
-  const load = async () => ({ refs, deny: new Set<string>() });
+  const { x, evidence, replay } = gapInput();
   evidence.runs[0].at = '4';
-  const report = await feedbackFreeReport(x, load, evidence);
+  const report = await replay();
   expect(report.first.gaps?.intake).toMatchObject({ sameProject: 1, alsoAnchored: 1, same: 1, retrieved: 1 });
   expect(report.first.gaps?.pool.sameProject).toBe(0);
   expect(report.first.gaps?.intakeName.hit).toBe(1);
   expect(report.first.gaps?.completion).toMatchObject({
     pool: { sameProject: 1 },
+    trace: { spoken: 1 },
     stage: { same: 1 },
     shared: { same: 1 },
   });
+  expect(report.first.gaps?.trace.spoken).toBe(0);
   evidence.runs[0].at = '41';
-  expect((await feedbackFreeReport(x, load, evidence)).first.gaps?.completion?.pool.sameProject).toBe(0);
+  expect((await replay()).first.gaps?.completion?.pool.sameProject).toBe(0);
   expect(report.back.gaps?.completion).toBeUndefined();
   evidence.runs.shift();
-  expect((await feedbackFreeReport(x, load, evidence)).first.gaps?.intake).toEqual(report.first.gaps?.intake);
+  expect((await replay()).first.gaps?.intake).toEqual(report.first.gaps?.intake);
   x.docs[0].when = '4';
-  expect((await feedbackFreeReport(x, load, evidence)).first.gaps?.intake.retrieved).toBe(0);
+  expect((await replay()).first.gaps?.intake.retrieved).toBe(0);
+});
+
+it('checks project and object in the same quoted source without stitching unrelated facts together', async () => {
+  const { evidence, replay } = gapInput();
+  const fact = evidence.facts[0];
+  const source = (quote: string) => {
+    fact.quote = quote;
+    evidence.texts.set('old', { text: quote + '。甲计划已完成验收。' });
+  };
+  const sameSource = { spoken: 1, quoted: 1, literal: 1, object: 1, both: 1 };
+  source('甲计划收到青禾集团的桥梁图纸');
+  expect((await replay()).first.gaps?.trace).toEqual({ ...sameSource, joint: 1 });
+  source('青禾集团已交付桥梁图纸');
+  evidence.facts.push({
+    ...fact,
+    id: 'other',
+    predicate: '完成',
+    object: '甲计划',
+    quote: '甲计划已完成验收',
+  });
+  expect((await replay()).first.gaps?.trace).toEqual({ ...sameSource, joint: 0 });
+  const quote = '青禾集团已完成甲计划';
+  evidence.texts.set('now', { text: quote });
+  Object.assign(evidence.facts[1], { quote, object: '甲计划' });
+  expect((await replay()).first.gaps?.trace).toMatchObject({ spoken: 1, literal: 0, object: 0 });
 });
