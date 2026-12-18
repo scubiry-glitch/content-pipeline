@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Maximize2, Minimize2, Minus, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Evolution, StoryNode } from './storiesApi';
-import { EvolutionOverview } from './EvolutionOverview';
+import { EvolutionOverview, type OverviewPosition } from './EvolutionOverview';
 import { EventFlow, category, day, neighborhood, relation, transcript } from './EvolutionRelations';
 import './evolution-map.css';
 
@@ -33,8 +33,7 @@ export function EvolutionMap({
   const { phases, links, spine = [] } = evolution;
   const nodes = useMemo(() => new Map(members.map((m) => [m.key, m])), [members]);
   const phasesByKey = useMemo(
-    () =>
-      new Map(phases.flatMap((p, i) => p.ids.map((id) => [id, p.start ? '阶段 ' + (i + 1) : '日期待补'] as const))),
+    () => new Map(phases.flatMap((p, i) => p.ids.map((id) => [id, p.start ? '阶段 ' + (i + 1) : '日期待补'] as const))),
     [phases],
   );
   const root = nodes.get(evolution.focus ?? phases[0]?.lead) ?? members[0];
@@ -44,7 +43,10 @@ export function EvolutionMap({
   const [list, setList] = useState<'全部' | '主链' | '本阶段重点'>('全部');
   const [limit, more] = useState(40);
   const [full, expand] = useState(false);
-  const [zoom, scale] = useState(100);
+  const overviewScale = useState(100);
+  const localScale = useState(100);
+  const [zoom, scale] = overview ? overviewScale : localScale;
+  const position = useRef<OverviewPosition | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (typeof window === 'undefined' || (!full && query === null)) return;
@@ -56,9 +58,7 @@ export function EvolutionMap({
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [full, query]);
-  useEffect(() => {
-    scale(100);
-  }, [scene]);
+
   if (!center) return null;
   const { before, after } = neighborhood(center.key, links, nodes, phasesByKey);
   const phase = phases.find((p) => p.ids.includes(center.key));
@@ -80,6 +80,7 @@ export function EvolutionMap({
     canvas.current?.scrollTo?.(0, 0);
   }
   function reset() {
+    position.current = null;
     scale(100);
     remember([]);
     onSelect(memberKey(root));
@@ -143,12 +144,7 @@ export function EvolutionMap({
         <button type="button" aria-label="复位" title="回到关键事件" onClick={reset}>
           {zoom === 100 ? <RotateCcw size={14} /> : zoom + '%'}
         </button>
-        <button
-          type="button"
-          aria-label="放大"
-          disabled={zoom >= 200}
-          onClick={() => scale(zoom + 25)}
-        >
+        <button type="button" aria-label="放大" disabled={zoom >= 200} onClick={() => scale(zoom + 25)}>
           <Plus size={14} />
         </button>
         <button type="button" aria-label={full ? '退出全屏' : '全屏'} onClick={() => expand(!full)}>
@@ -208,6 +204,7 @@ export function EvolutionMap({
           phase={scene === 'phase' ? phase : undefined}
           center={center}
           zoom={zoom}
+          position={position}
           pick={move}
           openPhase={(n) => {
             move(n);

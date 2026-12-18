@@ -1,9 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { EvolutionDots } from './EvolutionDots';
 import { Link } from 'react-router-dom';
 import { buildPanorama, type MapPoint, type Edge } from './evolutionPanorama';
 import { category, day, relation, transcript } from './EvolutionRelations';
 import type { Evolution, StoryNode } from './storiesApi';
 import './evolution-overview.css';
+
+export type OverviewPosition = { scope: string; zoom: number; x: number; y: number; track: number; strip: number };
 
 type Props = {
   members: StoryNode[];
@@ -11,6 +14,7 @@ type Props = {
   phase?: Evolution['phases'][number];
   center: StoryNode;
   zoom: number;
+  position: React.MutableRefObject<OverviewPosition | null>;
   pick: (n: StoryNode) => void;
   openPhase: (n: StoryNode) => void;
   local: () => void;
@@ -111,17 +115,55 @@ export function EvolutionOverview(props: Props) {
   return <OverviewContent key={props.phase?.id ?? props.phase?.lead ?? 'all'} {...props} />;
 }
 
-function OverviewContent({ members, model, phase, center, zoom, pick, openPhase, local }: Props) {
+function OverviewContent({ members, model, phase, center, zoom, position, pick, openPhase, local }: Props) {
   const map = useMemo(() => buildPanorama(members, model, phase), [members, model, phase]);
   const { columns, remaining, isolated } = map;
   const [allGroups, showGroups] = useState(false);
   const [loose, showLoose] = useState(!map.edges.length);
   const [count, more] = useState(20);
   const viewport = useRef<HTMLDivElement>(null);
+  const scope = phase?.id ?? phase?.lead ?? 'all';
+  const mounted = useRef(false);
+  const dots = zoom < 150;
+  // 退出时同步记录实际位置。触屏滑动后立即点入局部，最后一次 scroll 事件可能尚未触发。
   useLayoutEffect(() => {
     const box = viewport.current;
+    if (!box) return;
+    return () => {
+      position.current = {
+        scope,
+        zoom,
+        x: box.scrollLeft,
+        y: box.scrollTop,
+        track: box.querySelector('.ep-track')?.scrollLeft ?? 0,
+        strip: box.querySelector('.ed-spine')?.scrollLeft ?? 0,
+      };
+    };
+  }, [scope, zoom, position]);
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    if (!box) return;
+    const previous = position.current;
+    if (!mounted.current) {
+      mounted.current = true;
+      if (previous && previous.scope === scope && previous.zoom === zoom) {
+        box.scrollLeft = previous.x;
+        box.scrollTop = previous.y;
+        const track = box.querySelector('.ep-track');
+        const strip = box.querySelector('.ed-spine');
+        if (track) track.scrollLeft = previous.track;
+        if (strip) strip.scrollLeft = previous.strip;
+        return;
+      }
+      if (dots) return;
+    }
+    if (dots && zoom === 100) {
+      box.scrollTop = 0;
+      box.scrollLeft = 0;
+    }
+
     const node = box?.querySelector('[aria-pressed="true"]');
-    if (!node || !box) return;
+    if (!node) return;
     const rect = node.getBoundingClientRect(),
       bounds = box.getBoundingClientRect();
     const track = node.closest('.ep-track');
@@ -130,15 +172,17 @@ function OverviewContent({ members, model, phase, center, zoom, pick, openPhase,
       if (rect.left < frame.left || rect.right > frame.right)
         track.scrollLeft += rect.left - frame.left + (rect.width - track.clientWidth) / 2;
     }
+    if (dots && (rect.left < bounds.left || rect.right > bounds.right))
+      box.scrollLeft += rect.left - bounds.left + (rect.width - box.clientWidth) / 2;
     if (rect.top < bounds.top || rect.bottom > bounds.bottom)
       box.scrollTop += rect.top - bounds.top + (rect.height - box.clientHeight) / 2;
-  }, [zoom, center.key]);
+  }, [zoom, center.key, dots, scope, position]);
 
   const active = map.nodes.find((p) => p.key === center.key);
   const outside = map.nodes.filter((p) => p.external).length;
   const name = (index: number) =>
     model.phases[index]?.start ? '阶段 ' + String(index + 1).padStart(2, '0') : '日期待补';
-  const depth = 1 + Math.max(0, Math.floor((zoom - 100) / 25));
+  const depth = 1 + Math.max(0, Math.floor((zoom - 150) / 25));
   const visible = remaining.slice(0, allGroups ? remaining.length : depth + 1);
   const selectedGroup = remaining.find((group) => group.some((e) => e.from === active || e.to === active));
   if (selectedGroup && !visible.includes(selectedGroup)) visible[visible.length - 1] = selectedGroup;
@@ -195,9 +239,7 @@ function OverviewContent({ members, model, phase, center, zoom, pick, openPhase,
         <span>
           {map.edges.length} 条关系 · {isolated.length} 件未关联{outside > 0 && ' · ' + outside + ' 件跨段引用'}
         </span>
-        {!!map.edges.length && (
-          <span>{columns.length > 2 && <span className="ep-hint">左右滑动 · </span>}点关系查原话</span>
-        )}
+        {!!map.edges.length && <span>{dots ? '点事件看局部 · 放大看卡片' : '点关系查原话'}</span>}
       </div>
       {phase && !!phase.basis?.length && (
         <details className="ep-basis">
@@ -214,7 +256,7 @@ function OverviewContent({ members, model, phase, center, zoom, pick, openPhase,
           })}
         </details>
       )}
-      {!phase && model.phases.length > 1 && (
+      {!phase && (!dots || !columns.length) && model.phases.length > 1 && (
         <div className="ep-phases">
           {model.phases.map((p, i) => {
             const lead = members.find((m) => m.key === p.lead);
@@ -235,7 +277,21 @@ function OverviewContent({ members, model, phase, center, zoom, pick, openPhase,
         </div>
       )}
       <div className="ep-window" ref={viewport}>
-        {!!columns.length && (
+        {dots && !!columns.length && (
+          <EvolutionDots
+            map={map}
+            phases={model.phases}
+            phase={!!phase}
+            center={center}
+            zoom={zoom}
+            open={(n) => {
+              pick(n);
+              local();
+            }}
+            openPhase={openPhase}
+          />
+        )}
+        {!dots && !!columns.length && (
           <div className="ep-track" tabIndex={0} role="region" aria-label="左右滚动查看事件关系">
             <div
               className="ep-chain"
@@ -270,7 +326,7 @@ function OverviewContent({ members, model, phase, center, zoom, pick, openPhase,
             </div>
           </div>
         )}
-        {!!remaining.length && (
+        {!dots && !!remaining.length && (
           <div className="ep-others">
             <div className="ep-subhead">其他关系 · {remaining.length} 组</div>
             {visible.map((group) => (

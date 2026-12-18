@@ -350,7 +350,7 @@ it('从全线查看局部后返回原范围，纯未关联事件可逐条查阅'
   expect(isolated.edges).toHaveLength(0);
 });
 
-it('全景按有据主链和上下支线阅读，保留汇报原话、其他独立关系及折叠事件', () => {
+it('放大至卡片后按有据主链和上下支线阅读，保留汇报原话、其他独立关系及折叠事件', () => {
   const branch = (from: string | undefined, to: string, rel: string, turn: number) => ({
     ...links[0],
     from,
@@ -387,6 +387,10 @@ it('全景按有据主链和上下支线阅读，保留汇报原话、其他独�
   );
   const tree = create(show('50'));
   const click = (name: string) => act(() => tree.root.findByProps({ 'aria-label': name }).props.onClick());
+  expect(tree.root.findAllByProps({ className: 'ep-dot-map' })).toHaveLength(1);
+  expect(tree.root.findAllByType('a').some((a) => a.props.href.includes('turn=11'))).toBe(true);
+  click('放大');
+  click('放大');
   const main = () => tree.root.findAll((n) => n.props['data-slot'] === 'main').map((n) => n.props['data-point']);
   expect(main()).toEqual(['e0', 'e50', 'e100']);
   expect(tree.root.findByProps({ 'data-point': 'e51' }).props['data-slot']).toBe('top');
@@ -460,12 +464,17 @@ it('缩放增加可读支线，分歧放上方且保留原始方向，复位仍�
   });
   const click = (name: string) => act(() => tree.root.findByProps({ 'aria-label': name }).props.onClick());
   const bottom = () => tree.root.findAll((n) => n.props['data-slot'] === 'bottom').map((n) => n.props['data-point']);
+  click('放大');
+  click('放大');
   expect(tree.root.findByProps({ 'data-point': 'e51' }).props['data-slot']).toBe('top');
   expect(tree.root.findAllByType('a').some((n) => n.props['data-reverse'])).toBe(true);
   expect(bottom()).toEqual(['e52']);
   click('放大');
   expect(bottom()).toEqual(['e52', 'e53']);
   click('复位');
+  expect(tree.root.findAllByProps({ className: 'ep-dot-map' })).toHaveLength(1);
+  click('放大');
+  click('放大');
   expect(bottom()).toEqual(['e52']);
   act(() => tree.update(show('54')));
   expect(bottom()).toEqual(['e54']);
@@ -497,6 +506,10 @@ it('模拟 393 件事件、156 条关系和 181 件未关联，折叠不丢证�
     </MemoryRouter>,
   );
   expect(tree.root.findByProps({ 'data-point': 'e99' }).props['aria-pressed']).toBe(true);
+  expect(tree.root.findAll((n) => n.props['data-point'])).toHaveLength(212);
+  expect(tree.root.findAll((n) => n.props['data-edge'] !== undefined)).toHaveLength(156);
+  act(() => tree.root.findByProps({ 'aria-label': '放大' }).props.onClick());
+  act(() => tree.root.findByProps({ 'aria-label': '放大' }).props.onClick());
   expect(tree.root.findAll((n) => n.props['data-point']).length).toBeLessThan(10);
   const clickText = (text: string) =>
     act(() =>
@@ -511,4 +524,93 @@ it('模拟 393 件事件、156 条关系和 181 件未关联，折叠不丢证�
   clickText('未关联事件');
   expect(tree.root.findAll((n) => n.props['data-point'] === 'e212')).toHaveLength(1);
   act(() => tree.unmount());
+});
+
+it('全景只画有关联的点，点击事件进入卡片，回到全景保留缩放和所选事件', async () => {
+  const { SpineViews } = await import('../src/apps/knowledge/SpineViews');
+  const model = {
+    phases,
+    focus: 'e0',
+    spine: ['e0', 'e50'],
+    links: [
+      ...links,
+      { ...links[0], from: 'e51', to: 'e50', rel: 'implements', cross: false },
+      { ...links[0], from: 'e60', to: 'e61', turn: 11 },
+    ],
+  };
+  const tree = create(
+    <MemoryRouter>
+      <SpineViews
+        mode="causal"
+        detail={{ label: '验证', members }}
+        stages={[]}
+        edges={[]}
+        richDetail={{ members, causality: { steps: [], evolution: model } } as never}
+        onChange={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  const hit = (label: string) => act(() => tree.root.findByProps({ 'aria-label': label }).props.onClick());
+  const point = (key: string) => tree.root.findByProps({ 'data-point': key });
+  expect(tree.root.findAll((n) => n.props['data-point'])).toHaveLength(5);
+  expect(tree.root.findAllByProps({ 'data-main': true })).toHaveLength(1);
+  expect(tree.root.findByProps({ 'aria-label': '跨会主链' }).findAllByType('button')).toHaveLength(2);
+  hit('放大');
+  expect(tree.root.findAll((n) => n.props['data-caption'])).not.toHaveLength(0);
+  act(() => point('e50').props.onClick());
+  expect(tree.root.findByProps({ 'aria-label': '查看原始证据' }).props['data-map-id']).toBe('e50');
+  act(() =>
+    tree.root
+      .findAllByType('button')
+      .find((b) => b.children[0] === '全景')!
+      .props.onClick(),
+  );
+  expect(point('e50').props['aria-pressed']).toBe(true);
+  expect(tree.root.findByProps({ 'aria-label': '复位' }).children.join('')).toBe('125%');
+  expect(tree.root.findByProps({ 'aria-label': '选择业务阶段' }).props.value).toBe('all');
+  hit('聚焦阶段 02');
+  expect(point('e0').props['data-external']).toBe(true);
+  expect(tree.root.findAll((n) => n.props['data-caption'])).not.toHaveLength(0);
+  act(() => tree.unmount());
+});
+
+it('滑动后未等 scroll 事件派发就进入局部，返回仍还原横纵位置', () => {
+  const viewport = { scrollTop: 0, scrollLeft: 0, querySelector: () => null };
+  const show = (scene: 'line' | 'local') => (
+    <MemoryRouter>
+      <EvolutionMap members={members} evolution={{ phases, links, focus: 'e50' }} scene={scene} onSelect={vi.fn()} />
+    </MemoryRouter>
+  );
+  const tree = create(show('line'), { createNodeMock: (el) => (el.props.className === 'ep-window' ? viewport : null) });
+  viewport.scrollLeft = 237;
+  viewport.scrollTop = 69;
+  act(() => tree.update(show('local')));
+  viewport.scrollTop = 0;
+  viewport.scrollLeft = 0;
+  act(() => tree.update(show('line')));
+  expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([237, 69]);
+  act(() => tree.unmount());
+});
+
+it('长链折行、互引和独立汇报均有唯一坐标，无关系阶段不画点', async () => {
+  const { layoutDots } = await import('../src/apps/knowledge/evolutionDotLayout');
+  const { buildPanorama } = await import('../src/apps/knowledge/evolutionPanorama');
+  const model = {
+    phases,
+    links: [
+      ...Array.from({ length: 39 }, (_, i) => ({ ...links[0], from: 'e' + (i + 1), to: 'e' + i })),
+      { ...links[0], from: 'e41', to: 'e42' },
+      { ...links[0], from: 'e42', to: 'e41' },
+      { ...links[0], from: undefined, to: 'e42', rel: 'progresses' },
+    ],
+  };
+  const map = buildPanorama(members, model);
+  for (const zoom of [100, 125]) {
+    const g = layoutDots(map, false, zoom, 320);
+    expect(g.dots.size).toBe(43);
+    expect(new Set([...g.dots.values()].map((n) => [n.x, n.y].join(','))).size).toBe(43);
+    expect([...g.dots.values()].every((n) => n.x > 0 && n.y > 0 && n.x < g.width && n.y < g.height)).toBe(true);
+    expect(map.edges.every((e) => g.dots.has(e.from) && g.dots.has(e.to))).toBe(true);
+    expect(layoutDots(buildPanorama(members, model, phases[2]), true, zoom, 320).dots.size).toBe(0);
+  }
 });
