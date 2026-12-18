@@ -1,3 +1,4 @@
+import { topicAt, type TopicSource } from './meeting-topic-control.js';
 import { quantityControl } from './meeting-quantity-control.js';
 import { prepareTransfer } from './meeting-transfer-control.js';
 import type { StageEndpoint, StageRelation } from '../../src/modules/content-library/index.js';
@@ -24,6 +25,7 @@ type Run = {
   persistedFacts?: string | null;
 };
 export type GapEvidence = {
+  topics?: ReadonlyMap<string, TopicSource>;
   registry?: PartyRegistry;
   texts: ReadonlyMap<string, { text: string }>;
   runs: Run[];
@@ -100,6 +102,7 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
         : 'unproven';
   return {
     id: doc.id,
+    runId: r.runId,
     when: doc.when,
     at: r.at,
     status,
@@ -146,6 +149,7 @@ function retrieve(
   evidence: GapEvidence,
   first: boolean,
   speech: Map<string, string>,
+  original: Map<string, { n: number; text: string }[]>,
 ) {
   const projects = catalog
     .filter((p) => p.workspace === workspace && p.kind === 'project' && p.status === 'active')
@@ -208,7 +212,23 @@ function retrieve(
       );
   }
   return {
-    rows, completion, transfer: prepareTransfer(docs, rows, spoken, first),
+    rows,
+    completion,
+    transfer: prepareTransfer(
+      docs,
+      rows,
+      spoken,
+      first,
+      rows.map((r) =>
+        topicAt(
+          evidence.topics?.get(r.meeting),
+          r.example,
+          evidence.texts.get(r.meeting)?.text ?? '',
+          original.get(r.meeting) ?? [],
+          first,
+        ),
+      ),
+    ),
     quantities: quantityControl(docs, rows, speech, spoken, first),
   };
 }
@@ -365,8 +385,8 @@ export function prepareGaps(
     }),
   );
   const speech = new Map([...original].map(([id, turns]) => [id, norm(turns.map((t) => t.text).join('\n'))]));
-  const first = retrieve(workspace, targets, catalog, evidence, true, speech);
-  const back = retrieve(workspace, targets, catalog, evidence, false, speech);
+  const first = retrieve(workspace, targets, catalog, evidence, true, speech, original);
+  const back = retrieve(workspace, targets, catalog, evidence, false, speech, original);
   const registry = evidence.registry;
   const early = registry && spokenParties(workspace, first.rows, original, catalog, registry, true);
   const late = registry && spokenParties(workspace, back.rows, original, catalog, registry, false);

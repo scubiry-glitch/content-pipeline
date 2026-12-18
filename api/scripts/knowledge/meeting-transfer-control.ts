@@ -1,9 +1,10 @@
+import { topicComparison, type Topic } from './meeting-topic-control.js';
 import type { kernel } from '../../src/modules/meeting-notes/scope/projectResidual.js';
 import type { freezeStack } from './meeting-stack.js';
 
 type Input = Parameters<typeof freezeStack>[0];
 type Scored = { project: string; score: number };
-type Prior = Scored & { time: number; stage: number; operator: boolean };
+type Prior = Scored & { index: number; time: number; stage: number; operator: boolean };
 type Query = {
   meeting: string;
   when: string;
@@ -77,7 +78,9 @@ export function prepareTransfer(
   rows: { projects: { id: string }[]; example?: { claims: string } }[],
   spoken: ReturnType<typeof kernel>,
   first: boolean,
+  topics: (Topic | undefined)[],
 ) {
+  const compareTitles = topicComparison(topics, first);
   const queries: Query[] = docs.map((d, i) => ({
     meeting: d.id,
     when: d.when,
@@ -86,7 +89,9 @@ export function prepareTransfer(
     stage: rows[i].example?.claims ? spoken.probe(rows[i].example!.claims) : undefined,
   }));
   return (covered: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => {
+    const titles = compareTitles();
     const out = {
+      topics: titles.out,
       blank: 0,
       withStage: 0,
       speech: counts(),
@@ -119,6 +124,7 @@ export function prepareTransfer(
         const time = micros(ref.boundAt);
         if (!Number.isFinite(time)) continue;
         ranked.push({
+          index: j,
           project: ref.scopeId,
           time,
           operator: ref.confirmed === true,
@@ -157,6 +163,7 @@ export function prepareTransfer(
                 : 'different'
         ]++;
       };
+      titles.check(i, q.when, ranked, grade);
       grade(out.speech, a);
       grade(out.stage, b);
       grade(out.agree, agree);

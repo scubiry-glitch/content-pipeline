@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
+import type { GapEvidence } from '../../../scripts/knowledge/meeting-project-gaps.js';
 import { feedbackFreeReport } from '../../../scripts/knowledge/meeting-feedback-free.js';
 import { matchedHit } from '../../../scripts/knowledge/meeting-transfer-control.js';
 
@@ -121,4 +123,101 @@ it('requires independent feedback a day apart for agreement and never reads a fu
   expect((await replay()).back.gaps?.transfer.stable.hit).toBe(0);
   catalog[0].createdAt = at(6);
   expect((await replay()).first.gaps?.transfer.speech.hit).toBe(0);
+});
+
+function titles() {
+  const workspace = 'w';
+  const { catalog } = input();
+  const topic = '乐团巡演舞台联调';
+  const ids = ['one', 'two', 'three', 'rival', 'copy', 'target'];
+  const docs = ids.map((id, i) => ({ id, workspace, when: at(2 + i), family: id === 'copy' ? 'one' : id }));
+  const base = docs.slice(0, -1).map((d) => ({ meeting: d.id, scope: 'a' }));
+  const refs = docs.map((d) => ({
+    meetingId: d.id,
+    scopeId: d.id === 'rival' ? 'b' : 'a',
+    kind: 'project',
+    boundAt: d.when,
+  }));
+  const texts = new Map(ids.map((id) => [id, { text: topic + '。剧场票价核定。' }]));
+  const proof = (id: string) => ({
+    runId: id,
+    turns: [1],
+    sourceHash: createHash('sha256').update(texts.get(id)!.text).digest('hex'),
+  });
+  const topics = new Map(
+    ids.map((id) => [
+      id,
+      {
+        topic: id === 'rival' ? '剧场票价核定' : topic,
+        proof: proof(id) as unknown,
+      },
+    ]),
+  );
+  const runs = docs.map((d) => ({
+    meeting: d.id,
+    workspace,
+    first: true,
+    last: true,
+    at: d.when,
+    runId: d.id,
+  }));
+  const evidence: GapEvidence = { texts, runs, topics, facts: [], endpoints: [] };
+  const replay = (deny: string[] = []) =>
+    feedbackFreeReport(
+      { workspace, docs, catalog, base: { first: base, back: base } },
+      async () => ({ refs, deny: new Set(deny) }),
+      evidence,
+    );
+  return { topics, runs, refs, replay, proof };
+}
+
+it('compares generated topics against speech on the same independent sources without changing tags', async () => {
+  const { topics, replay, refs } = titles();
+  const r = await replay();
+  expect(r.first.earliest.covered).toBe(4);
+  expect(r.first.gaps?.transfer.topics).toMatchObject({
+    eligible: 1,
+    traced: 1,
+    projects: 1,
+    largest: 1,
+    tracedTriple: { hit: 1 },
+    triple: { hit: 1 },
+    spread: { hit: 0 },
+    speechTriple: { hit: 0 },
+    popular: { hit: 1 },
+  });
+  expect(JSON.stringify(r)).not.toMatch(/巡演|剧场|"(target|rival)"/);
+  expect((await replay(['target:a'])).back.gaps?.transfer.topics.triple.veto).toBe(1);
+  expect((await replay(['one:a'])).back.gaps?.transfer.topics.triple.hit).toBe(0);
+  refs[2].boundAt = at(7);
+  expect((await replay()).first.gaps?.transfer.topics.triple.hit).toBe(0);
+  refs[2].boundAt = at(4);
+  topics.get('two')!.topic = '乐团巡演舞台';
+  topics.get('three')!.topic = '乐团巡演';
+  expect((await replay()).first.gaps?.transfer.topics.spread.hit).toBe(1);
+  refs[1].boundAt = at(4);
+  expect((await replay()).first.gaps?.transfer.topics.spread.hit).toBe(0);
+  for (const key of ['two', 'three', 'rival']) topics.get(key)!.topic = topics.get('target')!.topic;
+  expect((await replay()).back.gaps?.transfer.topics.triple.hit).toBe(0);
+});
+
+it('isolates title versions, stale source content and later analysis from first-run evidence', async () => {
+  const { topics, replay, runs, proof } = titles();
+  runs[2].at = at(7);
+  expect((await replay()).first.gaps?.transfer.topics.triple.hit).toBe(0);
+  runs[2].at = at(4);
+  const t = topics.get('target')!;
+  t.proof = null;
+  const legacy = await replay();
+  expect(legacy.first.gaps?.transfer.topics.eligible).toBe(0);
+  expect(legacy.back.gaps?.transfer.topics).toMatchObject({ eligible: 1, traced: 0, triple: { hit: 1 } });
+  for (const change of [{ sourceHash: 'stale' }, { turns: [99] }, { runId: 'other' }]) {
+    t.proof = { ...proof('target'), ...change };
+    expect((await replay()).back.gaps?.transfer.topics.eligible).toBe(0);
+  }
+  t.proof = proof('target');
+  t.topic = '乐团巡演与舞台联调';
+  expect((await replay()).first.gaps?.transfer.topics.eligible).toBe(0);
+  t.proof = { ...proof('target'), turns: [1, 1] };
+  expect((await replay()).first.gaps?.transfer.topics.triple.hit).toBe(1);
 });
