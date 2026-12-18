@@ -1,0 +1,216 @@
+import { expect, it } from 'vitest';
+import { actionControl, pairSpeech, type Study } from '../../../scripts/knowledge/meeting-action-control.js';
+
+const workspace = 'w',
+  quote = '决定审核消防设备安装清单',
+  other = '下个月的节日聚餐安排在临江饭店包间';
+const first = { workspace, meeting: 'a', at: '13', runId: 'r', first: true, last: true };
+const action = {
+  workspace,
+  meeting: 'a',
+  key: 'mn.decision:1',
+  quote,
+  turns: [1],
+  statement: quote,
+  created: '11',
+  changed: '12',
+};
+const doc = { workspace, id: 'a', family: 'one', when: '10', text: quote + '。\n\n' + other + '。' };
+const target = { ...doc, id: 'b', family: 'two', when: '20', text: '今天查完了消防设备安装清单，等复审。' };
+const catalog = {
+  workspace,
+  id: 'p',
+  name: '机房改造',
+  kind: 'project' as const,
+  status: 'active',
+  createdAt: '01',
+};
+const ref = { kind: 'project', scopeId: 'p', meetingId: 'a', boundAt: '14' };
+function sample(): Study {
+  return {
+    workspace,
+    docs: [{ ...doc }, { ...target }],
+    catalog: [{ ...catalog }],
+    runs: [{ ...first }],
+    actions: [{ ...action }],
+    triggers: new Set(['b']),
+    base: { first: [], back: [] },
+  };
+}
+const grade = (x: Study, refs = [ref], veto: string[] = []) =>
+  actionControl(x, async () => ({ refs, deny: new Set(veto) }));
+
+it('pairs a located quote with equally long non-action speech in that source', () => {
+  const x = sample();
+  const pairs = pairSpeech(x, true);
+  expect(pairs).toHaveLength(1);
+  expect(pairs[0].example).toBe(quote);
+  expect(pairs[0].control).toHaveLength(quote.length);
+  expect(other).toContain(pairs[0].control);
+  x.actions.push({ ...action, key: 'mn.commitment:2', turns: [2], quote: other });
+  expect(pairSpeech(x, true)).toEqual([]);
+});
+it.each([
+  { workspace: 'other' },
+  { turns: [2] },
+  { created: '09' },
+  { changed: '15' },
+  { changed: '10' },
+  { quote: '无来源的原文片段' },
+  { statement: '' },
+])('rejects mismatched or stale activity %j', (p) => {
+  const x = sample();
+  Object.assign(x.actions[0], p);
+  expect(pairSpeech(x, true)).toEqual([]);
+});
+it('requires an authenticated version if a manifest exists, and rejects duplicate runs', () => {
+  const x = sample();
+  x.runs[0].actionVersions = [];
+  expect(pairSpeech(x, true)).toEqual([]);
+  x.runs = [first, { ...first, runId: 'r2' }];
+  expect(pairSpeech(x, false)).toEqual([]);
+});
+it('rejects a hidden control and quote', () => {
+  const x = sample();
+  x.docs[0].text = quote + '。\n\n<!--' + other + '-->';
+  expect(pairSpeech(x, true)).toEqual([]);
+  x.docs[0].text = '<!--' + quote + '-->\n\n' + other;
+  expect(pairSpeech(x, true)).toEqual([]);
+});
+it('separates background, action and the paired difference without exposing text', async () => {
+  const x = sample();
+  const r = await grade(x);
+  expect(r.first.action.gain.project.unknown).toBe(1);
+  expect(r.first.control.gain.covered).toBe(0);
+  expect(r.first.difference.gain.covered).toBe(1);
+  expect(r.first.repeated.gain.covered).toBe(0);
+  expect(r.first.confirmedMisbindings).toBeNull();
+  expect(JSON.stringify(r)).not.toContain(quote);
+  x.docs[1].text = '下个月的节日聚餐安排改到晚上。';
+  const b = await grade(x);
+  expect(b.first.control.gain.covered).toBe(1);
+  expect(b.first.difference.gain.covered).toBe(0);
+});
+it.each([
+  { family: 'one' },
+  { workspace: 'foreign' },
+  { text: quote },
+  { text: '<!--消防设备安装清单-->' },
+  { text: '比如消防设备安装清单' },
+])('does not learn from a sibling, invisible or echoed evidence %j', async (p) => {
+  const x = sample();
+  Object.assign(x.docs[1], p);
+  expect((await grade(x)).back.action.gain.covered).toBe(0);
+});
+it('does not admit a source at or after arrival, or use late bindings, catalogs or triggers', async () => {
+  const x = sample();
+  const later = await grade(x, [{ ...ref, boundAt: '20' }]);
+  expect(later.first.action.gain.covered).toBe(0);
+  expect(later.back.action.gain.covered).toBe(1);
+  x.runs[0].at = '20';
+  expect((await grade(x)).first.action.gain.covered).toBe(0);
+  x.runs[0].at = '13';
+  x.catalog[0].createdAt = '20';
+  expect((await grade(x)).first.action.gain.covered).toBe(0);
+  x.catalog[0].createdAt = '01';
+  x.triggers = new Set();
+  expect((await grade(x)).first.action.gain.covered).toBe(0);
+});
+it('keeps labels out of retrieval and applies the target veto only to the frozen choice', async () => {
+  const x = sample();
+  const r = await actionControl(x, async () => {
+    x.docs[1].text = other;
+    return { refs: [ref], deny: new Set(['b:p']) };
+  });
+  expect(r.first.action.veto).toBe(1);
+  expect(r.first.action.total).toBe(0);
+  expect((await grade(sample(), [ref], ['a:p'])).back.action.total).toBe(0);
+});
+function two() {
+  const x = sample();
+  x.docs.push({ ...doc, id: 'c', family: 'three' });
+  x.actions.push({ ...action, meeting: 'c' });
+  x.runs.push({ ...first, meeting: 'c' });
+  return x;
+}
+it('requires distinct source families, not two records, to replicate an advantage', async () => {
+  const x = two(),
+    refs = [ref, { ...ref, meetingId: 'c' }, { ...ref, meetingId: 'b' }];
+  const r = await grade(x, refs);
+  expect(r.first.repeated.gain.project.hit).toBe(1);
+  x.docs.reverse();
+  x.actions.reverse();
+  expect(await grade(x, refs.reverse())).toEqual(r);
+  x.docs[0].family = 'one';
+  expect((await grade(x, refs)).first.repeated.gain.covered).toBe(0);
+});
+it('abstains for competing ties and mixed project origins, even after target veto', async () => {
+  const x = two();
+  x.catalog.push({ ...catalog, id: 'q' });
+  const conflict = { ...ref, meetingId: 'c', scopeId: 'q' };
+  expect((await grade(x, [ref, conflict], ['b:q'])).first.difference.total).toBe(0);
+  expect((await grade(x, [ref, { ...conflict, meetingId: 'a' }])).first.action.total).toBe(0);
+});
+it('does not fill a vetoed baseline or count a difference as an adjudicated error', async () => {
+  const x = sample();
+  x.catalog.push({ ...catalog, id: 'q' });
+  x.base.first.push({ meeting: 'b', scope: 'q' });
+  const r = await grade(x, [ref, { ...ref, meetingId: 'b', scopeId: 'q' }], ['b:q']);
+  expect(r.first.action.total).toBe(0);
+  expect(
+    (await grade(sampleWithQ(), [ref, { ...ref, meetingId: 'b', scopeId: 'q' }])).back.action.gain.project
+      .conflict,
+  ).toBe(1);
+  function sampleWithQ() {
+    const a = sample();
+    a.catalog.push({ ...catalog, id: 'q' });
+    return a;
+  }
+});
+it('does not lend a sibling binding to an unbound source or use a family with contradictory labels', async () => {
+  const x = two();
+  x.docs[2].family = 'one';
+  x.runs.pop();
+  x.catalog.push({ ...catalog, id: 'q' });
+  expect((await grade(x, [{ ...ref, meetingId: 'c' }])).first.action.total).toBe(0);
+  expect((await grade(x, [ref, { ...ref, meetingId: 'c', scopeId: 'q' }])).first.action.total).toBe(0);
+});
+it('counts both compatible projects separately from two misses when independent arms differ', async () => {
+  const x = two();
+  x.catalog.push({ ...catalog, id: 'q' });
+  const bg = '华南港口货运物流结算合同审批';
+  x.docs[2].text = '确定明天核对机房场地租金。\n\n' + bg;
+  x.actions[1].quote = '确定明天核对机房场地租金';
+  x.docs[1].text += '。华南港口货运物流需要开票。';
+  const refs = [ref, { ...ref, meetingId: 'c', scopeId: 'q' }, { ...ref, meetingId: 'b' }];
+  expect((await grade(x, refs)).first.overlap.actionOnlyHit).toBe(1);
+  expect((await grade(x, [...refs, { ...ref, meetingId: 'b', scopeId: 'q' }])).first.overlap).toMatchObject({
+    both: 1,
+    neither: 0,
+  });
+});
+it('isolates earlier imports whose analysis finishes during the target run without admitting later feedback', async () => {
+  const x = sample();
+  x.runs.push({ ...first, meeting: 'b', runId: 'b-run', at: '30' });
+  x.runs[0].at = '24';
+  const result = await grade(x);
+  expect(result.first.action.total).toBe(0);
+  expect(result.byCompletion.action.total).toBe(1);
+  expect((await grade(x, [{ ...ref, boundAt: '21' }])).byCompletion.action.total).toBe(0);
+  x.runs[0].at = '30';
+  expect((await grade(x)).byCompletion.action.total).toBe(0);
+  x.runs[0].at = '24';
+  x.runs.push({ ...first, meeting: 'b', runId: 'other', at: '27' });
+  expect((await grade(x)).byCompletion.action.total).toBe(0);
+});
+it('cannot use a same-time intake or later import at completion', async () => {
+  const x = sample();
+  x.runs.push({ ...first, meeting: 'b', runId: 'target', at: '30' });
+  x.runs[0].at = '28';
+  x.docs[0].when = '20';
+  x.actions[0].created = '23';
+  x.actions[0].changed = '24';
+  expect((await grade(x, [{ ...ref, boundAt: '21' }])).byCompletion.action.total).toBe(0);
+  x.docs[0].when = '21';
+  expect((await grade(x, [{ ...ref, boundAt: '22' }])).byCompletion.action.total).toBe(0);
+});

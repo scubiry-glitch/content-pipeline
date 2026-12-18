@@ -299,6 +299,7 @@ async function main() {
       ['--feedback-free', 'feedback-free'],
       ['--unseen', 'unseen'],
       ['--original-clients', 'original-clients'],
+      ['--action-control', 'action-control'],
       ['--witness-transfer', 'witness-transfer'],
       ['--reference-sources', 'reference-sources'],
       ['--activity-replay', 'activity-replay'],
