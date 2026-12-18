@@ -15,7 +15,7 @@ type ReviewEntry = {
 
 type MergeTarget = {
   id: string; name: string; participantId?: string; canLearnAlias?: boolean;
-  sourceVersion?: string; candidates?: ParticipantReviewCandidate[];
+  sourceVersion?: string; candidates?: ParticipantReviewCandidate[]; clues?: SpeakerClue[]; preferredName?: string;
 };
 
 export function useParticipantReview(meetingId: string | undefined) {
@@ -110,7 +110,7 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
             meetingId={meetingId} participantId={entry.participantId} sourceVersion={entry.sourceVersion}
             clues={entry.clues} candidates={entry.candidates} onReview={candidate => setMergeFor({
               id: fallbackId ?? entry.participantId, name, participantId: entry.participantId,
-              candidates: [candidate], canLearnAlias: entry.canLearnAlias, sourceVersion: entry.sourceVersion,
+              candidates: [candidate], preferredName: candidate.person.canonicalName, clues: entry.clues, canLearnAlias: entry.canLearnAlias, sourceVersion: entry.sourceVersion,
             })} />
         )}
       </div>
@@ -122,7 +122,7 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
           type="button"
           onClick={() => setMergeFor({
             id: fallbackId ?? entry.participantId, name, participantId: entry.participantId,
-            candidates: entry.candidates, canLearnAlias: entry.canLearnAlias, sourceVersion: entry.sourceVersion,
+            candidates: entry.candidates, clues: entry.clues, canLearnAlias: entry.canLearnAlias, sourceVersion: entry.sourceVersion,
           })}
           style={{
             flexShrink: 0, padding: '5px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 12,
@@ -146,7 +146,6 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
       <BatchSpeakerAdvice key={meetingId} meetingId={meetingId ?? ''} targets={targets}>
       {sorted.map((p, i) => row(`p-${i}`, p.name, p.role, entries[reviewKey(p)], p.id))}
       {extras.map(([label, e]) => row(`x-${e.participantId}`, label, undefined, e))}
-      </BatchSpeakerAdvice>
       {mergeFor && meetingId && (
         <ParticipantMergeModal
           meetingId={meetingId}
@@ -155,6 +154,7 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
           onMerged={() => { setMergeFor(null); if (onChanged) onChanged(); else window.location.reload(); }}
         />
       )}
+      </BatchSpeakerAdvice>
     </div>
   );
 }

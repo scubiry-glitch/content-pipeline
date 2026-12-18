@@ -10,8 +10,9 @@
 // 命中后整个 mn_* 链上 fromId 的引用 reassign 到 targetId，aliases 自动并入。
 
 import { useEffect, useMemo, useState } from 'react';
-import { meetingNotesApi, type ParticipantReviewCandidate, type PersonRosterRow } from '../../api/meetingNotes';
+import { meetingNotesApi, type ParticipantReviewCandidate, type PersonRosterRow, type SpeakerClue } from '../../api/meetingNotes';
 import { EvidenceSources } from '../../apps/meeting/person/IdentityEvidence';
+import { useSpeakerAdvice } from './BatchSpeakerAdvice';
 import { Icon } from './_atoms';
 
 const stripParen = (s: string) => s.replace(/[（(].*?[)）]/g, '').trim();
@@ -50,7 +51,7 @@ export function ParticipantMergeModal({
   onMerged,
 }: {
   meetingId: string;
-  participant: { id: string; name: string; participantId?: string; sourceVersion?: string; canLearnAlias?: boolean; candidates?: ParticipantReviewCandidate[] };
+  participant: { id: string; name: string; participantId?: string; sourceVersion?: string; canLearnAlias?: boolean; candidates?: ParticipantReviewCandidate[]; clues?: SpeakerClue[]; preferredName?: string };
   onClose: () => void;
   onMerged: (targetId: string) => void;
 }) {
@@ -62,11 +63,21 @@ export function ParticipantMergeModal({
   const [loadingPeople, setLoadingPeople] = useState(false);
 
   const [pendingTargetId, setPendingTargetId] = useState<string | null>(null);
-  const [filter, setFilter] = useState('');
+  const { suggestions } = useSpeakerAdvice(meetingId, participant.participantId ?? participant.id, participant.sourceVersion);
+  const names = [...new Set([
+    participant.preferredName,
+    ...suggestions.map(s => 'person' in s ? s.person.canonicalName : undefined),
+    ...(participant.candidates ?? []).map(c => c.person.canonicalName),
+    ...(participant.clues ?? []).map(c => c.related?.name),
+    ...(participant.clues ?? []).map(c => c.name),
+    ...suggestions.map(s => 'person' in s ? undefined : s.name),
+  ].flatMap(n => n?.trim() ? [n.trim()] : []))];
+  const [filter, setFilter] = useState(names[0] ?? '');
   const [error, setError] = useState<string | null>(null);
-  const [globalMode, setGlobalMode] = useState(false);        // 候选来自全局花名册而非本 scope
+  const [globalMode, setGlobalMode] = useState(names.length > 0);        // 候选来自全局花名册而非本 scope
   const [globalPeople, setGlobalPeople] = useState<CandidatePerson[]>([]);
-  const [loadingGlobal, setLoadingGlobal] = useState(false);
+  const [loadingGlobal, setLoadingGlobal] = useState(names.length > 0);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [srcPool, setSrcPool] = useState<CandidatePerson[]>([]); // 全局按名解析源参会人
   const [learnAlias, setLearnAlias] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -85,10 +96,12 @@ export function ParticipantMergeModal({
     if (!globalMode) return;
     let cancelled = false;
     setLoadingGlobal(true);
+    setSearchFailed(false);
+    setGlobalPeople([]);
     const t = setTimeout(() => {
       meetingNotesApi.listPeopleRoster({ q: filter.trim() || undefined, kind: 'person', limit: 50 })
         .then((r) => { if (!cancelled) setGlobalPeople((r.items ?? []).map(mapRosterRow)); })
-        .catch(() => {})
+        .catch(() => { if (!cancelled) setSearchFailed(true); })
         .finally(() => { if (!cancelled) setLoadingGlobal(false); });
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };
@@ -222,7 +235,7 @@ export function ParticipantMergeModal({
       }}
     >
       <div style={{
-        width: 'min(560px, 92vw)', maxHeight: '82vh',
+        width: 'min(560px, 92vw)', maxHeight: '82vh', overflowY: 'auto',
         background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 8,
         boxShadow: '0 24px 60px -10px rgba(0,0,0,0.25)',
         display: 'flex', flexDirection: 'column', position: 'relative',
@@ -252,7 +265,7 @@ export function ParticipantMergeModal({
           <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.5 }}>
             候选仅用于推荐；点击后才将此标签确认到花名册人物。默认只影响本场会议，并同步重指本场张力、共识和行动项。
           </div>
-          {!loadingPeople && (
+          {!loadingPeople && !names.length && (
             <div style={{ fontSize: 12, marginTop: 6, color: resolvedSource ? '#065f46' : '#92400e' }}>
               {resolvedSource
                 ? `发现历史同名/别名记录「${resolvedSource.canonical_name}」；仍需确认后才绑定本场。`
@@ -342,6 +355,19 @@ export function ParticipantMergeModal({
         </div>
 
         <div style={{ padding: '4px 22px' }}>
+          {names.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+              <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>待核姓名</span>
+              {names.map(n => (
+                <button key={n} type="button" aria-pressed={filter === n}
+                  onClick={() => { setFilter(n); setGlobalMode(true); }}
+                  style={{ padding: '5px 10px', fontSize: 13, borderRadius: 6, cursor: 'pointer',
+                    border: '1px solid var(--line)', background: filter === n ? 'var(--ink)' : 'var(--paper)',
+                    color: filter === n ? 'var(--paper)' : 'var(--ink)' }}
+                >{n}</button>
+              ))}
+            </div>
+          )}
           <input
             placeholder="搜索人名 / alias…"
             value={filter}
@@ -353,7 +379,7 @@ export function ParticipantMergeModal({
           />
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '8px 12px 4px' }}>
+        <div style={{ flex: '1 0 128px', overflow: 'auto', padding: '8px 12px 4px' }}>
           {!globalMode && !scopeId && !loadingBindings && (
             <div style={{ padding: '24px 12px', color: 'var(--ink-3)', fontSize: 12.5 }}>
               本会议未绑定 project/client/topic。勾选上方「全局花名册」可在全库人物里合并，或先「关联到项目」。
@@ -362,7 +388,8 @@ export function ParticipantMergeModal({
           {(globalMode ? loadingGlobal : (scopeId && loadingPeople)) && (
             <div style={{ padding: '24px 12px', color: 'var(--ink-3)', fontSize: 12.5 }}>加载候选人物…</div>
           )}
-          {!(globalMode ? loadingGlobal : loadingPeople) && (globalMode || scopeId) && candidates.length === 0 && (
+          {globalMode && searchFailed && <div>花名册搜索失败，请稍后重试。</div>}
+          {!(globalMode ? loadingGlobal || searchFailed : loadingPeople) && (globalMode || scopeId) && candidates.length === 0 && (
             <div style={{ padding: '24px 12px', color: 'var(--ink-3)', fontSize: 12.5 }}>
               {globalMode ? '全局花名册没有匹配的人物。' : '该 scope 下暂无可合并的人物（或都已是当前参会者）。'}
             </div>
@@ -398,7 +425,7 @@ export function ParticipantMergeModal({
             );
           })}
 
-          {globalMode && !loadingGlobal && createName && !exactExists && (
+          {globalMode && !loadingGlobal && !searchFailed && createName && !exactExists && (
             <button
               onClick={handleCreate}
               disabled={creating}
