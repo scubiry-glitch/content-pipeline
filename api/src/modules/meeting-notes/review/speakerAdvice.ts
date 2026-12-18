@@ -183,7 +183,7 @@ export async function adviseSpeaker(
     return q.speakerId === p.id || names(p).some((n) => evidence.includes(n));
   };
   const pool = people.filter((p) => quotes.some((q) => supports(q, p))).slice(0, 40);
-  if (!pool.length) return [];
+  if (!pool.length) return { items: [], modelCalled: false };
   const payload = JSON.stringify({
     people: pool.map((p, candidate) => ({ candidate, name: p.canonical_name, aliases: p.aliases })),
     quotes: quotes.map((q, i) => ({
@@ -215,7 +215,7 @@ export async function adviseSpeaker(
   });
   const result = z.object({ items: z.array(z.unknown()) }).parse(JSON.parse(raw));
   const seen = new Set<string>();
-  return result.items
+  const items = result.items
     .flatMap((value) => {
       const parsed = item.safeParse(value);
       if (!parsed.success) return [];
@@ -241,4 +241,5 @@ export async function adviseSpeaker(
       ];
     })
     .slice(0, 3);
+  return { items, modelCalled: true };
 }

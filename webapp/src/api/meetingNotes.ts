@@ -1485,7 +1485,7 @@ export const meetingNotesApi = {
   getPersonMeetings: (id: string) =>
     jget<{ meetings: PersonMeeting[]; roleLabels: string[] }>(`/people/${encodeURIComponent(id)}/meetings`),
   adviseSpeaker: (meetingId: string, participantId: string, sourceVersion: string) =>
-    jpost<{ items: SpeakerSuggestion[] }>(`/meetings/${encodeURIComponent(meetingId)}/participants/advice`,
+    jpost<{ items: SpeakerSuggestion[]; modelCalled: boolean }>(`/meetings/${encodeURIComponent(meetingId)}/participants/advice`,
       { participantId, sourceVersion, confirmed: true }),
   getParticipantsReview: (meetingId: string) =>
     jget<{ items: ParticipantReview[] }>(`/meetings/${encodeURIComponent(meetingId)}/participants-review`),

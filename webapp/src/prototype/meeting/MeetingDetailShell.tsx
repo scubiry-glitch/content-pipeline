@@ -29,6 +29,7 @@ export type MeetingShellContext = {
   /** Title being edited in the shell top bar. Children should prefer this over their own fetch. */
   shellTitle: string;
   onScopeChange?: () => void;
+  onParticipantsChange?: () => void;
   /** 完整 GET /meetings/:id/detail?view=A 响应；Variants 直接消费，不要再单独 fetch。 */
   meetingDetail: any | null;
   /** 'loading' = 还在抓; 'ok' = 已就绪; 'error' = 后端 404/异常; 'skipped' = forceMock 或非 UUID id */
@@ -81,6 +82,7 @@ export function MeetingDetailShell() {
   const [params] = useSearchParams();
   const back = knowledgeReturn(params) ?? followUpReturn(params);
   const [retry, setRetry] = useState(0);
+  const refreshPeople = useRef<string>();
   const returnTo = back ? '?' + new URLSearchParams({ returnTo: back.to }) : '';
 
   const canUseLive = !forceMock && Boolean(id) && UUID_RE.test(id);
@@ -132,6 +134,9 @@ export function MeetingDetailShell() {
       setEditingTitle(false);
       return;
     }
+    // 仅复核参会人后保留当前页面，避免卸载正在执行的推荐队列。
+    const keepPanel = refreshPeople.current === id;
+    refreshPeople.current = undefined;
     const rawHit = retry === 0 && detailCacheKey ? viewCache?.get<any>(detailCacheKey)?.data : undefined;
     const hit = rawHit?.analysis?.meetingId === id ? rawHit : null;
     const healthHit = retry === 0 && healthCacheKey ? viewCache?.get<MeetingHealth | null>(healthCacheKey)?.data : undefined;
@@ -144,7 +149,7 @@ export function MeetingDetailShell() {
       setApiErrorStatus(null);
       setApiErrorMessage(null);
       setApiState('ok');
-    } else {
+    } else if (!keepPanel) {
       setApiState('loading');
       setApiErrorStatus(null);
       setApiErrorMessage(null);
@@ -470,6 +475,10 @@ export function MeetingDetailShell() {
               <Outlet key={id + (forceMock ? '/demo' : '/live')} context={{
                 shellTitle: effectiveTitle,
                 onScopeChange: canUseLive ? () => setRetry(n => n + 1) : undefined,
+                onParticipantsChange: canUseLive ? () => {
+                  refreshPeople.current = id;
+                  setRetry(n => n + 1);
+                } : undefined,
                 meetingDetail: apiDetail,
                 detailState: apiState,
                 health,

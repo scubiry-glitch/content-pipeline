@@ -43,7 +43,7 @@ it('要求确认和匹配的原稿版本，拒绝时不调用模型', async () =
 });
 it('核验候选与引文，去重，先审计再调用且不绑定', async () => {
   const f = setup();
-  const result = await f.run();
+  const { items: result } = await f.run();
   expect(result).toHaveLength(1);
   expect(result[0]).toMatchObject({ person: { id: 'a', canonicalName: '林明' }, caveat: '可能代答' });
   expect(result[0].quotes[1].text).toContain('季度报表');
@@ -56,7 +56,7 @@ it('拒绝没有目标发言证据的结果', async () => {
   f.completeWithSystem.mockResolvedValue(
     JSON.stringify({ items: [{ candidate: 0, refs: [1, 999], reason: '提及', caveat: '无' }] }),
   );
-  expect(await f.run()).toEqual([]);
+  expect(await f.run()).toEqual({ items: [], modelCalled: true });
 });
 
 it.each([
@@ -74,6 +74,12 @@ it('跨场引用分工记录时用档案别名定位候选', async () => {
   f.completeWithSystem.mockResolvedValue(
     JSON.stringify({ items: [{ candidate: 0, refs: [1, 2], reason: '分工相符', caveat: '可能代答' }] }),
   );
-  const result = await f.run({ ...input, sourceVersion: sourceHash(text) });
+  const { items: result } = await f.run({ ...input, sourceVersion: sourceHash(text) });
   expect(result[0].quotes[1]).toMatchObject({ title: '财务例会', text: '小林负责季度报表的复核。' });
+});
+it('无可核对的档案时明确报告未调用模型', async () => {
+  const text = '说话人2(00:00:01): 好。';
+  const f = setup(text);
+  expect(await f.run({ ...input, sourceVersion: sourceHash(text) })).toEqual({ items: [], modelCalled: false });
+  expect(f.completeWithSystem).not.toHaveBeenCalled();
 });

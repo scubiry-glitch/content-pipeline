@@ -100,6 +100,7 @@ export function VariantReview() {
             participants={participants}
             entries={review.entries}
             loaded={readOnly || review.loaded}
+            onChanged={() => { review.refresh(); ctx?.onParticipantsChange?.(); }}
             readOnly={readOnly}
           />
         )}

@@ -59,3 +59,118 @@ it('本地建议只显示前三人，取消后不发送', async () => {
   );
   expect(adviseSpeaker).not.toHaveBeenCalled();
 });
+
+import { BatchSpeakerAdvice } from '../src/prototype/meeting/BatchSpeakerAdvice';
+
+function batchView() {
+  const rows = ['a', 'b', 'c'].map((participantId) => ({ participantId, sourceVersion: 'v' }));
+  let view!: ReactTestRenderer;
+  act(() => {
+    view = create(
+      <BatchSpeakerAdvice meetingId="m" targets={[...rows, rows[0]]}>
+        {rows.map((row) => (
+          <SpeakerAdvice key={row.participantId} meetingId="m" {...row} candidates={[]} onReview={vi.fn()} />
+        ))}
+      </BatchSpeakerAdvice>,
+    );
+  });
+  const button = (label: string) =>
+    view.root.findAllByType('button').find((b) => b.children.join('').includes(label))!;
+  const click = async (label: string) =>
+    act(async () => {
+      await button(label).props.onClick();
+    });
+  return { view, button, click };
+}
+it('批量确认一次，去重、失败继续，只重试失败项并在对应行显示证据', async () => {
+  adviseSpeaker
+    .mockReset()
+    .mockResolvedValue({ items: [] })
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockResolvedValueOnce({
+      items: [{ person: { id: 'x', canonicalName: '林明' }, reason: '回应', caveat: '待核', quotes: [] }],
+    });
+  const { view, click } = batchView();
+  await click('全部推荐');
+  expect(adviseSpeaker).not.toHaveBeenCalled();
+  await click('确认发送');
+  expect(adviseSpeaker.mock.calls.map((c) => c[1])).toEqual(['a', 'b', 'c']);
+  expect(
+    JSON.stringify(
+      view.root
+        .findAllByType(SpeakerAdvice)[1]
+        .findAllByType('button')
+        .map((b) => b.children),
+    ),
+  ).toContain('林明');
+  await click('重试失败项');
+  await click('确认发送');
+  expect(adviseSpeaker.mock.calls.map((c) => c[1])).toEqual(['a', 'b', 'c', 'a']);
+});
+it('停止后不再发送排队中的标签', async () => {
+  let finish!: (x: unknown) => void;
+  adviseSpeaker.mockReset().mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const { button, click } = batchView();
+  await click('全部推荐');
+  act(() => {
+    void button('确认发送').props.onClick();
+  });
+  await click('停止');
+  await act(async () => finish({ items: [] }));
+  expect(adviseSpeaker).toHaveBeenCalledTimes(1);
+});
+
+it('处理期间确认过的标签不再发送，已返回的结果继续保留', async () => {
+  let finish!: (x: unknown) => void;
+  adviseSpeaker
+    .mockReset()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValue({ items: [] });
+  const { view, button, click } = batchView();
+  await click('全部推荐');
+  act(() => {
+    void button('确认发送').props.onClick();
+  });
+  act(() =>
+    view.update(
+      <BatchSpeakerAdvice
+        meetingId="m"
+        targets={[
+          { participantId: 'a', sourceVersion: 'v' },
+          { participantId: 'c', sourceVersion: 'v' },
+        ]}
+      >
+        <SpeakerAdvice meetingId="m" participantId="a" sourceVersion="v" candidates={[]} onReview={vi.fn()} />
+      </BatchSpeakerAdvice>,
+    ),
+  );
+  await act(async () =>
+    finish({
+      items: [{ person: { id: 'x', canonicalName: '林明' }, reason: '回应', caveat: '待核', quotes: [] }],
+    }),
+  );
+  expect(adviseSpeaker.mock.calls.map((c) => c[1])).toEqual(['a', 'c']);
+  expect(button('复核林明')).toBeDefined();
+});
+it('区分模型已返回但没有候选，以及检索后没有调用模型', async () => {
+  adviseSpeaker
+    .mockReset()
+    .mockResolvedValueOnce({ items: [], modelCalled: false })
+    .mockResolvedValue({ items: [], modelCalled: true });
+  const { view, click } = batchView();
+  await click('全部推荐');
+  await click('确认发送');
+  const text = JSON.stringify(view.toJSON());
+  expect(text).toContain('未调用模型');
+  expect(text).toContain('模型已返回');
+});

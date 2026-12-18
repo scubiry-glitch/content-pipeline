@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { meetingNotesApi, type ParticipantReviewCandidate, type SpeakerSuggestion } from '../../api/meetingNotes';
+import { disclosure, useSpeakerAdvice } from './BatchSpeakerAdvice';
+import { type ParticipantReviewCandidate } from '../../api/meetingNotes';
 
 const button = {
   background: 'transparent',
@@ -23,19 +24,12 @@ export function SpeakerAdvice({
   candidates: ParticipantReviewCandidate[];
   onReview: (candidate: ParticipantReviewCandidate) => void;
 }) {
-  const [phase, setPhase] = useState<'idle' | 'confirm' | 'loading' | 'done' | 'error'>('idle');
-  const [suggestions, setSuggestions] = useState<SpeakerSuggestion[]>([]);
-  async function request() {
-    if (!sourceVersion) return;
-    setPhase('loading');
-    try {
-      const response = await meetingNotesApi.adviseSpeaker(meetingId, participantId, sourceVersion);
-      setSuggestions(response.items);
-      setPhase('done');
-    } catch {
-      setPhase('error');
-    }
-  }
+  const [confirm, setConfirm] = useState(false);
+  const { phase, busy, suggestions, request, modelCalled } = useSpeakerAdvice(
+    meetingId,
+    participantId,
+    sourceVersion,
+  );
   return (
     <div style={{ fontSize: 12, lineHeight: 1.65, marginTop: 6, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -45,20 +39,33 @@ export function SpeakerAdvice({
             {c.person.canonicalName}
           </button>
         ))}
-        {sourceVersion && phase !== 'confirm' && (
-          <button type="button" style={button} disabled={phase === 'loading'} onClick={() => setPhase('confirm')}>
-            {phase === 'loading' ? '正在比对发言…' : phase === 'done' ? '重新推荐' : '模型推荐'}
+        {sourceVersion && (!confirm || busy) && (
+          <button type="button" style={button} disabled={busy} onClick={() => setConfirm(true)}>
+            {phase === 'queued'
+              ? '等待推荐…'
+              : phase === 'loading'
+                ? '正在比对发言…'
+                : phase === 'done'
+                  ? '重新推荐'
+                  : '模型推荐'}
           </button>
         )}
       </div>
-      {phase === 'confirm' && (
+      {confirm && !busy && (
         <div style={{ marginTop: 6 }}>
-          将向配置的模型发送本场发言片段、同一工作区其他会议的标题与相关片段，以及候选姓名和别名。仅本次使用，不自动绑定。
+          {disclosure}
           <div>
-            <button type="button" style={button} onClick={request}>
+            <button
+              type="button"
+              style={button}
+              onClick={() => {
+                setConfirm(false);
+                return request();
+              }}
+            >
               确认发送并推荐
             </button>{' '}
-            <button type="button" style={button} onClick={() => setPhase(suggestions.length ? 'done' : 'idle')}>
+            <button type="button" style={button} onClick={() => setConfirm(false)}>
               取消
             </button>
           </div>
@@ -66,7 +73,15 @@ export function SpeakerAdvice({
       )}
       <div role="status">
         {phase === 'error' && '暂时无法推荐，请刷新后重试或手动确认。'}
-        {phase === 'done' && !suggestions.length && '证据不足，暂不推荐。可手动查找档案。'}
+        {phase === 'done' &&
+          (modelCalled === false ? (
+            '没有检索到可核对的候选档案，未调用模型。'
+          ) : (
+            <>
+              {modelCalled === true && '模型已返回'}
+              {!suggestions.length && ' · 证据不足，暂无可核验的建议。'}
+            </>
+          ))}
       </div>
       {phase === 'done' &&
         suggestions.map((s) => (

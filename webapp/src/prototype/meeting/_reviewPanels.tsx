@@ -1,6 +1,7 @@
 // 「核」视图的参会人确认与原文面板（P6.17）
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
+import { BatchSpeakerAdvice } from './BatchSpeakerAdvice';
 import { SpeakerAdvice } from './SpeakerAdvice';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { MonoMeta } from './_atoms';
@@ -19,10 +20,13 @@ type MergeTarget = {
 export function useParticipantReview(meetingId: string | undefined) {
   const [entries, setEntries] = useState<Record<string, ReviewEntry>>({});
   const [loaded, setLoaded] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const lastMeeting = useRef<string>();
   useEffect(() => {
     if (!meetingId) return;
     let cancelled = false;
-    setLoaded(false);
+    if (lastMeeting.current !== meetingId) { setLoaded(false); setEntries({}); }
+    lastMeeting.current = meetingId;
     meetingNotesApi.getParticipantsReview(meetingId)
       .then((r) => {
         if (cancelled) return;
@@ -42,8 +46,8 @@ export function useParticipantReview(meetingId: string | undefined) {
       })
       .catch(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
-  }, [meetingId]);
-  return { entries, loaded };
+  }, [meetingId, revision]);
+  return { entries, loaded, refresh: () => setRevision(n => n + 1) };
 }
 
 /** 未确认人数：名单里未审核 + 原稿里出现但不在名单里的标签 */
@@ -67,12 +71,13 @@ export function countUnconfirmed(
   return pendingListed + extras;
 }
 
-export function ParticipantReviewPanel({ meetingId, participants, entries, loaded, readOnly }: {
+export function ParticipantReviewPanel({ meetingId, participants, entries, loaded, readOnly, onChanged }: {
   meetingId: string | undefined;
   participants: RosterParticipant[];
   entries: Record<string, ReviewEntry>;
   loaded: boolean;
   readOnly?: boolean;
+  onChanged?: () => void;
 }) {
   const [mergeFor, setMergeFor] = useState<MergeTarget | null>(null);
   const listed = listedLabels(participants);
@@ -131,17 +136,22 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
 
   // 未确认的排前面
   const sorted = [...participants].sort((x, y) => Number(Boolean(entries[reviewKey(x)]?.reviewed)) - Number(Boolean(entries[reviewKey(y)]?.reviewed)));
+  const visible = [...sorted.map(p => entries[reviewKey(p)]), ...extras.map(([, e]) => e)];
+  const targets = !meetingId || readOnly ? [] : visible.flatMap(e =>
+    e?.participantId && e.sourceVersion && !e.reviewed && !e.rejected
+      ? [{ participantId: e.participantId, sourceVersion: e.sourceVersion }] : []);
   return (
     <div style={{ maxWidth: 720 }}>
+      <BatchSpeakerAdvice key={meetingId} meetingId={meetingId ?? ''} targets={targets}>
       {sorted.map((p, i) => row(`p-${i}`, p.name, p.role, entries[reviewKey(p)], p.id))}
       {extras.map(([label, e]) => row(`x-${e.participantId}`, label, undefined, e))}
+      </BatchSpeakerAdvice>
       {mergeFor && meetingId && (
         <ParticipantMergeModal
           meetingId={meetingId}
           participant={mergeFor}
           onClose={() => setMergeFor(null)}
-          // 合并会 reassign 人物 id，Shell 的 detail 缓存会失效，整页重载最稳
-          onMerged={() => { setMergeFor(null); window.location.reload(); }}
+          onMerged={() => { setMergeFor(null); if (onChanged) onChanged(); else window.location.reload(); }}
         />
       )}
     </div>
