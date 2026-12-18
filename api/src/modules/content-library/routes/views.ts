@@ -1,3 +1,4 @@
+import { readFocus } from '../views/storylineFocus.js';
 import { readBoard } from '../views/storylineBoard.js';
 import { resolveLine } from '../storylines/identity.js';
 import { applyOwnershipReview, ownershipReview } from '../storylines/ownershipReview.js';
@@ -66,14 +67,15 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
         await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
         const query = schema.strict().parse(req.query);
         const { scopeId, source } = common.parse(query);
-        if (
-          scopeId &&
-          !(await db.query('SELECT 1 FROM mn_scopes WHERE id=$1 AND workspace_id=$2', [scopeId, ws])).rows.length
-        )
-          return undefined;
-        const meetingOnly = 'meetingOnly' in query && query.meetingOnly === 'true';
+        const focus = path === '/storylines/focus';
+        if (scopeId) {
+          const sql = 'SELECT 1 FROM mn_scopes WHERE id=$1 AND workspace_id=$2';
+          const scope = await db.query(focus ? sql + " AND status='active'" : sql, [scopeId, ws]);
+          if (!scope.rows.length) return undefined;
+        }
+        const meetingOnly = focus || ('meetingOnly' in query && query.meetingOnly === 'true');
         if (source && meetingOnly) return reply.code(400).send({ message: '来源筛选不能同时指定' });
-        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source, meetingOnly);
+        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source, meetingOnly, focus);
         return read(projection, query, req, db, ws);
       });
     });
@@ -117,6 +119,8 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     limit: z.coerce.number().int().min(1).max(200).default(25), offset: z.coerce.number().int().min(0).max(2147483647).default(0),
   }), (p, q, _req, db, ws) => goalBoard(db, ws, q.scopeId ?? null, p, q));
   const stories = listing.extend({ tier: z.enum(['high', 'mid', 'low']).optional() });
+  register('/storylines/focus', common.omit({source:true}), (p, q, _req, db, ws) =>
+    readFocus(db, ws, p, q.scopeId));
   register('/storylines/board', listing.extend({
     meetingOnly: z.literal('true').optional(),
     since: z.string().datetime({ offset: true }).optional(), first: z.string().min(1).max(200).optional(),

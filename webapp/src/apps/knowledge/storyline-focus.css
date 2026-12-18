@@ -1,0 +1,165 @@
+.sf-focus {
+  --sf-accent: var(--kb-accent, var(--teal, #168075));
+  --sf-rule: color-mix(in srgb, currentColor 14%, transparent);
+  width: min(100%, 930px);
+  min-width: 0;
+  margin-inline: auto;
+  color: var(--kb-ink, inherit);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.sf-focus header,
+.sf-tools,
+.sf-meta,
+.sf-tools label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sf-focus header,
+.sf-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.sf-focus h2 {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 600;
+}
+.sf-focus a {
+  font-size: 13px;
+  color: var(--sf-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sf-intro {
+  margin: 4px 0 20px;
+  opacity: 0.75;
+  font-size: 13px;
+}
+.sf-tools {
+  margin: 0 0 14px;
+}
+.sf-focus button,
+.sf-tools input {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 0;
+}
+.sf-focus button {
+  cursor: pointer;
+}
+.sf-tools label,
+.sf-tools div,
+.sf-focus .sf-more {
+  font-size: 13px;
+  border: 1px solid var(--sf-rule);
+  border-radius: 9px;
+  padding: 3px;
+}
+.sf-focus :is(input, button, a):focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: 1px;
+}
+.sf-tools button,
+.sf-focus .sf-more {
+  padding: 5px 14px;
+  border-radius: 6px;
+}
+.sf-tools button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--sf-accent) 13%, transparent);
+  font-weight: 650;
+}
+.sf-tools label {
+  gap: 5px;
+  padding: 6px 10px;
+}
+.sf-tools input {
+  min-width: 0;
+  width: min(48vw, 192px);
+}
+.sf-thread {
+  border-top: 1px solid var(--sf-rule);
+}
+.sf-thread > button {
+  text-align: left;
+  width: 100%;
+  padding: 17px 32px 17px 4px;
+  position: relative;
+  display: grid;
+  gap: 4px;
+}
+.sf-thread > button:hover strong,
+.sf-thread > button[aria-expanded='true'] strong {
+  color: var(--sf-accent);
+}
+.sf-thread strong {
+  font-size: 17px;
+  font-weight: 600;
+}
+.sf-thread svg {
+  position: absolute;
+  right: 6px;
+  top: 24px;
+  opacity: 0.65;
+}
+.sf-thread [aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.sf-preview {
+  font-size: 14px;
+  opacity: 0.85;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.sf-meta {
+  font-size: 12px;
+  flex-wrap: wrap;
+  color: color-mix(in srgb, currentColor 76%, transparent);
+  gap: 4px 12px;
+}
+.sf-meta .sf-change {
+  color: var(--sf-accent);
+  font-weight: 650;
+}
+.sf-thread button time {
+  margin-left: auto;
+}
+.sf-thread ol {
+  margin: 0 8px 20px;
+  list-style: none;
+  border-left: 1px solid var(--sf-rule);
+  padding: 0 0 0 18px;
+  font-size: 14px;
+}
+.sf-thread li {
+  margin: 0 0 14px;
+  position: relative;
+}
+.sf-thread li::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: -22px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sf-accent);
+}
+.sf-focus .sf-more {
+  display: block;
+  margin: 12px auto;
+}
+@media (max-width: 550px) {
+  .sf-tools label,
+  .sf-tools input {
+    width: 100%;
+  }
+  .sf-thread strong {
+    font-size: 16px;
+  }
+}

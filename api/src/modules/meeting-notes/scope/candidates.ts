@@ -1,4 +1,4 @@
-import { meetingFamilies } from './scopeDiscovery.js';
+import { visibleFamilies } from './visibleFamilies.js';
 import { randomUUID } from 'node:crypto';
 import { visibleAsset, visibleMeeting } from './visibility.js';
 import { decideScope, ReviewError } from './decision.js';
@@ -168,24 +168,7 @@ export async function listCandidates(db: DatabaseAdapter, ws: string) {
   );
   if (!result.rows.length) return result;
   const ids = [...new Set(result.rows.flatMap((c) => c.evidence as string[]))];
-  const docs = await db.query(
-    `SELECT a.id,md5(nullif(regexp_replace(a.content,'[[:space:]]+','','g'),'')) AS fingerprint
-    FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[]) AND ${visibleAsset('a')}`,
-    [ws, ids],
-  );
-  const same = new Map<string, string>();
-  if ((await db.query("SELECT to_regclass('mn_meeting_same_as') AS present")).rows[0]?.present) {
-    const aliases = await db.query(
-      `SELECT m.meeting_id,m.canonical_meeting_id FROM mn_meeting_same_as m
-      WHERE m.workspace_id=$1 AND m.meeting_id=ANY($2::text[]) AND ${visibleMeeting('m.canonical_meeting_id')}`,
-      [ws, ids],
-    );
-    for (const row of aliases.rows) same.set(row.meeting_id, row.canonical_meeting_id);
-  }
-  const families = meetingFamilies(
-    docs.rows.map((d) => ({ id: d.id, text: d.fingerprint ?? '' })),
-    same,
-  );
+  const families = await visibleFamilies(db, ws, ids);
   const choices = new Map(
     (await snapshots(db, ws, undefined, '', ids)).map((row) => [row.meetingId, reviewOf(row)]),
   );

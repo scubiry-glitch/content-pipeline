@@ -1,4 +1,5 @@
 import { ContentSkeleton } from '../../shared/LoadingFrame';
+import { StorylineFocus } from './StorylineFocus';
 import { StorylineBoard, boardLink } from './StorylineBoard';
 // 入口状态一律随 URL 走，便于从证据页返回同一条线、同一组筛选。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -34,6 +35,8 @@ export function StorylineWorkspace() {
   const source = isSourceKind(rawSource) ? rawSource : undefined;
   const context = useMemo(() => ({ workspaceId, scopeId, source }), [workspaceId, scopeId, source]);
   if (!workspaceId) return <p role="status">请选择工作区。</p>;
+  if (params.get('view') === 'focus' && !rawSource && !params.has('line') && !params.has('q'))
+    return <StorylineFocus view="knowledge" scopeId={scopeId} />;
   if (params.get('view') === 'execution') return <StorylineBoard view="knowledge" scopeId={scopeId} />;
   // 工作区或数据范围改变时，旧索引和旧详情不能继续留在页面上。
   return <StorylineBrowser key={JSON.stringify([context, params.get('q')?.trim()])} context={context} />;
@@ -128,6 +131,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     </div>
   );
 
+  if (!page.total && !selectedKey && !query && !params.has('source') && !params.has('view'))
+    return <StorylineFocus view="knowledge" scopeId={context.scopeId} />;
   return (
     <div className="kb-fill kb-story-browser" data-collapsed={collapsed} data-single={narrow || !card}>
       {showIndex && (

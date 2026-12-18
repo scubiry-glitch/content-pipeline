@@ -1,0 +1,63 @@
+import { act, create } from 'react-test-renderer';
+import { it, expect, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { StorylineWorkspace } from './StorylineWorkspace';
+import { LongitudinalView } from '../../prototype/meeting/LongitudinalView';
+import { knowledgeRequest } from './knowledgeApi';
+
+vi.mock('./knowledgeApi', () => ({ knowledgeRequest: vi.fn() }));
+vi.mock('../../shared', () => ({
+  useWorkspaceContext: () => ({ workspaceId: 'w' }),
+  WorkspaceAccessNotice: () => null,
+}));
+vi.mock('../../shared/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('./useStorylineIndex', () => ({
+  useStorylineIndex: () => ({ page: { cards: [], total: 0, next: null } }),
+}));
+vi.mock('./StorylineIndexTree', () => ({ StorylineIndexTree: () => null }));
+vi.mock('./StorylineReader', () => ({ StorylineReader: () => null }));
+vi.mock('./StorylineBoard', () => ({ StorylineBoard: () => null, boardLink: () => '/execution' }));
+vi.mock('../../prototype/meeting/_axisShared', () => ({
+  DimShell: ({ children }: { children: unknown }) => children,
+}));
+vi.mock('../../prototype/meeting/_scopeContext', () => ({
+  useMeetingScope: () => ({ effectiveScopeId: 'sc' }),
+}));
+vi.mock('../../prototype/meeting/_mockToggle', () => ({ useForceMock: () => false }));
+vi.mock('../meeting/topics/TopicBriefsView', () => ({ TopicBriefsView: () => <div>原始卡片</div> }));
+
+const render = async (url: string) => {
+  let root: ReturnType<typeof create>;
+  await act(async () => {
+    root = create(
+      <MemoryRouter initialEntries={[url]}>
+        {url.startsWith('/kb/') ? <StorylineWorkspace /> : <LongitudinalView />}
+      </MemoryRouter>,
+    );
+  });
+  const content = JSON.stringify(root!.toJSON());
+  await act(async () => root.unmount());
+  return content;
+};
+it('知识库与议题脉络的默认 URL 直接展示自动结果，显式搜索、指定旧线与原始视图不被覆盖', async () => {
+  const read = vi.mocked(knowledgeRequest);
+  read.mockResolvedValue({
+    data: {
+      items: [
+        { id: 'l', label: '交付验收', primary: true, meetings: 2, facts: [{ text: '联调记录' }], events: [] },
+      ],
+    },
+  });
+  expect(await render('/kb/storylines')).toContain('联调记录');
+  expect(read.mock.calls.at(-1)?.[0]).toEqual('/knowledge/storylines/focus?workspaceId=w');
+  expect(await render('/meeting/scopes?scopeId=sc&tab=topics')).toContain('联调记录');
+  expect(read.mock.calls.at(-1)?.[0]).toEqual('/knowledge/storylines/focus?workspaceId=w&scopeId=sc');
+  expect(await render('/meeting/scopes?scopeId=sc&tab=topics&view=raw')).toContain('原始卡片');
+  expect(await render('/kb/storylines?q=missing')).toContain('没有匹配');
+  expect(await render('/kb/storylines?line=unavailable')).toContain('找不到所选故事线');
+  expect(read).toHaveBeenCalledTimes(2);
+});
+it('当前范围只有单场时仍保留原始议题', async () => {
+  vi.mocked(knowledgeRequest).mockResolvedValueOnce({ data: { items: [] } });
+  expect(await render('/meeting/scopes?scopeId=sc&tab=topics')).toContain('原始卡片');
+});

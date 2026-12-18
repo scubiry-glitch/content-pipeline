@@ -52,9 +52,10 @@ export async function readDiagnosedAggregation(
   scope: string | null,
   now = new Date(),
   sources?: readonly RoutingCandidate['kind'][],
+  discoverForReading = false,
 ) {
   const decisions = await readDecisions(db, ws, scope);
-  const inputs = await loadRoutingInputs(db, ws, scope, sources);
+  const inputs = await loadRoutingInputs(db, ws, scope, sources, undefined, { discoverForReading });
   const matched = planSubjectRoutes(inputs.rules, inputs.candidates).changed.flatMap(
     (subject) => subject.lines,
   );

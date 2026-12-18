@@ -66,6 +66,8 @@ export async function loadRoutingRules(db: StorylineQueryClient, workspaceId: st
 
 type SourceKind = RoutingCandidate['kind'];
 export interface RoutingInputOptions {
+  /** Only for the read-only cross-meeting summary. Never used by writers or jobs. */
+  discoverForReading?: boolean;
   /** 覆盖工作区开关，强制加载这些类型的会议信号（只读预演用：开关还没打开时也能看各类型的量）。 */
   signalTypes?: readonly SignalType[];
   /** 历史回放时，在主体推断和归线前限制可见会议。 */
@@ -77,6 +79,8 @@ export async function loadRoutingInputs(
 ) {
   const { rules, resolve: registered } = await loadRoutingRules(db, workspaceId);
   const policy = await db.query(`SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled,
+      NOT (coalesce(settings,'{}'::jsonb) ? 'storylineAutomation')
+        AND NOT (coalesce(settings->'contentLibraryQuality','{}'::jsonb) ? 'storylineSignals') AS unconfigured,
       settings->'contentLibraryQuality'->'storylineSignals' AS signals, settings->'storylineAutomation' AS automation,
       (SELECT jsonb_object_agg(t.name,t.cols) FROM (
         SELECT c.relname AS name, jsonb_agg(a.attname) AS cols
@@ -91,7 +95,9 @@ export async function loadRoutingInputs(
        WHERE attrelid=to_regclass('mn_scopes') AND NOT attisdropped
          AND attname IN ('id','workspace_id','name','kind')) AS has_scopes
     FROM workspaces WHERE id=$1`, [workspaceId]);
-  const config = policy.rows[0]?.automation;
+  const reading = options.discoverForReading === true && policy.rows[0]?.unconfigured === true &&
+    !rules.length && !policy.rows[0]?.automation && policy.rows[0]?.signals == null;
+  const config = reading ? { growth: true, subjects: true } : policy.rows[0]?.automation;
   const columns: Record<string,string[]> = policy.rows[0]?.node_columns ?? {};
   const outsidePilot = config && Object.hasOwn(config,'pilotScopeId') && (!scopeId || config.pilotScopeId !== scopeId);
   const automation = config?.paused === true || outsidePilot ? undefined : config;
@@ -112,7 +118,7 @@ export async function loadRoutingInputs(
   const resolve = (names: string[], text: string) => [...new Set([...registered(names,text), ...inferred(names,text)])].sort();
   const enabled = policy.rows[0]?.enabled === true;
   // 会议信号默认跟随工作区开关；未设置 = 不加载。已写入的信号成员此时只是隐藏（不在可见候选里），不删。
-  const configured = options.signalTypes ?? signalTypesEnabled((config?.paused || outsidePilot) && config.initializedSignals ? false : policy.rows[0]?.signals ?? !!automation?.pilotScopeId);
+  const configured = options.signalTypes ?? signalTypesEnabled((config?.paused || outsidePilot) && config.initializedSignals ? false : policy.rows[0]?.signals ?? (reading || !!automation?.pilotScopeId));
   const signalTypes = kinds.includes('meeting_signal') ? configured : [];
   const status=(value:boolean)=>!policy.rows.length?'unknown':value?'enabled':'disabled';
   const availability={signals:status(configured.length>0),subjects:status(automation?.subjects===true),growth:status(automation?.growth===true)};

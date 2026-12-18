@@ -20,6 +20,7 @@ import { normalizeName } from '../../parse/nameNormalize.js';
 import type { ResolveResult } from './stage15.js';
 import type { Stage0Result } from './stage0.js';
 
+import { reportEvidence } from './reportEvidence.js';
 import { visibleAsset } from '../../scope/visibility.js';
 export const RECALL_KINDS = ['commitment', 'decision', 'assumption', 'question', 'judgment', 'counterfactual'] as const;
 export type RecallKind = typeof RECALL_KINDS[number];
@@ -83,6 +84,9 @@ export interface RecallAnchor {
   texts: string[];
   /** 纯汇报不一定产生新节点。只在本地检索发言，不把原话并入向量请求。 */
   reports?: string[];
+  deliveries?: string[];
+  // Local matching only. Never append the transcript to an embedding request.
+  passages?: readonly {text:string}[];
   /** 与 texts 对应的向量（可选） */
   embeddings?: number[][];
 }
@@ -141,6 +145,8 @@ export function buildRecallAnchor(args: {
     entityNames: uniq(entityNames),
     scopeIds: uniq(args.scopeIds),
     texts: uniq(texts),
+    deliveries: sk.commitments.map((c) => c.text).filter(Boolean),
+    passages: args.stage0.turns,
     reports: uniq((args.stage0.turns ?? [])
       .flatMap(turn => turn.text.split(/[。！？\n]/)).map(t => t.trim().slice(0, 200))
       .filter(t => t.length >= 4)).slice(0, 160),
@@ -170,11 +176,13 @@ export interface RecallCandidate {
   extra: Record<string, unknown>;
 }
 
-export type RecallReason = 'person' | 'entity' | 'text' | 'embedding' | 'scope';
+export type RecallReason = 'person' | 'entity' | 'text' | 'embedding' | 'scope' | 'passage';
 
 export interface ScoredCandidate { score: number; reasons: RecallReason[]; eligible: boolean; textSim: number; embedSim: number }
 
 export interface SelectedCandidate extends Omit<RecallCandidate, 'embedding'> {
+  evidenceTurns?: number[];
+  evidenceWindows?: {n:number;offset:number}[];
   label: string;
   score: number;
   reasons: RecallReason[];
@@ -263,9 +271,22 @@ export function scoreCandidate(anchor: RecallAnchor, c: RecallCandidate, opts: R
 }
 
 export function selectCandidates(anchor: RecallAnchor, pool: RecallCandidate[], opts: RecallOptions): SelectedCandidate[] {
-  const scored = pool
-    .map((c) => ({ c, s: scoreCandidate(anchor, c, opts) }))
-    .filter((x) => x.s.eligible);
+  const at = ts(anchor.meetingDate);
+  const visible = pool.filter(c => {
+    const age = at - ts(c.meetingDate);
+    return c.meetingId !== anchor.meetingId && (!c.workspaceId || c.workspaceId === anchor.workspaceId)
+      && age > 0 && age <= opts.windowDays * DAY_MS;
+  });
+  const scoredPool = visible.map((c) => ({ c, s: scoreCandidate(anchor, c, opts) }));
+  const matches = reportEvidence(anchor.passages ?? [], visible.filter(c => c.kind === 'commitment'));
+  for (const { c, s } of scoredPool) {
+    const match = c.kind === 'commitment' && matches.get(c.id);
+    if (!match || (!s.eligible && (c.projectConflict || ['done','cancelled','canceled'].includes(String(c.extra.state))))) continue;
+    s.eligible = true;
+    s.reasons.push('passage');
+    s.score += 0.6 * match.strength;
+  }
+  const scored = scoredPool.filter((x) => x.s.eligible);
 
   // 同一节点只保留一次
   const seen = new Set<string>();
@@ -301,10 +322,18 @@ export function selectCandidates(anchor: RecallAnchor, pool: RecallCandidate[], 
 
   return picked.map((x, i) => {
     const { embedding: _e, ...rest } = x.c;
+    const match = x.c.kind === 'commitment' && matches.get(x.c.id);
+    if (match && match.ambiguous) rest.ambiguous = true;
     // The prompt budget must not make two possible deliveries appear unique.
     if (x.c.kind === 'commitment' && dedup.some(({c}) => c.kind === x.c.kind && c.id !== x.c.id &&
       textSimilarity(x.c.text,c.text) >= DUP_TEXT_SIM)) rest.ambiguous = true;
-    return { ...rest, label: `H${String(i + 1).padStart(2, '0')}`, score: x.s.score, reasons: x.s.reasons };
+    return {
+      ...rest,
+      ...(match ? { evidenceTurns: match.turns, evidenceWindows: match.windows } : {}),
+      label: `H${String(i + 1).padStart(2, '0')}`,
+      score: x.s.score,
+      reasons: x.s.reasons,
+    };
   });
 }
 

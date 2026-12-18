@@ -1,3 +1,4 @@
+import { StorylineFocus } from '../../apps/knowledge/StorylineFocus';
 import { StorylineBoard, boardLink } from '../../apps/knowledge/StorylineBoard';
 // LongitudinalView — 纵向视图 · 跨会议
 // 原型来源：/tmp/mn-proto/longitudinal.jsx
@@ -446,6 +447,11 @@ export function LongitudinalView() {
   const navigate = useNavigate();
   const scopeId = useMeetingScope().effectiveScopeId;
   const forceMock = useForceMock();
+  const rawTopics = scopeId && (
+    <Suspense fallback={<p role="status">正在读取议题…</p>}>
+      <TopicBriefsView targetKind="scope" targetId={scopeId} />
+    </Suspense>
+  );
   const tabs = EVOLUTION_TABS;
   const tab = pathname === '/meeting/scopes' ? 'topics'
     : tabs.find(item => item.id === params.get('tab'))?.id ?? tabs[0].id;
@@ -463,13 +469,15 @@ export function LongitudinalView() {
         </p>}
       {tab === 'topics' && (scopeId || !params.has('scopeId')) && (
         <section style={{ maxWidth: 1040, margin: '0 auto', padding: 'clamp(16px, 3vw, 36px)' }}>
-          {params.get('view') === 'execution' ? <StorylineBoard view="meeting" scopeId={scopeId || undefined}/> : <>
+          {params.get('view') === 'execution' ? <StorylineBoard view="meeting" scopeId={scopeId || undefined}/> :
+            scopeId && !forceMock && !params.has('view') && !params.has('source') ? (
+              <StorylineFocus view="meeting" scopeId={scopeId} fallback={rawTopics} />
+            ) : <>
+          {scopeId && <Link className="sl-open" to={'/meeting/scopes?'+new URLSearchParams({scopeId,tab:'topics'})}>返回跨会重点</Link>}
           <Link className="sl-open" to={boardLink('meeting', new URLSearchParams({source:'meeting'}))}>查看所有可见会议的故事线</Link>
           {scopeId && <>
           <Link className="sl-open" to={boardLink('meeting', new URLSearchParams({...Object.fromEntries(params),scopeId}))}>按故事线查看执行与变化</Link>
-          <Suspense fallback={<p role="status">正在读取议题…</p>}>
-            <TopicBriefsView targetKind="scope" targetId={scopeId} />
-          </Suspense></>}</>}
+          {rawTopics}</>}</>}
         </section>
       )}
       {tab === 'drift' && <BeliefDrift scopeId={scopeId} />}

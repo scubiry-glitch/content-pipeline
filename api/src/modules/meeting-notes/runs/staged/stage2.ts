@@ -135,7 +135,10 @@ export function selectEvidenceTurns(ctx: AlignContext, budgetChars = DEFAULT_EVI
       ordered.push(n);
     }
   };
+  // Reserve a direct witness per candidate before long lists of unrelated local anchors.
+  for (const c of ctx.candidates) if (c.evidenceTurns?.length) add(c.evidenceTurns[0]);
   for (const n of localNodes(ctx)) n.anchorTurns.forEach(add);
+  for (const c of ctx.candidates) c.evidenceTurns?.slice(1).forEach(add);
 
   const cands = ctx.candidates.map((c) => bigramSet(c.text));
   const scored: Array<{ n: number; s: number }> = [];
@@ -311,6 +314,12 @@ export function parseAlignment(
     if (seen.has(key)) return;
     seen.add(key);
 
+    const witness = cand.evidenceWindows?.find(({ n, offset }) =>
+      anchors.kept.includes(n) && !!quote && quoteMatches(quote, [
+        ctx.stage0.turns[n - 1]?.text.slice(Math.max(0, offset - 24), offset + 120) ?? '',
+      ]));
+    const missedEvidence = cand.evidenceWindows?.length && !witness;
+    if (witness) anchors.kept.sort((a, b) => Number(b === witness.n) - Number(a === witness.n));
     edges.push({
       label: cand.label,
       workspaceId: ctx.workspaceId ?? '',
@@ -326,7 +335,7 @@ export function parseAlignment(
       attrs: normAttrs(rel, it?.attrs),
       confidence,
       createdBy: 'llm',
-      status: cand.kind === 'commitment' && (!quote || cand.ambiguous || (cand.projectConflict && cand.previousAction !== rel) ||
+      status: cand.kind === 'commitment' && (!quote || missedEvidence || cand.ambiguous || (cand.projectConflict && cand.previousAction !== rel) ||
         (['done','cancelled','canceled'].includes(String(cand.extra.state)) && cand.previousAction !== rel))
         ? 'proposed' : statusFor(rel, confidence, thresholds),
       runId: ctx.runId ?? null,
@@ -337,6 +346,11 @@ export function parseAlignment(
   // 同一场互斥的终态没有先后依据，不能依赖插入顺序。
   for (const e of edges) {
     if (e.dstType !== 'mn.commitment' || !['completes','cancels'].includes(e.rel)) continue;
+    // Reusing one generic quote across deliveries cannot settle multiple accounts.
+    const witness = e.evidence?.[0];
+    if (witness?.quote && edges.some(other => other.dstType === e.dstType && other.dstId !== e.dstId &&
+      other.evidence?.[0]?.turn === witness.turn && other.evidence?.[0]?.quote === witness.quote))
+      e.status = 'proposed';
     if (edges.some(other => other.dstId === e.dstId && other.rel === (e.rel === 'completes' ? 'cancels' : 'completes')))
       e.status = 'proposed';
   }

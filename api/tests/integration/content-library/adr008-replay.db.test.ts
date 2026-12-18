@@ -1,3 +1,4 @@
+import { findReplayTargets } from '../../../src/modules/meeting-notes/runs/staged/stage2Replay.js';
 import { readLedgerReferences } from '../../../src/modules/content-library/index.js';
 import { createOutboxEventBus } from '../../../src/kernel/events/index.js';
 import { randomUUID } from 'node:crypto';
@@ -25,7 +26,7 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
-const reasoning = randomUUID(), business = randomUUID(), semantic = randomUUID(), independent = randomUUID(),
+const focusWs = randomUUID(), reasoning = randomUUID(), business = randomUUID(), semantic = randomUUID(), independent = randomUUID(),
   evolving = randomUUID(),
   branching = randomUUID(),
   shadow = randomUUID(),
@@ -49,7 +50,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
+      if (!new Set<string>([focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -64,7 +65,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
+  fixture = await routingTestDatabase([focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -72,7 +73,7 @@ beforeAll(async () => {
   CREATE TABLE mn_meeting_same_as(workspace_id uuid,meeting_id uuid,canonical_meeting_id uuid);
   CREATE TABLE content_entities(id uuid PRIMARY KEY,entity_type text,canonical_name text,aliases text[]);
   CREATE TABLE content_facts(id uuid PRIMARY KEY,asset_id text,subject text,predicate text,object text,context jsonb,confidence real,is_current boolean,created_at timestamptz DEFAULT now(),superseded_by uuid);`);
-  await fixture.pool.query(`UPDATE workspaces SET settings='{"storylineAutomation":{"backfill":true,"intake":true}}' WHERE id NOT IN ($1,$2,$3,$4,$5,$6,$7)`,[shadow,independent,evolving,branching,semantic,business,reasoning]);
+  await fixture.pool.query(`UPDATE workspaces SET settings='{"storylineAutomation":{"backfill":true,"intake":true}}' WHERE id NOT IN ($1,$2,$3,$4,$5,$6,$7,$8)`,[shadow,independent,evolving,branching,semantic,business,reasoning,focusWs]);
   const { createRouter } = await import('../../../src/modules/meeting-notes/router.js');
   await app.register((await import('../../../src/modules/content-library/routes/knowledge.js')).knowledgeRoutes, {
     prefix: '/api/v1/content-library',
@@ -915,4 +916,84 @@ it('G3 · 最新 Stage 快照须双端原话复核，过期冲突和跨工作区
   const after = await events();
   expect(after.some((e) => e.rel === 'conflicts_with')).toBe(false);
   expect(after.some((e) => e.rel === 'supersedes')).toBe(true);
+});
+
+it('G7 · 空配置从会议识别主线，双入口同源，停用、范围隔离与隐藏不绕过，读取不写回', async () => {
+  selected = focusWs;
+  const scope = randomUUID();
+  const pool = fixture.pool;
+  const read = async (extra = '') =>
+    app.inject('/api/v1/knowledge/storylines/focus?workspaceId=' + selected + extra);
+  const rows = [];
+  for (let i = 1; i <= 3; i++) {
+    rows.push(
+      await meeting(
+        '虚构验收第' + i + '次',
+        '2026-01-0' + i,
+        '议题：北桥试车验收',
+        false,
+        i === 3 ? 'decision' : 'question',
+      ),
+    );
+  }
+  await pool.query(
+    "INSERT INTO mn_scopes(id,workspace_id,kind,name,slug) VALUES ($1,$2,'project','试车试点',$3)",
+    [scope, selected, randomUUID()],
+  );
+  await pool.query(
+    'INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id) SELECT $1,$2,unnest($3::uuid[])',
+    [selected, scope, rows.map((r) => r.id)],
+  );
+  const before = async () =>
+    (
+      await pool.query(
+        'SELECT settings,(SELECT count(*) FROM cl_storyline_growth_events WHERE workspace_id=$1) AS logs,(SELECT count(*) FROM mn_scope_members WHERE workspace_id=$1) AS bindings FROM workspaces WHERE id=$1',
+        [selected],
+      )
+    ).rows;
+  const state = await before();
+  // An old delivery arrives after two reports. No people or entity overlap.
+  await pool.query(`UPDATE assets SET content=title||'。车轴强度复验报告已经签收' WHERE workspace_id=$1`, [
+    selected,
+  ]);
+  await pool.query(
+    `INSERT INTO mn_runs(workspace_id,scope_id,module,state,metadata,finished_at)
+ SELECT $1,unnest($2::uuid[]),'mn','succeeded','{"mode":"staged","staged":{"stage2":{"errors":[]}}}',now()`,
+    [selected, rows.slice(1).map((m) => m.id)],
+  );
+  const find = () =>
+    findReplayTargets(pool as never, {
+      workspaceId: selected,
+      meetingId: rows[0].id,
+      meetingDate: '2026-01-01T00:00:00Z',
+      personIds: [],
+      rawNames: [],
+      entityIds: [],
+      deliveries: ['车轴强度复验报告'],
+      limit: 1,
+    });
+  expect(await find()).toMatchObject({ targets: [{ meetingId: rows[1].id }], truncated: true });
+  const r = await read();
+  expect(r.statusCode, r.body.slice(0, 150)).toBe(200);
+  const group = await read('&scopeId=' + scope);
+  expect(group.statusCode).toBe(200);
+  expect(group.json().data.items[0]).toMatchObject({ meetings: 3 });
+  expect(r.json().data.items.map((x: { label: string }) => x.label)).toEqual(
+    group.json().data.items.map((x: { label: string }) => x.label),
+  );
+  expect((await read()).json().data).toEqual(r.json().data);
+  expect((await read('&scopeId=' + randomUUID())).statusCode).toBe(404);
+  expect(await before()).toEqual(state);
+  await pool.query(
+    "UPDATE workspaces SET settings=jsonb_build_object('storylineAutomation',jsonb_build_object('paused',true)) WHERE id=$1",
+    [selected],
+  );
+  expect((await read()).json().data.items).toEqual([]);
+  await pool.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [selected]);
+  await pool.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=ANY($2::text[])', [
+    selected,
+    rows.slice(1).map((x) => x.id),
+  ]);
+  expect((await read()).json().data.items).toEqual([]);
+  expect((await find()).targets).toEqual([]);
 });

@@ -2,7 +2,7 @@
 //
 // 背景：Stage 2 按 workspace 串行、按 meeting_date 升序执行。如果新导入的会议 X 早于该 workspace
 // 已经对齐过的会议，那么那些更晚的会议在对齐时没有看到 X 的节点。
-// 做法：X 完成 Stage 2 后（仍持有 workspace 锁），找出日期晚于 X、已经对齐过、且与 X 在人物 /
+// 做法：X 完成 Stage 2 后（仍持有 workspace 锁），找出日期晚于 X、已经对齐过、且与 X 在具体交付 / 人物 /
 // 未解析原名 / 主体上有交集的会议，按日期升序逐场只重放 Stage 2（L1 不动），数量有上限
 // （MN_STAGED_REPLAY_MAX，默认 5，0 = 关闭）。重放不级联。
 //
@@ -11,6 +11,8 @@
 // human 边保留、rejected 边不再生成、不再成立的 llm 边撤回。
 
 import type { DatabaseAdapter, MeetingNotesDeps } from '../../types.js';
+import { visibleAsset } from '../../scope/visibility.js';
+import { appendReportTargets } from './reportReplay.js';
 import { NODE_SPECS } from '../nodeIdentity.js';
 import { ALIGN_PROMPT_VERSION, runStage2, type Stage2Result } from './stage2.js';
 import { recallCandidates, type RecallAnchor } from './stage2Recall.js';
@@ -41,16 +43,17 @@ export async function findReplayTargets(
     personIds: string[];
     rawNames: string[];
     entityIds: string[];
+    deliveries?: string[];
     limit: number;
   },
 ): Promise<{ targets: ReplayTarget[]; truncated: boolean }> {
   if (args.limit <= 0) return { targets: [], truncated: false };
-  if (args.personIds.length + args.rawNames.length + args.entityIds.length === 0) return { targets: [], truncated: false };
-  const r = await db.query(
+  const hasPeople = args.personIds.length + args.rawNames.length + args.entityIds.length > 0;
+  const r = !hasPeople ? { rows: [] } : await db.query(
     `WITH aligned AS (
        SELECT DISTINCT r.scope_id::text AS meeting_id
          FROM mn_runs r
-        WHERE r.scope_kind = 'meeting'
+        WHERE r.workspace_id=$1 AND r.scope_kind = 'meeting'
           AND r.metadata->>'mode' = 'staged'
           AND r.metadata->'staged'->'stage2' IS NOT NULL
           AND r.metadata->'staged'->'stage2'->>'error' IS NULL
@@ -63,21 +66,22 @@ export async function findReplayTargets(
      SELECT m.id AS meeting_id, m.meeting_date
        FROM v_mn_meeting m
        JOIN aligned a ON a.meeting_id = m.id
+       JOIN assets doc ON doc.workspace_id=$1 AND doc.id=m.id AND ${visibleAsset('doc')}
       WHERE m.workspace_id = $1::uuid
         AND m.meeting_date > $2::timestamptz
         AND m.id <> $3::text
         AND (
           EXISTS (SELECT 1 FROM mn_commitments c
-                   WHERE c.meeting_id::text = m.id AND c.node_status = 'active'
+                   WHERE c.workspace_id=$1 AND c.meeting_id::text = m.id AND c.node_status = 'active'
                      AND (c.person_id = ANY($4::uuid[]) OR c.raw_name = ANY($5::text[])))
           OR EXISTS (SELECT 1 FROM mn_decisions d
-                   WHERE d.meeting_id::text = m.id AND d.node_status = 'active'
+                   WHERE d.workspace_id=$1 AND d.meeting_id::text = m.id AND d.node_status = 'active'
                      AND (d.proposer_person_id = ANY($4::uuid[]) OR d.proposer_raw_name = ANY($5::text[])))
           OR EXISTS (SELECT 1 FROM mn_open_questions q
-                   WHERE q.first_raised_meeting_id::text = m.id AND q.node_status = 'active'
+                   WHERE q.workspace_id=$1 AND q.first_raised_meeting_id::text = m.id AND q.node_status = 'active'
                      AND (q.owner_person_id = ANY($4::uuid[]) OR q.owner_raw_name = ANY($5::text[])))
           OR EXISTS (SELECT 1 FROM mn_relations x
-                   WHERE x.meeting_id::text = m.id AND x.rel = 'about' AND x.status = 'active'
+                   WHERE x.workspace_id=$1 AND x.meeting_id::text = m.id AND x.rel = 'about' AND x.status = 'active'
                      AND x.dst_id = ANY($6::uuid[]))
         )
       ORDER BY m.meeting_date ASC
@@ -88,7 +92,11 @@ export async function findReplayTargets(
     meetingId: String(row.meeting_id),
     meetingDate: row.meeting_date ? new Date(row.meeting_date).toISOString() : null,
   }));
-  return { targets: rows.slice(0, args.limit), truncated: rows.length > args.limit };
+  await appendReportTargets(db, args, rows);
+  const targets = rows.slice(0, args.limit).sort((a, b) =>
+    (a.meetingDate ?? '').localeCompare(b.meetingDate ?? '') || a.meetingId.localeCompare(b.meetingId));
+
+  return { targets, truncated: rows.length > args.limit };
 }
 
 // ---------- 从库里重建骨架 ----------
@@ -182,6 +190,7 @@ export async function replayAfterBackfill(
     personIds: args.anchor.personIds,
     rawNames: args.anchor.rawNames,
     entityIds: args.anchor.entityIds,
+    deliveries: args.anchor.deliveries,
     limit: max,
   });
   out.targets = targets.length;

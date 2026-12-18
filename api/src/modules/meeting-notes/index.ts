@@ -140,3 +140,4 @@ export { readStorylineContext } from './scope/subjectGrowth.js';
 export { readStorylineLedger, readIssueLinks } from './l3/storylineLedger.js';
 export { registerLedgerHistory } from './routes/continuity.js';
 export { readBusinessRelations, type BusinessEdge } from './l3/businessRelations.js';
+export { visibleFamilies } from './scope/visibleFamilies.js';
