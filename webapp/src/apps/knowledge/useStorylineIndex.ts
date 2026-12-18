@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { storiesApi, type Card, type StoryContext } from './storiesApi';
+import { storiesApi, type Card, type LensInfo, type StoryContext } from './storiesApi';
 
-interface IndexState {
+interface IndexState extends LensInfo {
   cards: Card[];
   first?: string | null;
   resolvedKey?: string;
@@ -33,6 +33,7 @@ export function useStorylineIndex(context: StoryContext, query: string, selected
         const cards = offset && previous ? previous.cards : [];
         const seen = new Set(cards.map(c => c.key));
         return {
+          lens: data.lens, counts: data.counts, outside: offset ? previous?.outside : data.outside,
           first, resolvedKey: data.resolvedKey, choices: data.choices,
           cards: [...cards, ...items.filter(item => !seen.has(item.key))],
           total,
@@ -49,7 +50,7 @@ export function useStorylineIndex(context: StoryContext, query: string, selected
 
   // 跨线跳转或历史记录可能指向尚未翻到的页，交给服务端在同一筛选范围内查找。
   const needsLookup = !!page && !!selectedKey && selectedKey !== request.first
-    && !page.cards.some(card => card.key === selectedKey);
+    && page.outside?.key !== selectedKey && !page.cards.some(card => card.key === selectedKey);
   useEffect(() => {
     if (!needsLookup) return;
     setPage(null);

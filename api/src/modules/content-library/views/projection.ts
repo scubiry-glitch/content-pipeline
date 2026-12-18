@@ -171,7 +171,7 @@ export async function loadKnowledgeProjection(
       if (!kind || !n.meetingId) return [];
       const key = sourceKey(n);
       const blocked = !!n.projectConflict || excluded?.has(key) || review.get(key) === 'protected';
-      return [[kind + ':' + n.id, { project: n.project, agendaId: n.agendaId, blocked }] as const];
+      return [[kind + ':' + n.id, { project: n.project, projectName: n.projectName, agendaId: n.agendaId, agenda: n.agendaId ? n.agenda : undefined, blocked }] as const];
     })),
     signalDecisions: new Map(records.flatMap(n =>
       n.kind === 'meeting_signal' && n.decision && !n.projectConflict &&

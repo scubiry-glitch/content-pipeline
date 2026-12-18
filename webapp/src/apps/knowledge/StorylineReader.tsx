@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Settings2 } from 'lucide-react';
 import { nodeLink } from '../../shared/appLinks';
+import { PerspectiveEvidence } from './StorylinePerspectives';
 import { CausalSpine } from './CausalSpine';
 import { growthNames } from './graphApi';
 import { knowledgeApi, KnowledgeRequestError } from './knowledgeApi';
@@ -148,17 +149,18 @@ export function StorylineReader({ card, context, onSelect }: Props) {
       <header>
         <div className="kb-story-kicker">
           <span>{card.subjectNames.join(' · ') || '未归属'}</span>
-          <span className="kb-story-status">{growthNames[card.status] ?? card.status}</span>
+          <span className="kb-story-status">{card.status === 'dirty' ? '归属待核' : growthNames[card.status] ?? card.status}</span>
           <Link className="kb-story-manage" to={manage} title="确认目标、管理成员、生成信息图">
             <Settings2 size={15} aria-hidden="true" /> 管理
           </Link>
         </div>
         <h2>{card.label}</h2>
+        {card.perspective && <PerspectiveEvidence view={card.perspective} onSelect={onSelect} />}
         {rich && <p className="kb-story-goal">{goal || '目标待确认'}{goal && !rich.goal.confirmed && '（待确认）'}</p>}
         <div className="kb-story-facts">
           <span>{card.memberCount} 份原始证据</span>
           <span>信号分 {card.signal.score5.toFixed(1)}{card.signal.tier === 'high' && ' · 高信号'}</span>
-          {!card.content.qualified && <span title={card.content.reasons?.join('、')}>未达标</span>}
+          {!card.content.qualified && <span title={card.content.reasons?.join('、')}>尚未达到成文标准</span>}
           {card.lastAt && <span>最近活跃 {card.lastAt.slice(0, 10)}</span>}
         </div>
       </header>

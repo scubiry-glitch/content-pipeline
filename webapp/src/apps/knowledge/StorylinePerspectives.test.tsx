@@ -1,0 +1,81 @@
+import { act, create } from 'react-test-renderer';
+import { MemoryRouter } from 'react-router-dom';
+import { expect, it, vi } from 'vitest';
+import { knowledgeRequest } from './knowledgeApi';
+import { StorylineWorkspace } from './StorylineWorkspace';
+import { PerspectiveEvidence } from './StorylinePerspectives';
+
+vi.mock('./knowledgeApi', () => ({ knowledgeRequest: vi.fn() }));
+vi.mock('../../shared', () => ({
+  useWorkspaceContext: () => ({ workspaceId: 'w' }),
+  WorkspaceAccessNotice: () => null,
+}));
+vi.mock('../../shared/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('./StorylineBoard', () => ({ StorylineBoard: () => null, boardLink: () => '/execution' }));
+vi.mock('./StorylineReader', () => ({ StorylineReader: ({ card }: any) => <strong>阅读{card.key}</strong> }));
+const event = { meetingId: 'report', turn: 4, at: '2026-04-03', rel: 'progresses' };
+const perspective = {
+  indexed: true,
+  quality: 'change' as const,
+  phase: 'active' as const,
+  lastChange: event.at,
+  meetings: 4,
+  examples: [],
+  workMeetings: 2,
+  event,
+  related: [],
+};
+const card = {
+  key: 'x',
+  label: '路桥验收',
+  status: 'active',
+  memberCount: 12,
+  subjectNames: ['组织甲'],
+  perspective,
+};
+it('同一条索引线跨视角保持选择；数据请求保留范围，线索不混入发现', async () => {
+  const mock = vi.mocked(knowledgeRequest);
+  mock.mockImplementation(async (path) => {
+    const lens = new URLSearchParams(String(path).split('?')[1]).get('lens') ?? 'index';
+    return { data: { counts: { index: 1, discovery: 1, leads: 0 }, lens, total: 1, items: [card] } } as never;
+  });
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <MemoryRouter initialEntries={['/kb/storylines?scopeId=s&line=x']}>
+        <StorylineWorkspace />
+      </MemoryRouter>,
+    );
+  });
+  const btn = () => tree.root.findAllByType('button').find((b) => b.props['aria-label'] === '发现')!;
+  expect(btn()).toBeDefined();
+  await act(async () => {
+    btn().props.onClick();
+  });
+  const url = String(mock.mock.calls.at(-1)![0]);
+  expect(url).toContain('/storylines/perspectives?');
+  for (const p of ['scopeId=s', 'first=x', 'lens=discovery']) expect(url).toContain(p);
+  expect(JSON.stringify(tree.toJSON())).toContain('汇报进展');
+  expect(tree.root.findAllByType('strong').some((x) => x.children.join('') === '阅读x')).toBe(true);
+  tree.unmount();
+});
+it('跨会变化可以直达原话，关系保留原线跳转', () => {
+  const open = vi.fn();
+  const tree = create(
+    <MemoryRouter>
+      <PerspectiveEvidence
+        view={{
+          ...perspective,
+          related: [{ ...event, rel: 'based_on', key: 'before', label: '前序立项', direction: 'prior' }],
+        }}
+        onSelect={open}
+      />
+    </MemoryRouter>,
+  );
+  expect(
+    tree.root.findAllByType('a').some((a) => a.props.href.includes('report') && a.props.href.includes('4')),
+  ).toBe(true);
+  tree.root.findByType('button').props.onClick();
+  expect(open).toHaveBeenCalledWith('before');
+  tree.unmount();
+});

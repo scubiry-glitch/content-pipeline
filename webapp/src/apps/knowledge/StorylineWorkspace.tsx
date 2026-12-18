@@ -10,6 +10,7 @@ import { useIsMobile } from '../../shared/useIsMobile';
 import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import type { StoryContext } from './storiesApi';
 import { useStorylineIndex } from './useStorylineIndex';
+import { DiscoveryList, LensControls } from './StorylinePerspectives';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { StorylineReader } from './StorylineReader';
 import './storyline-workspace.css';
@@ -33,7 +34,11 @@ export function StorylineWorkspace() {
   const scopeId = params.get('scopeId') || undefined;
   const rawSource = params.get('source');
   const source = isSourceKind(rawSource) ? rawSource : undefined;
-  const context = useMemo(() => ({ workspaceId, scopeId, source }), [workspaceId, scopeId, source]);
+  const rawLens = params.get('lens'), rawBasis = params.get('basis');
+  const lens = rawLens === 'index' || rawLens === 'discovery' || rawLens === 'leads' ? rawLens : undefined;
+  const basis = lens === 'discovery' && (rawBasis === 'change' || rawBasis === 'recurring') ? rawBasis : undefined;
+  const context = useMemo<StoryContext>(() => ({ workspaceId, scopeId, source, lens, basis }),
+    [workspaceId, scopeId, source, lens, basis]);
   if (!workspaceId) return <p role="status">请选择工作区。</p>;
   if (params.get('view') === 'focus' && !rawSource && !params.has('line') && !params.has('q'))
     return <StorylineFocus view="knowledge" scopeId={scopeId} />;
@@ -67,16 +72,17 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     }
   });
 
-  // 桌面默认展开结果中证据最多的一条。窄屏无 line 时先看索引。
+  // 桌面尊重视角排序，搜索时展示证据最多的一条。窄屏无 line 时先看目录。
   useEffect(() => {
     if (selectedKey || narrow || !cards?.length) return;
-    const top = cards.reduce((a, b) => b.memberCount > a.memberCount ? b : a);
+    const top = page?.lens ? cards[0] : cards.reduce((a, b) => b.memberCount > a.memberCount ? b : a);
     const next = new URLSearchParams(params);
     next.set('line', top.key);
     setParams(next, { replace: true });
-  }, [cards, narrow, selectedKey, params, setParams]);
+  }, [cards, narrow, selectedKey, params, setParams, page?.lens]);
 
-  const card = cards?.find((c) => c.key === selectedKey);
+  const card = cards?.find((c) => c.key === selectedKey) ??
+    (page?.outside?.key === selectedKey ? page?.outside : undefined);
   const selectLine = (key: string) => {
     // 仅记住本次索引 → 详情。切换工作区、项目或来源会重建浏览器并丢弃位置。
     if (narrow && !card) indexPosition.current = { query, top: window.scrollY, key };
@@ -166,6 +172,9 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                   </button>
                 )}
               </div>
+              {page.lens && page.counts && (
+                <LensControls lens={page.lens} counts={page.counts} basis={context.basis} outside={page.outside?.key === selectedKey} />
+              )}
               {selectedKey && !card && (
                 page.first === selectedKey && page.choices?.length ? (
                   <p className="kb-story-message" role="status">
@@ -190,11 +199,13 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                   </>
                 )
               )}
-              {cards.length ? (
+              {cards.length && (page.lens === 'discovery' || page.lens === 'leads') ? (
+                <DiscoveryList cards={cards} selected={selectedKey} onSelect={selectLine} />
+              ) : cards.length ? (
                 <StorylineIndexTree cards={cards} selectedKey={selectedKey ?? ''} onSelect={selectLine} />
               ) : (
                 <p className="kb-story-message" role="status">
-                  {query || context.source ? '没有匹配的故事线，试试其他关键词或清除筛选。' : '当前范围暂无故事线。'}
+                  {query || context.source ? '没有匹配的故事线，试试其他关键词或清除筛选。' : page.lens === 'index' ? '暂无索引。可从发现中确认长期目标。' : page.lens === 'discovery' ? '当前范围暂无这类发现。' : page.lens === 'leads' ? '暂无待核线索。' : '当前范围暂无故事线。'}
                 </p>
               )}
               {page.next !== null && (

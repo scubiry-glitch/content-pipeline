@@ -18,7 +18,7 @@ export interface StorylineIndexTreeProps {
 export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIndexTreeProps) {
   const groups = buildStorylineIndex(cards);
   const row = (entry: StorylineIndexEntry) => {
-    const status = growthNames[entry.status as Growth] ?? entry.status;
+    const status = entry.status === 'dirty' ? '归属待核' : growthNames[entry.status as Growth] ?? entry.status;
     const label = `${entry.label} · ${status} · ${entry.memberCount} 份证据`;
     return (
       <button

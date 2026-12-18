@@ -26,6 +26,7 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
+const lenses = randomUUID();
 const mixed = randomUUID();
 const focusWs = randomUUID(), reasoning = randomUUID(), business = randomUUID(), semantic = randomUUID(), independent = randomUUID(),
   evolving = randomUUID(),
@@ -51,7 +52,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
+      if (!new Set<string>([lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -66,7 +67,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
+  fixture = await routingTestDatabase([lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -1126,4 +1127,106 @@ it('G8 · 新线先出现，配置首条正式路由后仍在，跨会决定续�
   expect(await journal()).toEqual(frozen);
   expect(await list('/focus')).toEqual([]);
   expect((await list()).map((x: any) => x.key)).toEqual([route.key]);
+});
+
+it('G9 · 同一条线既可长期聚焦也能再次发现；保留未归档的新方向、撤回与直达', async () => {
+  selected = lenses;
+  await fixture.pool.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [lenses]);
+  const read = async (query = '') => {
+    const res = await app.inject('/api/v1/knowledge/storylines/perspectives?workspaceId=' + selected + query);
+    expect(res.statusCode, res.body.slice(0, 120)).toBe(200);
+    return res.json().data;
+  };
+  await meeting('备忘甲', '2026-01-01', '议题：北港仓储验证');
+  await meeting('备忘乙', '2026-01-02', '议题：北港仓储验证');
+  const leads = await read();
+  expect(leads).toMatchObject({ lens: 'leads', counts: { index: 0, discovery: 0, leads: 1 } });
+  const first = leads.items[0].key;
+  await meeting('推进甲', '2026-01-03', '议题：东港航标复验。先完成初验', false, 'decision');
+  await meeting('推进乙', '2026-01-04', '议题：东港航标复验。增加夜航测试', false, 'decision');
+  const initial = await read();
+  expect(initial).toMatchObject({ lens: 'discovery', counts: { index: 0, discovery: 1, leads: 1 } });
+  expect(initial.items[0].perspective.quality).toBe('recurring');
+  await withWorkspaceTx(lenses, async (db) => {
+    const { createEntry } = await import('../../../src/kernel/registry/index.js');
+    const subject = await createEntry(db, lenses, {
+      kind: 'entity',
+      role: 'subject',
+      name: '海港集团',
+      state: 'confirmed',
+    });
+    const topic = await createEntry(db, lenses, {
+      kind: 'topic',
+      role: 'issue',
+      name: '试车管理',
+      state: 'confirmed',
+    });
+    await db.query("INSERT INTO content_dashboard_config VALUES ($1,'route',$2,$3,$4,$5)", [
+      lenses,
+      'fleet',
+      {
+        subjectsAny: ['海港集团'],
+        matchAny: ['北桥试车'],
+        priority: 10,
+        signal: 'high',
+        conceptGroup: '运输',
+      },
+      topic.id,
+      subject.id,
+    ]);
+  });
+  const d = await meeting('海港集团', '2026-01-05', '北桥试车提前', false, 'decision');
+  const e = await meeting('独立复核', '2026-01-06', '保险采用分期', false, 'decision');
+  const link = (status: 'active' | 'retracted') =>
+    withWorkspaceTx(lenses, (db) =>
+      upsertRelation(db, {
+        workspaceId: lenses,
+        srcType: 'mn.decision',
+        srcId: e.question,
+        dstType: 'mn.decision',
+        dstId: d.question,
+        meetingId: e.id,
+        layer: 'L2',
+        rel: 'based_on',
+        status,
+        createdBy: 'rule',
+        evidence: [{ turn: 1 }],
+      }),
+    );
+  await link('active');
+  await consumer(true)(e.id);
+  const index = await read();
+  expect(index).toMatchObject({ lens: 'index', counts: { index: 1, discovery: 2, leads: 1 } });
+  const change = await read('&lens=discovery&limit=1');
+  expect((await read('&lens=discovery&basis=recurring')).items.map((x: any) => x.key)).toEqual([
+    initial.items[0].key,
+  ]);
+  expect((await read('&lens=discovery&basis=change')).total).toBe(1);
+  expect(change.items[0].lineId).toBe(index.items[0].lineId);
+  expect(change.items[0].perspective.event).toMatchObject({ turn: 1, rel: 'based_on' });
+  expect((await read('&lens=discovery&offset=1')).items[0].key).toBe(initial.items[0].key);
+  expect((await read('&first=' + encodeURIComponent(first))).items[0].key).toBe(first);
+  expect((await read('&lens=index&first=' + encodeURIComponent(first))).outside.key).toBe(first);
+  await link('retracted');
+  expect((await read()).counts).toEqual({ index: 1, discovery: 1, leads: 1 });
+  expect((await read('&lens=discovery')).items.map((x: any) => x.key)).toEqual([initial.items[0].key]);
+  await fixture.pool.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [
+    lenses,
+    d.id,
+  ]);
+  expect((await read()).counts.index).toBe(0);
+  const key = initial.items[0].key;
+  await patch(key, 'goal', { text: '追踪航标交付', revision: 0 });
+  const promoted = await read('&lens=index');
+  expect(promoted.items[0].key).toBe(key);
+  expect(promoted.counts).toEqual({ index: 1, discovery: 1, leads: 1 });
+  expect((await read('&lens=discovery')).items[0].lineId).toBe(promoted.items[0].lineId);
+  expect(promoted.items[0].perspective.examples).toHaveLength(2);
+  const unavailable = await app.inject('/api/v1/knowledge/storylines/perspectives?scopeId=' + randomUUID());
+  expect(unavailable.statusCode).toBe(404);
+  await fixture.pool.query(
+    `UPDATE workspaces SET settings='{"storylineAutomation":{"growth":false}}' WHERE id=$1`,
+    [lenses],
+  );
+  expect((await read('&lens=discovery')).items).toEqual([]);
 });

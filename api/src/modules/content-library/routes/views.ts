@@ -26,6 +26,7 @@ import { graphAssignmentsReady } from '../storylines/subjectAssignments.js';
 import { registerGraphActions } from './graphActions.js';
 import { knowledgePivot, pivotDimensions } from '../views/pivot.js';
 import { knowledgeAttention, knowledgeAttentionEvidence } from '../views/attention.js';
+import { readPerspectives } from '../views/storylinePerspectives.js';
 import { storylinePage } from '../views/storylinePage.js';
 import { storyCards, storyStream, storylineDetail } from '../views/storylineDetail.js';
 import { registerStorylineEdits } from './storylineEdits.js';
@@ -125,6 +126,11 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     meetingOnly: z.literal('true').optional(),
     since: z.string().datetime({ offset: true }).optional(), first: z.string().min(1).max(200).optional(),
   }), (p,q,_req,db,ws) => readBoard(db,ws,p,q));
+  register('/storylines/perspectives', listing.omit({ source: true, q: true }).extend({
+    lens: z.enum(['index', 'discovery', 'leads']).optional(),
+    basis: z.enum(['change', 'recurring']).optional(),
+    first: z.string().min(1).max(1024).optional(),
+  }), (p, q, _req, db, ws) => readPerspectives(db, ws, p, q));
   register('/storylines/stream', stories, (p, q) => storyStream(p, q));
   register('/storylines', stories.extend({
     order: z.literal('members').optional(),

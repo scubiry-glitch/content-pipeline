@@ -79,7 +79,7 @@ beforeEach(() => {
         analysis: { fiveW2H: {}, consensus: [], divergence: [], tensions: [], claims: [] },
       } });
     }
-    if (request.pathname.endsWith('/storylines')) {
+    if (request.pathname.endsWith('/storylines') || request.pathname.endsWith('/storylines/perspectives')) {
       const q = request.searchParams.get('q') ?? '';
       const items = cards.filter(c => [c.label, c.topicLabel, ...c.subjectNames].some(value => value.includes(q)));
       const first = request.searchParams.get('first');
@@ -254,7 +254,7 @@ it('首批索引不等待下一页，翻页失败仍保留已选详情，重试�
   const first = Array.from({ length: 30 }, (_, i) => i ? { ...cards[1], key: 'k' + i } : cards[0]);
   vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
     const u = new URL(input, 'http://local');
-    if (!u.pathname.endsWith('/storylines')) return original(input, init);
+    if (!u.pathname.endsWith('/storylines/perspectives')) return original(input, init);
     const offset = Number(u.searchParams.get('offset'));
     offsets.push(offset);
     if (offset > 0 && offsets.length === 2) throw new Error('offline');
@@ -361,7 +361,7 @@ it('320 条证据按页挂载，关闭时卸载链接', async () => {
 it('首批索引已到时保留可操作的索引，右侧骨架随详情就绪消失', async () => {
   let finish!: (value: Response) => void;
   vi.stubGlobal('fetch', (input: string) => {
-    if (new URL(input, 'http://local').pathname.endsWith('/storylines'))
+    if (new URL(input, 'http://local').pathname.endsWith('/storylines/perspectives'))
       return Promise.resolve(Response.json({ data: { items: cards, total: cards.length } }));
     return new Promise<Response>(resolve => { finish = resolve; });
   });

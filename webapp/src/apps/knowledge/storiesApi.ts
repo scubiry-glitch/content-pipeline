@@ -1,7 +1,25 @@
 import { KnowledgeRequestError, knowledgeRequest, type PivotSource } from './knowledgeApi';
 import type { GraphContext, Growth } from './graphApi';
 import type { ViewMeta } from '../../shared/viewMeta';
-export type StoryContext = GraphContext & { source?: PivotSource };
+export type Lens = 'index' | 'discovery' | 'leads';
+export type Basis = 'change' | 'recurring';
+export type StoryContext = GraphContext & { source?: PivotSource; lens?: Lens; basis?: Basis };
+export type Perspective = {
+  indexed: boolean;
+  quality: Basis | 'lead';
+  phase: 'active' | 'stalled' | 'completed' | 'history';
+  meetings: number;
+  workMeetings: number;
+  examples: {meetingId: string; turn: number}[];
+  lastChange: string | null;
+  event?: { meetingId: string; rel: string; turn: number; at: string };
+  related: { key: string; label: string; direction: 'prior' | 'next' | 'related'; rel: string; meetingId: string; turn: number }[];
+};
+export type LensInfo = {
+  lens?: Lens;
+  counts?: Record<Lens,number>;
+  outside?: Card;
+};
 export const sourceLabels: Record<PivotSource, string> = {
   document: '文档',
   discussion: '讨论',
@@ -9,6 +27,7 @@ export const sourceLabels: Record<PivotSource, string> = {
   meeting_signal: '会议信号',
 };
 export interface Card {
+  perspective?: Perspective;
   key: string;
   label: string;
   topicId: string | null;
@@ -130,11 +149,14 @@ export const storiesApi = {
     const p = query(ctx);
     p.set('offset', String(offset));
     p.set('limit', '30');
-    p.set('order', 'members');
-    if (!ctx.source) p.set('catalog', 'main');
+    const lenses = !ctx.source && !search;
+    if (lenses && ctx.lens) p.set('lens', ctx.lens);
+    if (lenses && ctx.lens === 'discovery' && ctx.basis) p.set('basis', ctx.basis);
+    if (!lenses) p.set('order', 'members');
     if (search) p.set('q', search);
     if (first) p.set('first', first);
-    return knowledgeRequest<Response<Page<Card> & { resolvedKey?: string; choices?: { key: string; label: string }[] }>>('/knowledge/storylines?' + p, 'GET', signal);
+    const path = lenses ? '/knowledge/storylines/perspectives?' : '/knowledge/storylines?';
+    return knowledgeRequest<Response<Page<Card> & LensInfo & { resolvedKey?: string; choices?: { key: string; label: string }[] }>>(path + p, 'GET', signal);
   },
   list(
     ctx: StoryContext,

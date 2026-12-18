@@ -220,6 +220,7 @@ export function StorylineFocus({ scopeId, view, fallback }: View) {
               >
                 知识库故事线
               </Link>{' '}
+              · <Link to={'/kb/storylines?' + new URLSearchParams({ lens: 'discovery', scopeId: scopeId! })}>范围内发现</Link>{' '}
               · <Link to={scopeTopicsLink(scopeId) + '&view=raw'}>全部原始议题</Link>
             </>
           ) : (

@@ -321,3 +321,35 @@
 @media (max-width: 860px) {
   .kb-analysis-pages button, .kb-story-axes button { min-height: 44px; }
 }
+
+.kb-lenses { display: grid; gap: 6px; margin-top: 9px; }
+.kb-lenses [role="group"] { display: flex; gap: 4px; flex-wrap: wrap; }
+.kb-lenses button, .kb-related-line button {
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 7px;
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  color: var(--kb-ink-2);
+  cursor: pointer;
+}
+.kb-lenses button[aria-pressed="true"] {
+  color: var(--kb-indigo);
+  background: color-mix(in srgb, var(--kb-indigo) 10%, transparent);
+  font-weight: 600;
+}
+.kb-lenses small, .kb-line-evidence, .kb-discovery-row small { font-size: 12px; color: var(--kb-ink-2); }
+.kb-content .kb-story-tree .kb-discovery-row {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  padding: 9px 8px;
+  width: 100%;
+  scroll-margin-top: 158px;
+}
+.kb-story-tree .kb-discovery-row::before { display: none; }
+.kb-line-evidence summary { cursor: pointer; margin-top: 5px; }
+.kb-related-line { display: flex; align-items: baseline; gap: 8px; }
+.kb-related-line button { text-align: left; color: var(--kb-indigo); padding-left: 0; }
+.kb-related-line a { white-space: nowrap; }

@@ -1,8 +1,8 @@
 import { assembleIssues, digest, type LineFact, type LineIssue } from './issues.js';
 
-export const withdrawn = (f: LineFact) =>
+export const withdrawn = (f: Pick<LineFact, 'state'>) =>
   ['retracted', 'withdrawn', 'cancelled', 'canceled', 'dropped'].includes(f.state ?? '');
-export const complete = (f: LineFact) =>
+export const complete = (f: Pick<LineFact, 'state'>) =>
   ['done', 'completed', 'fulfilled', 'closed', 'resolved'].includes(f.state ?? '');
 const when = (v?: string | null) => (v && Number.isFinite(Date.parse(v)) ? Date.parse(v) : 0);
 const day = 86400000;
