@@ -151,7 +151,14 @@ it('compares changes on the same independent targets when one participant crosse
 it('restricts the participant join to visible assets and people in the selected workspace', async () => {
   const query = vi.fn().mockResolvedValue({ rows: [] });
   await readAttendees({ query }, 'w', ['m']);
+  await readAttendees({ query }, 'w', ['m'], true);
   const [sql, params] = query.mock.calls[0];
+  const [checked, bindings] = query.mock.calls[1];
+  expect(bindings).toEqual(params);
+  expect(sql).not.toContain('identityEvidence');
+  expect(checked).toContain('p.created_at<=b.confirmed_at');
+  expect(checked).toContain('identityEvidence,sourceHash');
+  expect(checked).toContain('identityEvidence,personId');
   expect(params).toEqual(['w', ['m']]);
   for (const token of [
     'a.workspace_id=$1',

@@ -1,3 +1,4 @@
+import type { prepareRoster } from './meeting-attendance-control.js';
 import { prepareTeam, type Teams } from './meeting-team-control.js';
 import { topicComparison, type Topic } from './meeting-topic-control.js';
 import type { kernel } from '../../src/modules/meeting-notes/scope/projectResidual.js';
@@ -80,7 +81,8 @@ export function prepareTransfer(
   spoken: ReturnType<typeof kernel>,
   first: boolean,
   topics: (Topic | undefined)[],
-  teams?: Teams,
+  teams: Teams | undefined,
+  inspectRoster: ReturnType<typeof prepareRoster>,
 ) {
   const compareTitles = topicComparison(topics, first);
   const queries: Query[] = docs.map((d, i) => ({
@@ -92,10 +94,12 @@ export function prepareTransfer(
   }));
   const compareTeam = prepareTeam(queries, first, teams);
   return (covered: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => {
+    const roster = inspectRoster();
     const team = compareTeam();
     const titles = compareTitles();
     const out = {
       topics: titles.out,
+      roster: roster.out,
       team: team.out,
       blank: 0,
       withStage: 0,
@@ -111,9 +115,6 @@ export function prepareTransfer(
       return values.length === 1 ? values[0] : undefined;
     });
     for (const [i, q] of queries.entries()) {
-      if (covered.has(q.meeting)) continue;
-      out.blank++;
-      if (q.stage) out.withStage++;
       const ranked: Prior[] = [];
       for (const [j, s] of queries.entries()) {
         if (i === j || !spoken.populated(j) || !s.when || (first && s.when >= q.when)) continue;
@@ -139,6 +140,25 @@ export function prepareTransfer(
       }
       ranked.sort(order);
       const stage = q.stage ? ranked.map((r) => ({ ...r, score: r.stage })).sort(order) : [];
+      // Target feedback is confined to scoring and retrospective time strata.
+      const actual = labels[i];
+      const grade = (counter: ReturnType<typeof counts>, p?: string) => {
+        if (!p) return;
+        counter[
+          deny.has(q.meeting + ':' + p)
+            ? 'veto'
+            : !actual
+              ? 'unknown'
+              : actual.scopeId === p
+                ? 'hit'
+                : 'different'
+        ]++;
+      };
+      const targetTime = actual?.boundAt && actual.boundAt >= q.when ? micros(actual.boundAt) : NaN;
+      roster.check(i, covered.has(q.meeting), ranked, grade, targetTime, deny);
+      if (covered.has(q.meeting)) continue;
+      out.blank++;
+      if (q.stage) out.withStage++;
       const a = winner(ranked),
         b = winner(stage);
       const agree = a && a === b ? a : undefined;
@@ -154,26 +174,7 @@ export function prepareTransfer(
           ? stable
           : undefined;
 
-      // Target binding, timestamp and veto enter only here, after all picks.
-      const actual = labels[i];
-      const grade = (counter: ReturnType<typeof counts>, p?: string) => {
-        if (!p) return;
-        counter[
-          deny.has(q.meeting + ':' + p)
-            ? 'veto'
-            : !actual
-              ? 'unknown'
-              : actual.scopeId === p
-                ? 'hit'
-                : 'different'
-        ]++;
-      };
-      team.check(
-        i,
-        ranked,
-        grade,
-        actual?.boundAt && actual.boundAt >= q.when ? micros(actual.boundAt) : NaN,
-      );
+      team.check(i, ranked, grade, targetTime);
       titles.check(i, q.when, ranked, grade);
       grade(out.speech, a);
       grade(out.stage, b);

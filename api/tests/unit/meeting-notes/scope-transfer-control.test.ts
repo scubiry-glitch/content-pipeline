@@ -269,6 +269,7 @@ function collaboration() {
     meetingId: d.id,
     kind: 'project',
     scopeId: d.id.startsWith('popular') ? 'a' : 'b',
+    confirmed: false,
     boundAt: d.when,
   }));
   const base = docs.slice(0, -1).map((d) => ({ meeting: d.id, scope: 'a' }));
@@ -282,15 +283,24 @@ function collaboration() {
     base: { first: base, back: base },
     triggers: new Set<string>(),
   };
+  const attendees = ['source', 'target'].map((meeting, i) => ({
+    workspace,
+    meeting,
+    at: at(i ? 6 : 4),
+    person: 'observer',
+    dated: true,
+    linked: true,
+  }));
   const replay = (deny: string[] = []) =>
     feedbackFreeReport(x, async () => ({ refs, deny: new Set(deny) }), {
+      attendees,
       runs,
       facts: [],
       endpoints: [],
       texts: new Map(docs.map((d) => [d.id, d])),
       teams: teamAssignments(x),
     });
-  return { replay, actions, people, refs, runs, docs, base };
+  return { replay, actions, people, refs, runs, docs, base, attendees, catalog };
 }
 
 it('separates uncommon projects with grounded joint work from team overlap, copies and binding batches', async () => {
@@ -359,4 +369,71 @@ it('counts mutual choices in both directions without turning them into earlier e
   });
   docs.reverse();
   expect((await replay()).back.gaps?.transfer.team).toEqual(r.back.gaps?.transfer.team);
+});
+
+it('locks a raw speech source before testing the distinct attendee, actor and independent project name', async () => {
+  const { replay, attendees, base, catalog, refs } = collaboration();
+  catalog[1].name = '调音设备';
+  const r = await replay();
+  for (const side of [r.first, r.back]) {
+    expect(side.gaps?.transfer.roster).toMatchObject({
+      cross: 1,
+      named: { hit: 1 },
+      linked: { hit: 1 },
+      uncommon: { hit: 1 },
+      earlier: { hit: 1 },
+      common: { hit: 0 },
+      operator: { hit: 0 },
+      apart: { hit: 1 },
+    });
+    expect(JSON.stringify(side.gaps?.transfer.roster)).not.toMatch(/observer|调音|clerk/);
+  }
+  expect((await replay(['target:b'])).back.gaps?.transfer.roster.uncommon.veto).toBe(1);
+  expect((await replay(['source:b'])).back.gaps?.transfer.roster.named.hit).toBe(0);
+  refs[2].boundAt = at(7);
+  expect((await replay()).first.gaps?.transfer.roster.uncommon.hit).toBe(0);
+  refs[2].boundAt = at(4);
+  attendees[0].linked = false;
+  expect((await replay()).back.gaps?.transfer.roster.linked.hit).toBe(0);
+  // The nearest meetings choose each other on backfill.
+  base.push({ meeting: 'target', scope: 'a' });
+  expect((await replay()).back.gaps?.transfer.roster).toMatchObject({
+    coveredUncommon: { hit: 2 },
+    uncommon: { hit: 0 },
+  });
+});
+
+it('keeps confirmation clocks and actor identity separate, without using the latest roster at intake', async () => {
+  const { attendees, replay, actions } = collaboration();
+  attendees[0].at = at(6);
+  const r = await replay();
+  expect(r.first.gaps?.transfer.roster.cross).toBe(0);
+  expect(r.back.gaps?.transfer.roster.cross).toBe(1);
+  attendees[0].at = at(4);
+  attendees[1].at = at(7);
+  expect((await replay()).first.gaps?.transfer.roster.cross).toBe(0);
+  attendees[1].at = at(6);
+  attendees[0].workspace = 'other';
+  expect((await replay()).back.gaps?.transfer.roster.cross).toBe(0);
+  attendees[0].workspace = 'w';
+  for (const a of attendees) a.person = 'clerk';
+  actions[5].actor = 'clerk';
+  expect((await replay()).back.gaps?.transfer.roster.cross).toBe(0);
+});
+
+it('requires the same pair to pass both identity and distinct-action checks', async () => {
+  const { replay, actions, refs, attendees } = collaboration();
+  refs[2].confirmed = true;
+  expect((await replay()).first.gaps?.transfer.roster.stable.hit).toBe(1);
+  for (const p of [...attendees]) {
+    p.person = 'clerk';
+    attendees.push({ ...p, person: 'engineer', linked: false });
+  }
+  actions[5].key = 'mn.decision:changed';
+  actions[5].task = '';
+  expect((await replay()).first.gaps?.transfer.roster).toMatchObject({
+    independent: { hit: 1 },
+    linked: { hit: 1 },
+    stable: { hit: 0 },
+  });
 });

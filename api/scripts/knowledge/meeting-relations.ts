@@ -2,7 +2,7 @@ import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRep
 import { meetingFamilies } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import { freezeStack, type Layer } from './meeting-stack.js';
 
-type Attendee = { workspace: string; meeting: string; person: string; at: string | null };
+type Attendee = { workspace: string; meeting: string; person: string; at: string | null; dated?: boolean; linked?: boolean };
 type Fact = {
   workspaceId: string;
   meetingId: string;
@@ -19,11 +19,16 @@ type Doc = Source['docs'][number] & {
 type Input = Omit<Source, 'docs'> & { docs: Doc[] };
 type Project = { kind: 'project'; id: string; novel: false };
 const clean = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-export async function readAttendees(db: SuggestDb, ws: string, ids: string[]) {
+export async function readAttendees(db: SuggestDb, ws: string, ids: string[], audit = false) {
   if (!ws || !ids.length) return [];
   const { rows } = await db.query(
     `SELECT a.workspace_id::text AS workspace,a.id AS meeting,p.id::text AS person,
  to_char(b.confirmed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+ ${audit ? `,p.created_at<=b.confirmed_at AS dated,
+  (b.metadata#>>'{identityEvidence,personId}'=p.id::text
+   AND b.metadata#>>'{identityEvidence,sourceHash}'=encode(sha256(convert_to(a.content,'UTF8')),'hex')
+   AND jsonb_typeof(b.metadata#>'{identityEvidence,lines}')='array'
+   AND b.metadata#>'{identityEvidence,lines}'<>'[]'::jsonb) AS linked` : ''}
  FROM mn_meeting_participants b JOIN assets a ON a.workspace_id=$1 AND a.id=b.meeting_id
  JOIN mn_people p ON p.workspace_id=$1 AND b.confirmed_person_id=p.id
  WHERE b.status='confirmed' AND a.id=ANY($2::text[]) AND a.is_deleted IS NOT TRUE
