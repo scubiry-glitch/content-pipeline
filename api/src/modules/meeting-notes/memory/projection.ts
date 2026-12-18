@@ -47,6 +47,7 @@ export type Candidate = {
   via: 'action' | 'origin' | 'report' | 'decision' | 'storyline';
   origin: { turn: number; text: string; kind: 'reply' | 'source' }[];
   history: Prior[];
+  matchTurns?: number[];
   current: { turn: number; text: string }[];
   decision?: string;
   ownerPresent: boolean;
@@ -178,7 +179,13 @@ export function projectMemory(
     const current = [...windows].sort(([a], [b]) => a - b).map(([turn, text]) => ({ turn, text }));
     best.set(entry.id, {
       score,
-      item: { ...entry, current, via: key.via, ambiguous: entry.projectGap || key.via === 'storyline' },
+      item: {
+        ...entry,
+        current,
+        matchTurns: match.windows.slice(0, 2).map((w) => w.n),
+        via: key.via,
+        ambiguous: entry.projectGap || key.via === 'storyline',
+      },
     });
   }
   const ranked = [...best.values()].sort(

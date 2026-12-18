@@ -1,3 +1,5 @@
+import { competingTasks, compareReading } from '../memory/compare.js';
+import { trialPrompt } from '../memory/understanding.js';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -32,6 +34,7 @@ const approval = z
     sourceVersion: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
+const compare = approval.omit({ commitmentId: true }).extend({ compare: z.literal(true) });
 const progress = approval.extend({
   turn: z.number().int().positive(),
   quote: z.string().trim().min(4).max(150),
@@ -90,7 +93,7 @@ export function registerBusinessMemory(app: FastifyInstance, deps: Deps) {
         if (!p.success || !q.success) return reply.code(400).send({ code: 'INVALID_INPUT' });
         const id = p.data.id,
           scope = q.data.scopeId ?? null;
-        const input = (write ? progress : approval).safeParse(req.body);
+        const input = (write ? progress : z.union([approval, compare])).safeParse(req.body);
         if (req.method === 'POST' && !input.success)
           return reply.code(400).send({ code: 'CONFIRMATION_REQUIRED' });
         const provider = stagedLlmProviderFromEnv() ?? undefined;
@@ -101,17 +104,35 @@ export function registerBusinessMemory(app: FastifyInstance, deps: Deps) {
         const preview = async (db: DatabaseAdapter) => {
           const view = await meetingMemory(db, workspace, id, scope);
           if (!view) throw new Stop(404, 'NOT_FOUND');
+          const comparison = competingTasks(view.items);
           const sourceVersion = createHash('sha256')
-            .update(JSON.stringify([workspace, actor, scope, view, provider, memoryPrompt]))
+            .update(
+              JSON.stringify([
+                workspace,
+                actor,
+                scope,
+                view,
+                provider,
+                memoryPrompt,
+                comparison,
+                trialPrompt,
+              ]),
+            )
             .digest('hex');
           const meta = buildViewMeta(view.items, { forceDegraded: view.more });
-          return { data: { ...view, sourceVersion, canRecord, canReview }, meta };
+          return { data: { ...view, sourceVersion, canRecord, canReview, comparison }, meta };
         };
-        async function selected(db: DatabaseAdapter) {
+        async function checked(db: DatabaseAdapter) {
           const { data, meta } = await preview(db);
           if (!input.success || input.data.sourceVersion !== data.sourceVersion)
             throw new Stop(409, 'PREVIEW_CHANGED');
-          const item = data.items.find((x) => x.id === input.data.commitmentId);
+          return { data, meta };
+        }
+        async function selected(db: DatabaseAdapter) {
+          const { data, meta } = await checked(db);
+          if (!input.success || !('commitmentId' in input.data)) throw new Stop(400, 'INVALID_INPUT');
+          const key = input.data.commitmentId;
+          const item = data.items.find((x) => x.id === key);
           if (!item) throw new Stop(404, 'NOT_FOUND');
           return { item, meta };
         }
@@ -161,17 +182,10 @@ export function registerBusinessMemory(app: FastifyInstance, deps: Deps) {
             return result;
           }
           if (!canReview) throw new Stop(403, 'REVIEW_DISABLED');
-          const { item, meta } = await run(selected);
-          const data = await assessChange(item, async (system, packet) => {
+          const ask = async (system: string, packet: unknown, ids: string[]) => {
             const payload = JSON.stringify(packet);
             await run(async (db) => {
-              await selected(db);
-              const ids = [
-                id,
-                item.id,
-                item.sourceId,
-                ...(packet.history ? item.history.map((h) => h.meetingId) : []),
-              ];
+              await checked(db);
               const gate = await evaluateEgressGate(db, {
                 workspaceId: workspace,
                 channel: 'document_enrichment',
@@ -198,7 +212,32 @@ export function registerBusinessMemory(app: FastifyInstance, deps: Deps) {
             } catch {
               return null;
             }
-          });
+          };
+          if (input.success && 'compare' in input.data) {
+            const { data: view, meta } = await run(checked);
+            const group = view.comparison;
+            if (!group) throw new Stop(409, 'PREVIEW_CHANGED');
+            const items = view.items.filter((x) => group.ids.includes(x.id));
+            const ids = [
+              id,
+              ...items.flatMap((x) => [x.id, x.sourceId, ...x.history.map((h) => h.meetingId)]),
+            ];
+            const data = compareReading(group, await ask(trialPrompt, group.packet, ids));
+            await run(checked);
+            return {
+              data,
+              meta: data.change === 'uncertain' ? { ...meta, display_state: 'degraded' } : meta,
+            };
+          }
+          const { item, meta } = await run(selected);
+          const data = await assessChange(item, (system, packet) =>
+            ask(system, packet, [
+              id,
+              item.id,
+              item.sourceId,
+              ...(packet.history ? item.history.map((h) => h.meetingId) : []),
+            ]),
+          );
           await run(selected);
           return { data, meta: data.change === 'uncertain' ? { ...meta, display_state: 'degraded' } : meta };
         } catch (e) {

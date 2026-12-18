@@ -42,8 +42,27 @@ type Item = {
   closed: boolean;
   baseline: { rel: string; status: string }[];
 };
-type View = { items: Item[]; sourceVersion: string; canRecord: boolean; canReview: boolean; more: boolean };
-type Result = { change: keyof typeof changes; origin?: Cite; report?: Cite };
+type Comparison = {
+  ids: string[];
+  turns: number[];
+  sources: number[];
+  packet: { current: string[]; options: { source: string; detail: string }[] };
+};
+type View = {
+  comparison?: Comparison | null;
+  items: Item[];
+  sourceVersion: string;
+  canRecord: boolean;
+  canReview: boolean;
+  more: boolean;
+};
+type Result = {
+  commitmentId?: string;
+  next?: string | null;
+  change: keyof typeof changes;
+  origin?: Cite;
+  report?: Cite;
+};
 type Props = { id: string; scopeId?: string | null };
 function excerpt(id: string, label: string, turn: number, text: string) {
   return (
@@ -63,13 +82,24 @@ function Panel({ id, scopeId }: Props) {
   const [warning, warn] = useState('');
   const [result, setResult] = useState<{ id: string; reading: Result }>();
   const [saved, setSaved] = useState('');
-  async function run(item?: Item, report?: Cite) {
+  const [advice, setAdvice] = useState<Result>();
+  async function run(item?: Item, report?: Cite, compare = false) {
     if (busy) return;
     setBusy(true);
     warn('');
     setResult(undefined);
     setSaved('');
+    setAdvice(undefined);
     try {
+      if (compare && view?.comparison) {
+        const { data } = await knowledgeRequest<{ data: Result }>(path + query, 'POST', undefined, {
+          compare: true,
+          confirmed: true,
+          sourceVersion: view.sourceVersion,
+        });
+        setAdvice(data);
+        return;
+      }
       if (!item || !view) {
         setView((await knowledgeRequest<{ data: View }>(path + query)).data);
         return;
@@ -94,6 +124,8 @@ function Panel({ id, scopeId }: Props) {
       setBusy(false);
     }
   }
+  const group = view?.comparison;
+  const selected = advice?.commitmentId && view?.items.find((i) => i.id === advice.commitmentId);
   return (
     <section className="mn-memory" aria-label="跨会跟进">
       <button
@@ -118,6 +150,44 @@ function Panel({ id, scopeId }: Props) {
               : '未找到有可核对原话的候选。'}
             {view.more && ' 本次仅展示部分结果。'}
           </p>
+          {group && view.canReview && (
+            <details>
+              <summary>同一段汇报涉及多项旧任务，比较 {group.ids.length} 项</summary>
+              {group.packet.current.map((text, i) => excerpt(id, '本场', group.turns[i], text))}
+              {group.packet.options.map((o, i) => {
+                const item = view.items.find((x) => x.id === group.ids[i]);
+                return (
+                  item && (
+                    <div key={item.id}>
+                      {excerpt(item.sourceId, '候选 ' + (i + 1), group.sources[i], o.source)}
+                      <p>{o.detail}</p>
+                    </div>
+                  )
+                );
+              })}
+              <p>只发送以上本场发言、候选原话和背景，调用模型一次。比较建议不会改变账本或项目归属。</p>
+              <button type="button" disabled={busy} onClick={() => run(undefined, undefined, true)}>
+                确认发送并比较
+              </button>
+              {advice && (
+                <div role="status">
+                  {selected && advice.origin && advice.report ? (
+                    <>
+                      <strong>
+                        建议关联 · {selected.action} · {changes[advice.change]}
+                      </strong>
+                      {excerpt(selected.sourceId, '原任务依据', advice.origin.turn, advice.origin.quote)}
+                      {excerpt(id, '本场依据', advice.report.turn, advice.report.quote)}
+                      {advice.next && <p>原话提到的下一步 · {advice.next}</p>}
+                      <LedgerHistory kind="commitment" id={selected.id} scopeId={scopeId} />
+                    </>
+                  ) : (
+                    <p>{advice.change === 'unrelated' ? '本场与这些任务无关。' : '证据不足，暂不关联。'}</p>
+                  )}
+                </div>
+              )}
+            </details>
+          )}
           {view.items.map((item) => {
             const reading = result?.id === item.id ? result.reading : undefined;
             const flags = [

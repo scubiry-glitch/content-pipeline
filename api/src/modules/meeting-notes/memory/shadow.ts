@@ -1,3 +1,4 @@
+import { competingTasks } from './compare.js';
 import { businessMemoryShadowEnabled } from '../../../config/stagedFlags.js';
 import type { DatabaseAdapter } from '../types.js';
 import { meetingMemory } from './read.js';
@@ -10,6 +11,7 @@ export async function shadowSummary(db: DatabaseAdapter, ws: string, id: string,
   const items = view.items.filter((x) => !x.closed);
   const overlap = items.filter((x) => stage.has(x.id)).length;
   return {
+    comparisonSize: competingTasks(items)?.ids.length ?? 0,
     candidates: items.length,
     overlap,
     additional: items.length - overlap,
@@ -37,6 +39,7 @@ export async function shadowNote(
         '，其中共 ' +
         result.ambiguous +
         ' 条需消歧' +
+        (result.comparisonSize ? '，可在跨会跟进中对照 ' + result.comparisonSize + ' 项' : '') +
         (result.more ? '（仅部分）' : '')
       );
   } catch {

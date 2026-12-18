@@ -24,28 +24,36 @@ paths:
       summary: 按需预览原承诺、本场及此前汇报的节选，不调用模型
       security: [{SessionCookie: []}]
       responses:
-        '200': {description: data 含 meetingId、sourceVersion、items、more、canReview、canRecord 和外层 meta。已有记录与候选独立展示}
+        '200': {description: data 含 meetingId、sourceVersion、items、more、canReview、canRecord、comparison（可空，含预览 packet 及本地证据索引） 和外层 meta。已有记录与候选独立展示}
         '400': {description: 参数无效}
         '403': {description: 需要成员会话}
         '404': {description: 本场在当前范围不可用}
         '502': {description: 读取失败}
     post:
-      summary: 对预览中的一个承诺进行跨会复核，逐次外发审计，最多两次模型请求
+      summary: 单项复核最多两次请求，或对照同一段汇报的两至三项旧任务一次请求。逐次外发审计
       security: [{SessionCookie: []}]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [sourceVersion, commitmentId, confirmed]
-              properties:
-                sourceVersion: {type: string, pattern: '^[a-f0-9]{64}$'}
-                commitmentId: {type: string, format: uuid}
-                confirmed: {type: boolean, enum: [true]}
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [sourceVersion, compare, confirmed]
+                  properties:
+                    sourceVersion: {type: string, pattern: '^[a-f0-9]{64}$'}
+                    compare: {type: boolean, enum: [true]}
+                    confirmed: {type: boolean, enum: [true]}
+                - type: object
+                  additionalProperties: false
+                  required: [sourceVersion, commitmentId, confirmed]
+                  properties:
+                    sourceVersion: {type: string, pattern: '^[a-f0-9]{64}$'}
+                    commitmentId: {type: string, format: uuid}
+                    confirmed: {type: boolean, enum: [true]}
       responses:
-        '200': {description: data.change 为变化建议，判定明确时附 origin 和 report 引文，另附 ViewMeta。未写入账本}
+        '200': {description: data.change 为变化建议，判定明确时附 origin 和 report 引文，多项对照可附 commitmentId 和有逐字依据的 next，另附 ViewMeta。未写入账本}
         '400': {description: 需要有效确认}
         '403': {description: 会话或外发策略不允许}
         '404': {description: 当前范围不可用}

@@ -3,10 +3,15 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 import { Client } from 'pg';
 import { z } from 'zod';
+import { studyMemory } from '../modules/meeting-notes/memory/study.js';
 import { replayBusinessMemory } from '../modules/meeting-notes/memory/replay.js';
 
 async function main() {
-  const args = z.tuple([z.string().min(1), z.string().uuid()]).parse(process.argv.slice(2));
+  const args = z
+    .tuple([z.string().min(1), z.string().uuid()])
+    .rest(z.literal('--g12'))
+    .parse(process.argv.slice(2));
+  if (args.length > 3) throw Error('Invalid arguments');
   const cfg = z
     .object({
       DB_HOST: z.string().min(1),
@@ -34,7 +39,8 @@ async function main() {
     if (scope.rows.length !== 1) throw Error('scope');
     const ws = z.string().uuid().parse(scope.rows[0].workspace_id);
     await client.query("SELECT set_config('app.workspace_id',$1,true)", [ws]);
-    const result = await replayBusinessMemory(client, ws);
+    const result =
+      args[2] === '--g12' ? await studyMemory(client, ws) : await replayBusinessMemory(client, ws);
     console.log(JSON.stringify(result));
   } finally {
     await client.query('ROLLBACK').catch(() => {});

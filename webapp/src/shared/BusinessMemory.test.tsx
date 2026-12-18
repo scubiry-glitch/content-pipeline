@@ -65,3 +65,66 @@ it('懒加载，仅核对选中的事项，外发和人工确认进展单独操�
   await act(async () => r.update(view('next')));
   expect(content()).not.toContain('编号红杉五号');
 });
+
+it('先展示实际发送的竞争任务，对照一次后仅显示建议和原话，不能直接入账', async () => {
+  const read = vi.mocked(knowledgeRequest);
+  read.mockReset();
+  const items = ['原图绘制', '原图校对'].map((action, i) => ({
+    id: 'c' + i,
+    sourceId: 'm' + i,
+    action,
+    at: 1,
+    via: 'action',
+    history: [],
+    origin: [],
+    current: [],
+    baseline: [],
+  }));
+  const data = {
+    sourceVersion: 'new',
+    items,
+    canReview: true,
+    canRecord: true,
+    comparison: {
+      ids: ['c0', 'c1'],
+      turns: [7],
+      sources: [1, 2],
+      packet: {
+        current: ['校对到一半'],
+        options: [
+          { source: '请绘制原图', detail: '等待初稿' },
+          { source: '请校对原图', detail: '纸质稿' },
+        ],
+      },
+    },
+  };
+  read
+    .mockResolvedValueOnce({ data })
+    .mockResolvedValueOnce({
+      data: {
+        change: 'progresses',
+        commitmentId: 'c1',
+        origin: { turn: 2, quote: '请校对原图' },
+        report: { turn: 7, quote: '校对到一半' },
+      },
+    });
+  const r = create(
+    <MemoryRouter>
+      <BusinessMemory id="new" />
+    </MemoryRouter>,
+  );
+  const click = async (label: string) =>
+    act(async () => {
+      await r.root
+        .findAllByType('button')
+        .find((x) => x.children.join('').includes(label))!
+        .props.onClick();
+    });
+  await click('跨会跟进');
+  expect(JSON.stringify(r.toJSON())).toContain('等待初稿');
+  expect(read).toHaveBeenCalledTimes(1);
+  await click('确认发送并比较');
+  expect(read.mock.calls[1][3]).toEqual({ sourceVersion: 'new', compare: true, confirmed: true });
+  expect(JSON.stringify(r.toJSON())).toContain('建议关联');
+  expect(JSON.stringify(r.toJSON())).not.toContain('确认记入进展');
+});

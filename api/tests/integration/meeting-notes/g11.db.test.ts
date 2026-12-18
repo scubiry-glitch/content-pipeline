@@ -1,3 +1,5 @@
+import { readBusinessRelations } from '../../../src/modules/meeting-notes/l3/businessRelations.js';
+import { readPlanningLedger } from '../../../src/modules/meeting-notes/l3/planningLedger.js';
 import { reportedItems } from '../../../src/modules/meeting-notes/l3/continuity.js';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -124,6 +126,21 @@ it('跨三场会议按原话接续，影子只读，双审计与人工进展幂�
       { id, rel: 'progresses', turn: 1, status: 'active' },
     ]);
     expect((await post()).statusCode).toBe(409);
+    expect(
+      await readBusinessRelations(db, ws, null, [
+        { kind: 'commitment', id, meetingId: a, text: '提交公园改造预算' },
+      ]),
+    ).toMatchObject([{ meetingId: b, rel: 'progresses', turn: 1 }]);
+    await db.query('ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS is_shared boolean default false');
+    const planning = await readPlanningLedger(db, {
+      workspaceId: ws,
+      scopeId: null,
+      nowIso: '2026-11-06T00:00:00Z',
+      recentStart: '2026-11-01',
+      nextEnd: '2026-11-12',
+      savedIds: [id],
+    });
+    expect(planning.commitments).toMatchObject([{ id, evidence_meeting_id: b }]);
     expect((await db.query('SELECT state FROM mn_commitments')).rows[0].state).toBe('on_track');
     workspace = other;
     expect((await app.inject(path(b))).statusCode).toBe(404);
