@@ -1,4 +1,5 @@
-// G11 单次匿名回放。仅从显式指定的配置读取连接信息，不启动应用、迁移或模型。
+import { auditRelations } from '../modules/meeting-notes/memory/relationReplay.js';
+// Read-only replay. Only --g14-local enables offline MLX and private review files.
 import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 import { Client } from 'pg';
@@ -10,7 +11,7 @@ import { replayBusinessMemory } from '../modules/meeting-notes/memory/replay.js'
 async function main() {
   const args = z
     .tuple([z.string().min(1), z.string().uuid()])
-    .rest(z.enum(['--g12', '--g13']))
+    .rest(z.enum(['--g12', '--g13', '--g14', '--g14-local']))
     .parse(process.argv.slice(2));
   if (args.length > 3) throw Error('Invalid arguments');
   const cfg = z
@@ -40,12 +41,19 @@ async function main() {
     if (scope.rows.length !== 1) throw Error('scope');
     const ws = z.string().uuid().parse(scope.rows[0].workspace_id);
     await client.query("SELECT set_config('app.workspace_id',$1,true)", [ws]);
+    if (args[2] === '--g14-local') {
+      const { runLocalStudy } = await import('./run-local-relation-study.js');
+      console.log(JSON.stringify(await runLocalStudy(client, ws)));
+      return;
+    }
     const result =
-      args[2] === '--g13'
-        ? await auditContinuity(client, ws)
-        : args[2] === '--g12'
-          ? await studyMemory(client, ws)
-          : await replayBusinessMemory(client, ws);
+      args[2] === '--g14'
+        ? await auditRelations(client, ws)
+        : args[2] === '--g13'
+          ? await auditContinuity(client, ws)
+          : args[2] === '--g12'
+            ? await studyMemory(client, ws)
+            : await replayBusinessMemory(client, ws);
     console.log(JSON.stringify(result));
   } finally {
     await client.query('ROLLBACK').catch(() => {});
@@ -53,6 +61,6 @@ async function main() {
   }
 }
 main().catch(() => {
-  console.error('只读回放失败。请检查连接、配置文件和用于定位工作区的有效 Scope UUID。');
+  console.error('只读回放失败。请检查连接、配置、定位工作区的 Scope 及所选模式的本地依赖。');
   process.exitCode = 1;
 });
