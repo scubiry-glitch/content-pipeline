@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react';
+import { isModuleLoadFailure, recoverOverview } from './moduleRecovery';
 import './ErrorBoundary.css';
 
 interface Props {
@@ -46,6 +47,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
     // 调用外部错误处理
     this.props.onError?.(error, errorInfo);
+    if (!this.props.fallback) recoverOverview(error);
   }
 
   saveErrorLog = (error: Error, errorInfo: React.ErrorInfo) => {
@@ -69,6 +71,10 @@ export class ErrorBoundary extends Component<Props, State> {
   };
 
   handleReset = () => {
+    if (isModuleLoadFailure(this.state.error)) {
+      window.location.reload();
+      return;
+    }
     this.setState({
       hasError: false,
       error: null,

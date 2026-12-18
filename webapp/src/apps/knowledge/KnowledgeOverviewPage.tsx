@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, GitBranch, ChartNoAxesCombined } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWorkspaceContext } from '../../shared';
+import { overviewMounted } from '../../components/moduleRecovery';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { useViewCache } from '../../shared/viewCache';
 import { DIAGNOSTIC_BY_KEY, type DiagnosticFlag } from './graphModel';
@@ -398,6 +399,7 @@ function WorkspaceOverview({ basePath }: { basePath: string }) {
 }
 
 export function KnowledgeOverviewPage() {
+  useEffect(overviewMounted, []);
   const { workspaceId, loading } = useWorkspaceContext();
   const { basePath } = useKnowledgeShell();
   if (!workspaceId) return <p role="status">{loading ? '工作区加载中…' : '请选择工作区。'}</p>;
