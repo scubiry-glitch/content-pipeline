@@ -81,7 +81,12 @@ function localNames(
 
 // Pick the nearest unanchored turn that can supply the same number of
 // characters. Never choose a control by its similarity to the target.
-export function pairSpeech(x: Study, first: boolean, local?: Local) {
+export function pairSpeech(
+  x: Study,
+  first: boolean,
+  local?: Local,
+  record?: (meeting: string, at: string, quote: string) => void,
+) {
   const result: Pair[] = [];
   const runs = uniqueRuns(x, first);
   for (const d of x.docs) {
@@ -126,6 +131,7 @@ export function pairSpeech(x: Study, first: boolean, local?: Local) {
       const hit = locate(a.quote, a.turns),
         example = norm(a.quote);
       if (!hit || veto.test(hit.context) || seen.has(example)) continue;
+      record?.(d.id, r.at, example);
       const index = visible.findIndex((t) => t.n === hit.turn);
       if (index >= 0) positions.add(index);
       const control = others

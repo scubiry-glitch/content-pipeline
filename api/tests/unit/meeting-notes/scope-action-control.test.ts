@@ -1,3 +1,8 @@
+import {
+  materialReport,
+  readCitations,
+  type Citation,
+} from '../../../scripts/knowledge/meeting-reference-sources.js';
 import { expect, it } from 'vitest';
 import { actionControl, pairSpeech, type Study } from '../../../scripts/knowledge/meeting-action-control.js';
 
@@ -272,4 +277,113 @@ it('separates related-party and project counts and never promotes a target veto 
   expect(r.first.local.focused.total).toBe(0);
   x.docs[0].text += '。\n\n明确不属于机房改造，青禾集团不参与';
   expect((await grade(x, [])).first.local.near.total).toBe(0);
+});
+
+const citation: Citation = {
+  workspace,
+  id: 'doc',
+  digest: 'sha',
+  bodyHash: 'unique',
+  at: '05',
+  quote: '机房改造委托核查消防设备安装清单和急停开关。',
+};
+const material = (x: Study, docs = [citation], exclude: string[] = []) =>
+  materialReport(x, docs, async () => ({ refs: [{ ...ref, meetingId: 'b' }], deny: new Set(exclude) }));
+it('locates the same work in cited material, a previous action and new speech without any earlier meeting labels', async () => {
+  const x = sample();
+  x.triggers = new Set(['a', 'b']);
+  const result = await material(x);
+  expect(result.first.direct.gain.project.hit).toBe(1);
+  expect(result.first.action.gain.project.unknown).toBe(1);
+  expect(result.first.peer.gain.project.hit).toBe(1);
+  expect(result.first.peer.gain.covered).toBe(1);
+  expect(JSON.stringify(result)).not.toContain('消防');
+  x.docs[1].family = x.docs[0].family;
+  expect((await material(x)).back.peer.gain.covered).toBe(0);
+  x.docs[1].family = 'two';
+  x.runs[0].at = '20';
+  expect((await material(x)).first.peer.gain.covered).toBe(0);
+  expect((await material(x)).back.peer.gain.covered).toBe(1);
+});
+it('rejects unavailable, copied, withdrawn or conflicting evidence before scoring', async () => {
+  const x = sample();
+  for (const docs of [
+    [{ ...citation, workspace: 'w2' }],
+    [{ ...citation, id: 'b' }],
+    [{ ...citation, at: '' }],
+    [{ ...citation, quote: '机房改造仅供参考，消防设备安装清单' }],
+    [{ ...citation, quote: '机房改造<!--消防设备安装清单-->' }],
+    [{ ...citation, quote: '机房改造。' + target.text }],
+  ]) {
+    expect((await material(x, docs)).back.direct.gain.project.hit).toBe(0);
+  }
+  const late = await material(x, [{ ...citation, at: '20' }]);
+  expect(late.first.direct.gain.covered).toBe(0);
+  expect(late.back.direct.gain.project.hit).toBe(1);
+  x.catalog.push({ ...catalog, id: 'q', name: '工厂迁移' });
+  const conflict = await material(
+    x,
+    [citation, { ...citation, id: 'doc2', digest: 'd2', quote: '工厂迁移合同附件含消防设备安装清单。' }],
+    ['b:q'],
+  );
+  expect(conflict.first.direct.gain.covered).toBe(0);
+});
+it('separates a heading elsewhere in a document, target negatives, and existing baseline predictions', async () => {
+  const x = sample(),
+    elsewhere = [
+      { ...citation, quote: '机房改造合同附件。' },
+      { ...citation, quote: '核对消防设备安装清单并逐项登记。' },
+    ];
+  const r = await material(x, elsewhere);
+  expect(r.back.document.gain.project.hit).toBe(1);
+  expect(r.back.direct.gain.covered).toBe(0);
+  expect((await material(x, [citation], ['b:p'])).back.direct.veto.project).toBe(1);
+  x.base.first = [{ meeting: 'b', scope: 'p' }];
+  expect((await material(x)).first.direct.gain.project.hit).toBe(0);
+  x.docs[1].text += '。与机房改造无关。';
+  expect((await material(x)).back.direct.gain.project.hit).toBe(0);
+});
+it('never uses a shared directory name as work evidence and filters archive access at source', async () => {
+  const x = sample();
+  x.catalog.push({ ...catalog, kind: 'client', id: 'c', name: '消防设备安装清单' });
+  expect((await material(x)).back.direct.gain.covered).toBe(0);
+  const batch: number[] = [];
+  await readCitations(
+    {
+      query: async (sql: string, params: unknown[]) => {
+        expect(params[0]).toBe(workspace);
+        if (params.length === 1) return { rows: Array.from({ length: 81 }, (_, i) => ({ id: String(i) })) };
+        batch.push((params[2] as string[]).length);
+        expect(sql).toContain('c.asset_id=ANY($3::text[])');
+        for (const guard of [
+          "c.facts_state='cited'",
+          "a.confidentiality='public'",
+          'i.workspace_id=$1',
+          'a.is_hidden IS NOT TRUE',
+          'a.is_deleted IS NOT TRUE',
+          "f.context->>'workspaceId'",
+          "f.context->>'documentSha256'=a.document_sha256",
+          'f.is_current',
+          'f.superseded_by IS NULL',
+          'strpos(a.content',
+          'v_mn_meeting',
+        ])
+          expect(sql).toContain(guard);
+        return { rows: [] };
+      },
+    } as never,
+    workspace,
+  );
+  expect(batch).toEqual([80, 1]);
+});
+it('rejects all excerpts from a partly copied source, without leaking copies from later meetings into first pass', async () => {
+  const x = sample(),
+    copied = '此次评审完毕后将全部器材证书和清单复印件寄给指定收件人核对后盖章回传。';
+  const docs = [citation, { ...citation, quote: copied }];
+  x.docs.push({ ...doc, id: 'other', when: '25', text: '会议开始。' + copied });
+  const r = await material(x, docs);
+  expect(r.first.direct.gain.project.hit).toBe(1);
+  expect(r.back.direct.gain.covered).toBe(0);
+  x.docs[1].text += copied;
+  expect((await material(x, docs)).first.direct.gain.covered).toBe(0);
 });
