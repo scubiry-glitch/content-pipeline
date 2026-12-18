@@ -2,7 +2,7 @@
 
 2026-12-18 · 本地功能验收完成 · [执行计划](008-execution-plan.md) · [进度](008-execution-progress.md) · [G7](008-g7-recognition.md)
 
-后续设计见 [图谱与路由的职责归并](008-g8-graph-routing-design.md)。本页保留 G8 上线前的验收口径。新方案沿用归属和增量生长，目录按 [G9](008-g9-storyline-perspectives.md) 阅读。
+后续设计见 [图谱推荐视角与故事线动态页签](008-g8-graph-routing-design.md)。本页保留 G8 上线前的验收口径。新方案沿用归属和增量生长，目录按 [G9](008-g9-storyline-perspectives.md) 阅读。
 
 ## 解决的问题
 
