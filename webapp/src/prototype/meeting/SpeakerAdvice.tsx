@@ -40,14 +40,31 @@ export function SpeakerAdvice({
           {clues.map((c) => (
             <details key={c.name + c.kind}>
               <summary style={{ cursor: 'pointer' }}>
-                <strong>{c.name}</strong> · {c.kind === 'attendance' ? '已确认出席' : '点名后接话，按原稿用字'} ·
-                查看原话
+                <strong>{c.name}</strong>
+                {c.related && (
+                  <>
+                    {' '}
+                    · 同日署名待核 <b>{c.related.name}</b>
+                  </>
+                )}{' '}
+                · {c.kind === 'attendance' ? '已确认出席' : (c.reason ?? '点名后接话，按原稿用字')} · 查看原话
               </summary>
               {c.quotes.map((q) => (
                 <div key={q.line}>
                   第 {q.line} 行 · {q.target ? '当前编号' : '其他发言人'} · {q.text}
                 </div>
               ))}
+              {c.related && (
+                <div style={{ marginTop: 5 }}>
+                  <a href={'/meeting/' + encodeURIComponent(c.related.meetingId) + '/c?tab=people'}>
+                    {c.related.title}
+                  </a>
+                  <div>
+                    第 {c.related.line} 行 · {c.related.name} · {c.related.text}
+                  </div>
+                  共同提到“{c.related.term}”，同姓和议题相同仍需核实身份。
+                </div>
+              )}
             </details>
           ))}
         </div>

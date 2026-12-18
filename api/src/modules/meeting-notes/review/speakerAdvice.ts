@@ -104,7 +104,8 @@ export async function adviseSpeaker(
     JOIN mn_people z ON z.id=p.confirmed_person_id AND z.workspace_id=$1
     WHERE p.meeting_id=a.id AND p.status='confirmed' AND p.metadata->>'source' IS DISTINCT FROM 'attendance_review'),'{}') speakers
     FROM assets a WHERE a.workspace_id=$1 AND a.id<>$2 AND NOT a.is_deleted AND a.type='meeting_minutes'
-    AND a.content IS NOT NULL ORDER BY a.created_at DESC LIMIT 60`,
+    AND a.content IS NOT NULL AND a.content<> (SELECT content FROM assets WHERE id=$2 AND workspace_id=$1)
+    ORDER BY a.created_at DESC LIMIT 60`,
       [workspaceId, meetingId],
     )
   ).rows;
@@ -114,7 +115,7 @@ export async function adviseSpeaker(
     meetingId,
     doc,
     row.raw_label,
-    history,
+    history.filter((h, i) => history.findIndex((r) => r.content === h.content) === i),
     people,
     profile.keywords,
     row.speakers,
@@ -235,11 +236,11 @@ export async function adviseSpeaker(
     .slice(0, 3);
   const leadKeys = new Set<string>();
   const calls = clues
-    .filter((c) => c.kind === 'handoff')
+    .filter((c) => c.kind !== 'attendance')
     .map((c) => ({
       name: c.name,
       refs: c.quotes.map((hit) => quotes.findIndex((q) => q.meetingId === meetingId && q.line === hit.line) + 1),
-      reason: '原稿点名后由当前编号接话，请核对问题与回答。',
+      reason: c.reason ?? '原稿点名后由当前编号接话，请核对问题与回答。',
       caveat: '转写用字可能有误，也可能是他人代答。',
     }));
   const proposedLeads = [...(result.leads ?? []), ...calls]

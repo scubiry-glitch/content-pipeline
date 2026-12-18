@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { adviseSpeaker } from '../../../src/modules/meeting-notes/review/speakerAdvice.js';
 import { sourceHash } from '../../../src/modules/meeting-notes/review/identitySource.js';
 
@@ -408,4 +408,61 @@ it('档案之外的原文点名也提交终审，只能作为称呼', async () =
     items: [],
     leads: [{ tier: 'low', name: '刘平' }],
   });
+});
+describe('从互称与主持交接提取可核实的原话', () => {
+  const lines = [
+    '主持室(00:01:00): 许老师，你在吗？',
+    '许小鱼(00:01:03): 在的，我等他们。',
+    'Linchunfeng(00:01:05): 周总，我们人齐了。',
+    '主持室(00:01:09): 林总，那我们就开始，邀请到陈明老师介绍应用，11点还有另一场。',
+    'Linchunfeng(00:01:13): 周总，谢谢你了。',
+    '主持室(00:01:18): 那先请陈鸣老师给大家讲一下。',
+    '主持室-视频中发言人-01(00:01:20): 我演示数据查询。',
+    '主持室-视频中发言人-02(00:01:31): 那吴总，您怎么看？',
+    'tester(00:01:32): 我们建议联合测试。',
+    '主持室-视频中发言人-02(00:01:34): 吴总这个接口怎么用？',
+    'tester(00:01:35): 可以先注册。',
+    'tester(00:01:38): 小鱼和春风你们还有问题吗？',
+    '许小鱼(00:01:39): 没有。',
+    'Linchunfeng(00:01:40): 我也没有。',
+    'tester(00:01:45): 小雨你说吧。',
+    '许小鱼(00:01:48): 我先问一下调用方式。',
+    '主持室-视频中发言人-02(00:01:50): 我们先把这个会议结束，等下11点进入另外一个会议号。',
+  ];
+  const find = (s: string) => speakerClues(readIdentitySource(lines.join('\n')), s, 'p', []);
+  it('主持与来宾互称不串号，拼音对照保留原稿用字', () => {
+    expect(find('主持室').map((c) => c.name)).toContain('周总');
+    expect(find('Linchunfeng').map((c) => c.name)).toEqual(expect.arrayContaining(['林总', '春风']));
+    expect(find('许小鱼').map((c) => c.name)).toEqual(expect.arrayContaining(['许老师', '小雨']));
+    expect(find('tester').map((c) => c.name)).toContain('吴总');
+  });
+  it('预告与交接用字不同时保留两处，主持续接只作线索', () => {
+    expect(find('主持室-视频中发言人-01').map((c) => c.name)).toEqual(expect.arrayContaining(['陈明', '陈鸣']));
+    expect(find('主持室-视频中发言人-02').map((c) => c.name)).toEqual(['周总']);
+  });
+  it('不沿用另一个房间的称呼，也不把普通提及认作点名', () => {
+    expect(find('其他室-视频中发言人-02')).toEqual([]);
+    expect(
+      speakerClues(
+        readIdentitySource('甲(00:01:11): 关于吴总上次说的事。\n乙(00:01:12): 我来处理一下。'),
+        '乙',
+        'p',
+        [],
+      ),
+    ).toEqual([]);
+  });
+});
+import { matchSignedSpeaker } from '../../../src/modules/meeting-notes/review/speakerDialogue.js';
+it('同日另一场只引用同姓、同一具体短语的署名，不把同姓直接补成全名', () => {
+  const clue = {
+    kind: 'dialogue' as const,
+    name: '孙总',
+    quotes: [{ line: 2, target: true, text: '我先介绍港口专线的操作过程。' }],
+  };
+  const other = { id: 'm2', title: '第二场', content: '孙杰(00:00:12): 我们的港口专线正在测试。' };
+  expect(matchSignedSpeaker(clue, [other])).toMatchObject({ name: '孙杰', line: 1, meetingId: 'm2' });
+  expect(matchSignedSpeaker(clue, [{ ...other, content: '孙杰(00:00:12): 这是另外一项任务。' }])).toBeUndefined();
+  expect(
+    matchSignedSpeaker(clue, [other, { ...other, content: '孙涛(00:01:00): 港口专线是我的工作。' }]),
+  ).toBeUndefined();
 });

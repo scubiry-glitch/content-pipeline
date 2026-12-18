@@ -1,3 +1,4 @@
+import { dialogueClues } from './speakerDialogue.js';
 import { looksLikeFullName } from '../parse/nameNormalize.js';
 import type { readIdentitySource } from './identitySource.js';
 import { key, turnsFor } from './speakerRetrieval.js';
@@ -12,7 +13,9 @@ type Attendance = {
 export type SpeakerClue = {
   name: string;
   personId?: string;
-  kind: 'handoff' | 'attendance';
+  kind: 'handoff' | 'attendance' | 'dialogue';
+  reason?: string;
+  related?: { name: string; meetingId: string; title: string; line: number; text: string; term: string };
   quotes: { line: number; text: string; target: boolean }[];
 };
 
@@ -88,5 +91,7 @@ export function speakerClues(
       continue;
     clues.push({ name: match[1], kind: 'handoff', quotes: [call, reply] });
   }
+  for (const c of dialogueClues(turns, label))
+    if (!clues.some((existing) => existing.name === c.name)) clues.push(c);
   return clues;
 }

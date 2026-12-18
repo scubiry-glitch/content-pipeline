@@ -1,3 +1,4 @@
+import { attachRelatedSpeakers } from './speakerDialogue.js';
 import { speakerClues, type SpeakerClue } from './speakerClues.js';
 import type { MeetingNotesDeps } from '../types.js';
 import { legacyNormalizeName as normalizeName, isLikelyNonPerson } from '../parse/participantExtractor.js';
@@ -277,6 +278,7 @@ export async function listMeetingParticipantReview(
       needsReview: status === 'pending',
     });
   }
+  if (workspaceId) await attachRelatedSpeakers(deps.db, workspaceId, meetingId, items.flatMap(i=>i.clues??[]));
   return items;
 }
 

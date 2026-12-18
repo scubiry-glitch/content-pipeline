@@ -1503,7 +1503,9 @@ export const meetingNotesApi = {
 
 export interface SpeakerClue {
   name: string;
-  kind: 'attendance' | 'handoff';
+  kind: 'attendance' | 'handoff' | 'dialogue';
+  related?: { name: string; meetingId: string; title: string; line: number; text: string; term: string };
+  reason?: string;
   quotes: { line: number; text: string; target: boolean }[];
 }
 

@@ -263,3 +263,32 @@ it('无需发送给模型就能看见已核出席线索，不能直接绑定', (
   expect(view.root.findAllByType('button')).toHaveLength(0);
   expect(adviseSpeaker).not.toHaveBeenCalled();
 });
+it('跨会署名只作对照，展示来源和原文', () => {
+  const view = create(
+    <SpeakerAdvice
+      meetingId="m"
+      participantId="p"
+      candidates={[]}
+      onReview={vi.fn()}
+      clues={[
+        {
+          name: '孙总',
+          kind: 'dialogue',
+          reason: '连续应答',
+          quotes: [],
+          related: {
+            name: '孙杰',
+            meetingId: 'other',
+            title: '另场例会',
+            term: '港口专线',
+            line: 2,
+            text: '我们测试港口专线。',
+          },
+        },
+      ]}
+    />,
+  );
+  const text = JSON.stringify(view.toJSON());
+  for (const part of ['孙总', '连续应答', '孙杰', '另场例会', '我们测试港口专线。']) expect(text).toContain(part);
+  expect(view.root.findAllByType('button')).toHaveLength(0);
+});
