@@ -123,6 +123,11 @@ export function BatchSpeakerAdvice({
   const valid = confirm.filter((t) => rows.some((r) => key(r) === key(t)));
   const returned = ready.filter((t) => state.results[key(t)].response?.modelCalled === true).length;
   const count = ready.filter((t) => state.results[key(t)].items.length).length;
+  const tiers = { high: 0, medium: 0, low: 0 };
+  for (const t of ready) {
+    const first = state.results[key(t)].items[0];
+    if (first?.tier) tiers[first.tier]++;
+  }
   return (
     <AdviceContext.Provider value={state}>
       {rows.length > 0 && (
@@ -142,6 +147,9 @@ export function BatchSpeakerAdvice({
               {ready.length || failed.length || state.busy
                 ? `已处理 ${ready.length + failed.length}/${rows.length} · 模型返回 ${returned} · 有建议 ${count} · 失败 ${failed.length}`
                 : `${rows.length} 个待确认标签`}
+              {tiers.high + tiers.medium + tiers.low > 0 && (
+                <div>{`按每个编号的最高等级统计 · 高可信 ${tiers.high} · 中可信 ${tiers.medium} · 低可信 ${tiers.low}`}</div>
+              )}
             </span>
             {state.busy
               ? state.queue.length > 1 && (

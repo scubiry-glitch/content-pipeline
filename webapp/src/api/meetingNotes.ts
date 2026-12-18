@@ -1512,13 +1512,16 @@ export interface SpeakerAdviceResponse {
 }
 
 export interface SpeakerSuggestion {
+  tier?: 'high' | 'medium';
+  verify?: string;
   person: { id: string; canonicalName: string };
   reason: string;
   caveat: string;
-  quotes: { title: string; line: number; text: string }[];
+  quotes: { title: string; line: number; text: string; speaker?: string; target?: boolean; confirmedName?: string }[];
 }
 
-export type SpeakerLead = Omit<SpeakerSuggestion, 'person'> & {
+export type SpeakerLead = Omit<SpeakerSuggestion, 'person' | 'tier' | 'verify'> & {
+  tier?: 'low';
   name?: string | null;
   role?: string | null;
 };

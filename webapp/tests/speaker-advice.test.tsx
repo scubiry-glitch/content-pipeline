@@ -205,21 +205,45 @@ it('建议未通过校验时展示核验状态及原话', async () => {
   expect(text).toContain('我看到了。');
 });
 it('显示三轮结论和反证原文', async () => {
-  adviseSpeaker
-    .mockReset()
-    .mockResolvedValue({
-      items: [],
-      modelCalled: true,
-      rounds: {
-        profile: '负责流程审核',
-        historyCount: 2,
-        review: '有第三人称反证',
-        counterexamples: [{ line: 7, text: '再跟小林他们确认' }],
-      },
-    });
+  adviseSpeaker.mockReset().mockResolvedValue({
+    items: [],
+    modelCalled: true,
+    rounds: {
+      profile: '负责流程审核',
+      historyCount: 2,
+      review: '有第三人称反证',
+      counterexamples: [{ line: 7, text: '再跟小林他们确认' }],
+    },
+  });
   const { view, click } = batchView();
   await click('全部推荐');
   await click('确认发送');
   const text = JSON.stringify(view.toJSON());
   for (const part of ['负责流程审核', '有第三人称反证', '再跟小林他们确认']) expect(text).toContain(part);
+});
+it('批量按标签汇总三级，待核只展示证据和核实动作', async () => {
+  const item = {
+    person: { id: 'p', canonicalName: '李明' },
+    reason: '交付物相同',
+    caveat: '可能代答',
+    quotes: [{ title: '本场', line: 8, target: false, speaker: '说话人3', text: '请说明' }],
+  };
+  adviseSpeaker
+    .mockReset()
+    .mockResolvedValueOnce({ items: [{ ...item, tier: 'high' }] })
+    .mockResolvedValueOnce({
+      items: [{ ...item, tier: 'medium', verify: '核对交付清单', person: { id: 'q', canonicalName: '杨青' } }],
+    })
+    .mockResolvedValueOnce({
+      items: [],
+      leads: [{ tier: 'low', role: '核对文档', reason: '原话', caveat: '待核', quotes: [] }],
+    });
+  const { view, click, button } = batchView();
+  await click('全部推荐');
+  await click('确认发送');
+  const text = JSON.stringify(view.toJSON());
+  for (const s of ['高可信 1', '中可信 1', '低可信 1', '核对交付清单', '杨青', '说话人3'])
+    expect(text).toContain(s);
+  expect(button('复核李明')).toBeDefined();
+  expect(button('复核杨青')).toBeUndefined();
 });

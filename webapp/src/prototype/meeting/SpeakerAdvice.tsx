@@ -97,7 +97,7 @@ export function SpeakerAdvice({
                   </div>
                   {response.rounds.counterexamples.map((q, i) => (
                     <div key={i} style={{ color: 'var(--ink-3)' }}>
-                      排除依据 · 第 {q.line} 行 · {q.text}
+                      本人原话待核 · 第 {q.line} 行 · {q.text}
                     </div>
                   ))}
                 </div>
@@ -117,20 +117,35 @@ export function SpeakerAdvice({
             key={'person' in s ? s.person.id : 'lead-' + (s.name || s.role)}
             style={{ padding: '8px 10px', marginTop: 6, background: 'var(--paper-2)', borderRadius: 6 }}
           >
-            {'person' in s ? (
-              <button
-                type="button"
-                style={button}
-                onClick={() =>
-                  onReview({
-                    person: { ...s.person, aliases: [], role: null, org: null, personKind: 'person' },
-                    score: 0,
-                    reasons: [s.reason, '疑点 · ' + s.caveat],
-                  })
-                }
+            {s.tier && (
+              <div
+                style={{
+                  fontWeight: 600,
+                  color: s.tier === 'high' ? 'var(--accent)' : 'var(--ink-2)',
+                  marginBottom: 4,
+                }}
               >
-                复核{s.person.canonicalName}
-              </button>
+                {{ high: '高可信 · 请人工复核', medium: '中可信 · 姓名待核', low: '低可信 · 仅供追查' }[s.tier]}
+              </div>
+            )}
+            {'person' in s ? (
+              s.tier === 'medium' ? (
+                <strong>{s.person.canonicalName}</strong>
+              ) : (
+                <button
+                  type="button"
+                  style={button}
+                  onClick={() =>
+                    onReview({
+                      person: { ...s.person, aliases: [], role: null, org: null, personKind: 'person' },
+                      score: 0,
+                      reasons: [s.reason, '疑点 · ' + s.caveat],
+                    })
+                  }
+                >
+                  复核{s.person.canonicalName}
+                </button>
+              )
             ) : (
               <>
                 <b>{s.name || s.role}</b> · {s.name ? '称呼待核' : '职责推断'}
@@ -140,12 +155,18 @@ export function SpeakerAdvice({
             )}
             <div>{s.reason}</div>
             <div style={{ color: 'var(--ink-3)' }}>疑点 · {s.caveat}</div>
+            {'person' in s && s.verify && (
+              <div>
+                <b>下一步核实</b> · {s.verify}
+              </div>
+            )}
             <details>
               <summary style={{ cursor: 'pointer' }}>核对原文（{s.quotes.length}）</summary>
               {s.quotes.map((q, i) => (
                 <div key={i} style={{ marginTop: 6 }}>
                   <b>
-                    {q.title} · 第 {q.line} 行
+                    {q.title} · 第 {q.line} 行{q.target ? ' · 本人' : q.speaker ? ' · ' + q.speaker : ''}
+                    {q.confirmedName && ' · 已确认 ' + q.confirmedName}
                   </b>
                   <br />
                   {q.text}

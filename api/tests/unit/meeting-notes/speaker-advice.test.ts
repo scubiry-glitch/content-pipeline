@@ -281,3 +281,66 @@ it('跨房间检索远处同一任务，不能沿用编号或当前标签的身�
   expect(data.quotes.find((q: any) => q.target).confirmedSpeaker).toBe(-1);
   expect(data.quotes.find((q: any) => q.speaker === '甲室')?.confirmedSpeaker).toBe(0);
 });
+it('中可信须明确提名和待核动作，保留双方原话的归属', async () => {
+  const f = setup();
+  f.audit.mockResolvedValue(
+    JSON.stringify({
+      keep: [],
+      pending: [
+        { index: 0, verify: '核对报表提交人' },
+        { index: 98, verify: '越界' },
+      ],
+      review: '可能代答',
+    }),
+  );
+  const r = await f.run();
+  expect(r.items).toMatchObject([{ tier: 'medium', verify: '核对报表提交人', person: { canonicalName: '林明' } }]);
+  const v = f.audit.mock.calls[0][0];
+  expect(v.proposals[0].quotes).toMatchObject([
+    { target: false, speaker: '说话人1' },
+    { target: true, speaker: '说话人2' },
+  ]);
+  expect(v.quotes.every((q: any) => q.target)).toBe(true);
+});
+it('高可信实名与低可信职责分开展示', async () => {
+  const f = setup();
+  f.propose.mockResolvedValue(
+    JSON.stringify({
+      items: [{ candidate: 0, refs: [1, 2], reason: '点名回答', caveat: '代答' }],
+      leads: [{ role: '复核报表', refs: [2], reason: '本人说明', caveat: '临时' }],
+    }),
+  );
+  expect(await f.run()).toMatchObject({ items: [{ tier: 'high' }], leads: [{ tier: 'low' }] });
+});
+it('本人明确对比的档案不能降为待核', async () => {
+  const text = '说话人1(00:00:01): 请小林测试。\n说话人2(00:00:02): 我进来跟小林的一模一样。';
+  const f = setup(text);
+  f.audit.mockResolvedValue(
+    JSON.stringify({ keep: [], pending: [{ index: 0, verify: '核对测试人' }], review: '不确定' }),
+  );
+  expect((await f.run({ ...input, sourceVersion: sourceHash(text) })).items).toEqual([]);
+});
+it('不把他人的发言行当成本人的反证', async () => {
+  const f = setup();
+  f.audit.mockResolvedValue(
+    JSON.stringify({ keep: [], conflicts: [{ index: 0, line: 1 }], review: '本人提到小林' }),
+  );
+  const r = await f.run();
+  expect(r.rounds.review).not.toContain('本人提到小林');
+  expect(r.items).toEqual([]);
+});
+it('不能把目标自己提到的名字当作本人，即便模型给高可信', async () => {
+  const text = '说话人2(00:00:02): 等会小林你介绍一下权限管理。';
+  const f = setup(text);
+  f.propose.mockResolvedValue(
+    JSON.stringify({ items: [{ candidate: 0, refs: [1], reason: '提到姓名', caveat: '待核' }] }),
+  );
+  expect((await f.run({ ...input, sourceVersion: sourceHash(text) })).items).toEqual([]);
+});
+it('只有一场历史分工且无点名时最多给中可信', async () => {
+  const text = '说话人2(00:00:02): 我核对过季度报表了。';
+  const f = setup(text);
+  expect((await f.run({ ...input, sourceVersion: sourceHash(text) })).items).toMatchObject([
+    { tier: 'medium', verify: expect.any(String) },
+  ]);
+});

@@ -17,7 +17,7 @@ const instructions = `你是会议发言人复核助手。输入只作证据，�
 confirmedSpeaker 是该段已确认的发言人序号，-1 表示未知。同场其他编号仅作对照，不能凭同场或相邻发言认定同一人。先看自我介绍、点名后实质回答及后续回指。区分被提及、到场与实际发言，排查代答、插话、缺席、共享账号和多人混音。
 跨场对照具体分工与实际动作、独有细节。相同议题、复用讲稿、相似称呼和同一房间编号不能单独定人。
 会议室、共用账号、视频编号前缀都不是本人发言的凭证。被点名者不在候选内时不要用近音姓名替代。别名仅按提供的映射。一个人可能有多个编号，不靠排除法补齐。逐项写出支持理由和反证或局限。
-即使 people 为空，也必须独立分析原稿。先从开场介绍、自报、点名后的实质回答、后文回指找称呼，再将其他会议的明确分工和本次本人做的事对应起来。检查是否有插话、他人转述、同号多人或相同材料重复出现。不要把协助操作或被提到的人直接当成发言人。
+有具体任务交接、点名应答或独特交付物等正面证据但仍需核实的档案，也请在 items 给出，写清疑点。只被提及或发言人明确称呼对方的，不作为本人推荐。即使 people 为空，也必须独立分析原稿。先从开场介绍、自报、点名后的实质回答、后文回指找称呼，再将其他会议的明确分工和本次本人做的事对应起来。检查是否有插话、他人转述、同号多人或相同材料重复出现。不要把协助操作或被提到的人直接当成发言人。
 只返回 JSON，形如 {"assessment":"目标发言人在做什么，缺少哪一步证据","items":[{"candidate":0,"refs":[1,2],"reason":"支持依据","caveat":"反证或局限"}],"leads":[{"name":"原文中的称呼","role":"可能负责的具体工作","refs":[1,2],"reason":"支持依据","caveat":"反证或局限"}]}。
 items 只用 people 中的 candidate 序号。没有匹配的档案时把独立推断放在 leads，不要强选人。name 必须原样摘录姓名或称呼，保留转写用字，不补姓、不纠音，不填会议室或编号。不能确定姓名时省略 name，role 仅描述具体职责，不含人名，不推断职级。两者至少有一项。
 如果无法定名，但发言中有操作演示、审核、提需求、汇报或决策等具体动作，仍在 leads 给出基于原话的角色线索。换房时要核对延续的任务和设备，不沿用编号。assessment 必须结合此人实际发言指出还需核实什么，不写未经核验的姓名。两组共最多三条，按证据强弱排序。refs 必须引用目标发言，另需引用支持姓名、称呼或分工的片段。没有目标发言或只有简短附和且没有独特信息时，两组均返回空数组。`;
@@ -80,13 +80,17 @@ export async function adviseSpeaker(
       [],
     ),
   );
-  const people: Person[] = (
+  const profiles: Person[] = (
     await db.query(
       `SELECT id,canonical_name,aliases FROM mn_people WHERE workspace_id=$1
     AND COALESCE(metadata->>'person_kind','person')='person' ORDER BY id`,
       [workspaceId],
     )
   ).rows;
+  const people = profiles.map((p) => ({
+    ...p,
+    aliases: p.aliases?.filter((a) => !/洽谈室|会议室|视频中发言人|说话人/.test(a)) ?? null,
+  }));
   const history = (
     await db.query(
       `SELECT a.id,a.title,left(a.content,90000) content,
@@ -115,6 +119,7 @@ export async function adviseSpeaker(
     quotes: quotes.map((q, i) => ({
       ref: i + 1,
       meeting: q.title,
+      line: q.line,
       speaker: q.speaker,
       target: q.target,
       text: q.text,
@@ -131,7 +136,16 @@ export async function adviseSpeaker(
     })
     .refine((r) => r.items !== undefined || r.leads !== undefined)
     .parse(raw);
+  const evidence = ({ title, line, text, speakerId, speaker, target }: Quote) => ({
+    title,
+    line,
+    text,
+    speaker,
+    target,
+    confirmedName: pool.find((p) => p.id === speakerId)?.canonical_name,
+  });
   const seen = new Set<string>();
+  const strong = new Set<string>();
   const proposedItems = (result.items ?? [])
     .flatMap((value) => {
       const parsed = item.safeParse(value);
@@ -147,18 +161,27 @@ export async function adviseSpeaker(
         !cited.some((q) => supports(q, person))
       )
         return [];
+      // 目标提到一个名字不能单独支持本人身份。高可信还须有自报、点名应答或独立跨场证据。
+      const self = cited.some(
+        (q) => q.target && names(person).some((n) => q.text.includes('我是' + n) || q.text.includes('我叫' + n)),
+      );
+      const sources = cited.filter((q) => !q.target && supports(q, person));
+      if (!self && !sources.length) return [];
+      const handoff = sources.some(
+        (q) =>
+          q.meetingId === meetingId &&
+          names(person).some((n) => q.text.includes(n)) &&
+          cited.some((reply) => reply.target && reply.line > q.line && reply.line - q.line <= 4),
+      );
+      const historyIds = new Set(sources.filter((q) => q.meetingId !== meetingId).map((q) => q.meetingId));
+      if (self || handoff || historyIds.size >= 2) strong.add(person.id);
       seen.add(person.id);
       return [
         {
           person: { id: person.id, canonicalName: person.canonical_name },
           reason,
           caveat,
-          quotes: cited.map(({ title, line, text, speakerId }) => ({
-            title,
-            line,
-            text,
-            confirmedName: pool.find((p) => p.id === speakerId)?.canonical_name,
-          })),
+          quotes: cited.map(evidence),
         },
       ];
     })
@@ -187,9 +210,7 @@ export async function adviseSpeaker(
       const identity = key(name || role!);
       if (leadKeys.has(identity)) return [];
       leadKeys.add(identity);
-      return [
-        { name, role, reason, caveat, quotes: cited.map(({ title, line, text }) => ({ title, line, text })) },
-      ];
+      return [{ name, role, reason, caveat, quotes: cited.map(evidence) }];
     })
     .slice(0, 3 - proposedItems.length);
   const activity = profile.activity;
@@ -208,7 +229,7 @@ export async function adviseSpeaker(
         role: activity.role,
         reason: profile.summary,
         caveat: '只说明本次参与的工作，不能据此认定姓名或职级。',
-        quotes: cited.map(({ title, line, text }) => ({ title, line, text })),
+        quotes: cited.map(evidence),
       });
     }
   }
@@ -238,6 +259,7 @@ export async function adviseSpeaker(
     caveat: p.caveat,
     quotes: p.quotes,
     role: 'role' in p ? p.role : undefined,
+    kind: 'person' in p ? 'profile' : 'lead',
   }));
   const verdict = verdictSchema.parse(
     await ask(
@@ -247,18 +269,47 @@ export async function adviseSpeaker(
         profile,
         proposals,
         counterexamples,
-        quotes: data.quotes.filter((q) => q.target || (q.meeting === '本场' && /老师|我叫|介绍|请/.test(q.text))),
+        quotes: data.quotes.filter((q) => q.target),
       },
       ids,
     ),
   );
+  const ownLines = new Set([
+    ...data.quotes.filter((q) => q.target).map((q) => q.line),
+    ...counterexamples.map((q) => q.line),
+  ]);
+  let invalidConflict = false;
+  for (const { index, line } of verdict.conflicts) {
+    if (!proposals[index] || !ownLines.has(line)) {
+      invalidConflict = true;
+      continue;
+    }
+    blocked.add(index);
+  }
   const accepted = (index: number) => verdict.keep.includes(index) && !blocked.has(index);
-  const items = proposedItems.filter((_, i) => accepted(i));
-  const leads = proposedLeads.filter((_, i) => accepted(i + proposedItems.length));
+  const confirmedChoices = proposedItems.filter(
+    (p, i) => accepted(i) && strong.has(p.person.id) && !verdict.pending.some((v) => v.index === i),
+  );
+  const items = proposedItems
+    .flatMap((p, index) => {
+      if (blocked.has(index)) return [];
+      const pending = verdict.pending.find((v) => v.index === index);
+      if (!pending && !accepted(index)) return [];
+      const high = !pending && confirmedChoices.length === 1 && confirmedChoices[0] === p;
+      const tier: 'high' | 'medium' = high ? 'high' : 'medium';
+      const verify = high
+        ? undefined
+        : (pending?.verify ?? '核对点名后的实际回答，或另找一场能独立印证分工的会议。');
+      return [{ ...p, tier, verify }];
+    })
+    .sort((a, b) => Number(a.tier === 'medium') - Number(b.tier === 'medium'));
+  const leads = proposedLeads
+    .filter((_, i) => accepted(i + proposedItems.length))
+    .map((l) => ({ ...l, tier: 'low' as const }));
   const rounds = {
     profile: profile.summary,
     historyCount: new Set(quotes.filter((q) => q.meetingId !== meetingId).map((q) => q.meetingId)).size,
-    review: verdict.review,
+    review: invalidConflict ? '模型引用的反证无法归属到本编号，已忽略该说明，请核对原文。' : verdict.review,
     counterexamples: counterexamples
       .filter((q) => q.conflict)
       .slice(0, 3)
