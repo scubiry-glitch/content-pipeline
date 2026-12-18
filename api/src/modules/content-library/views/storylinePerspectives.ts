@@ -1,3 +1,4 @@
+import { visibleStorylineEvidence } from './storylineEvidence.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { editorialReady } from '../storylines/editorial.js';
 import { resolveLine } from '../storylines/identity.js';
@@ -37,39 +38,7 @@ export async function readPerspectives(
     for (const row of rows) confirmed.add(row.line_key);
   }
   const facts = new Map<string, Track['facts'][number]>();
-  const { readStorylineLedger, readBusinessRelations, visibleFamilies } = await import(
-    '../../meeting-notes/index.js'
-  );
-  // Reuse the ledger's visibility rules. Hidden, withdrawn and excluded endpoints
-  // cannot create a relationship, even when the old line remains in the index.
-  const ledger = p.growth && cards.length ? await readStorylineLedger(db, ws, scope) : [];
-  const ledgerById = new Map(ledger.map((f) => [idOf(f), f]));
-  const points = p.nodes.flatMap((n) => {
-    if (!p.growth || !n.meetingId || !n.lineKeys.length) return [];
-    const kind = n.kind === 'meeting_question' ? 'question' : n.signalType;
-    if (!kind) return [];
-    const key = kind + ':' + n.id,
-      hint = p.issueHints.get(key),
-      f = ledgerById.get(key);
-    if (!hint || hint.blocked || f?.blockedLink) return [];
-    if (['question', 'decision', 'commitment'].includes(kind) && (!f || f.meetingId !== n.meetingId))
-      return [];
-    return [
-      {
-        id: n.id,
-        kind,
-        text: n.title,
-        meetingId: n.meetingId,
-        state: f?.state,
-        project: hint.project,
-        projectName: hint.projectName,
-        agenda: hint.agenda,
-        anchors: f?.anchors,
-      },
-    ];
-  });
-  const edges = points.length ? await readBusinessRelations(db, ws, scope, points) : [];
-  const families = await visibleFamilies(db, ws, [...new Set([...points, ...edges].map((x) => x.meetingId))]);
+  const { points, edges, families } = await visibleStorylineEvidence(db, ws, scope, p, cards.length ? p.nodes : []);
   for (const f of points) {
     const family = families.get(f.meetingId);
     if (!family) continue;

@@ -1,3 +1,4 @@
+import { readEvolution, type EvolutionOptions } from './storylineEvolution.js';
 import { documentParties } from './documentParties.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { inferLineCausality, classifyDomain } from '../storylines/causality.js';
@@ -217,6 +218,7 @@ export async function storylineDetail(
   scope: string | null,
   p: KnowledgeProjection,
   line: KnowledgeLine,
+  options?: EvolutionOptions,
 ) {
   const base = line.members.map((m) => ({
     ...brief(p.nodeByKey.get(sourceKey(m))!),
@@ -252,12 +254,17 @@ export async function storylineDetail(
       role: m.kind === 'meeting_question' ? 'question' : 'evidence',
       at: m.at,
     })),
+    // 新阅读器的大图按时间组导航，不构造相邻两组成员的笛卡尔积。兼容旧客户端。
+    undefined, !!options && members.length > 12,
   );
   // 确定性阶段叙事：每个阶段取首要成员标题命名，总结=构成+到下一阶段的间隔（零成本，详见 storylineStages.ts）。
   const stageDrafts = narrateSteps(causality.steps, causality.undated.length, (key) => {
     const m = members.find((x) => x.key === key);
     return m ? { kind: m.kind, title: m.title } : undefined;
   });
+  const evolution = options && (members.length > 12 || causality.edges.length > 24)
+    ? await readEvolution(db, ws, scope, p, line, members, causality.steps, options)
+    : undefined;
   const causalSteps = causality.steps.map((s, i) => ({ ...s, ...stageDrafts[i] }));
   const peers = p.lines.filter(
     (l) => l.subjectIds.some((id) => line.subjectIds.includes(id)) || l.key === line.key,
@@ -337,7 +344,7 @@ export async function storylineDetail(
       goal,
       editable,
       analysis: cites,
-      causality: { ...causality, steps: causalSteps },
+      causality: { ...causality, steps: causalSteps, evolution },
       handoffs,
       relatedLines,
       documents: [...documents.values()],

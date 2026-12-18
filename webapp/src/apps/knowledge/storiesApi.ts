@@ -71,6 +71,18 @@ export interface Analysis {
   tensions: string[];
   claims: { claim: string; status: string; evidence: string }[];
 }
+export interface EvolutionLink {
+  from?: string; to: string; rel: string; turn: number; at: string; cross: boolean; meetingId: string;
+}
+export interface Evolution {
+  phases: {
+    start: string | null; end: string | null; name: string; summary?: string; model: boolean;
+    lead: string; ids: string[]; highlights: string[]; turns: string[];
+    decisions: number; commitments: number; tracked?: number; fulfilled?: number; risks: number;
+  }[];
+  links: EvolutionLink[];
+  spine?: string[];
+}
 export interface Detail extends Omit<Card, 'lastAt'> {
   members: StoryNode[];
   goal: { text: string; confirmed: boolean; revision: number; confirmedAt: string | null };
@@ -78,6 +90,7 @@ export interface Detail extends Omit<Card, 'lastAt'> {
   analysis: Analysis[];
   documents: { id: string; title: string; relation: string; lineKey: string; lineLabel: string }[];
   causality: {
+    evolution?: Evolution;
     steps: { at: string; eventIds: string[]; name?: string; summary?: string; model?: boolean }[];
     edges: { from: string; to: string; lagDays: number; basis: 'temporal' }[];
     undated: string[];
@@ -177,7 +190,9 @@ export const storiesApi = {
       : knowledgeRequest<Response<Page<Card>>>('/knowledge/storylines?' + p, 'GET', signal);
   },
   detail(ctx: StoryContext, key: string, signal: AbortSignal) {
-    return knowledgeRequest<Response<Detail>>(storyBase(key) + '/detail?' + query(ctx), 'GET', signal);
+    const params = query(ctx);
+    params.set('evolution', 'true');
+    return knowledgeRequest<Response<Detail>>(storyBase(key) + '/detail?' + params, 'GET', signal);
   },
   async infographic(ctx: StoryContext, key: string, members: Pick<StoryNode, 'kind'|'id'>[], confirmation?: { auditId: string; reason: string }, signal?: AbortSignal) {
     try {

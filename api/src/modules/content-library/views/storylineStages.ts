@@ -183,6 +183,7 @@ export async function prepareStorylineStages(
       role: n.kind === 'meeting_question' ? 'question' : 'evidence',
       at: n.at && Number.isFinite(Date.parse(n.at)) ? new Date(Date.parse(n.at)).toISOString() : null,
     })),
+    undefined, true,
   );
   const byKey = new Map(members.map((n) => [sourceKey(n), { kind: n.kind, title: n.title, signalType: n.signalType }]));
   const drafts = narrateSteps(causality.steps, causality.undated.length, (k) => byKey.get(k));

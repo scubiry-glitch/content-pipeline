@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CalendarDays, GitBranch, Rows3, X } from 'lucide-react';
+import { EvolutionMap } from './EvolutionMap';
 import { CausalSpine, type CausalSpineProps } from './CausalSpine';
 import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
 
@@ -30,7 +31,12 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
   });
   const [selected, select] = useState<string | null>(null);
   const members = spine.displayMembers ?? spine.detail.members;
-  const event = selected ? members.find(m => m.kind + ':' + m.id === selected) : undefined;
+  const rich = spine.richDetail;
+  const map = mode === 'causal' && rich?.causality?.evolution;
+  // 时间线与泳道会合并重复项。只把高亮投影到代表行，原文定位始终使用原事件。
+  const rep = selected && members.find(m => m.merged?.foldedKeys?.includes(selected));
+  const displayKey = rep ? rep.kind + ':' + rep.id : selected;
+  const event = selected ? spine.detail.members.find(m => m.kind + ':' + m.id === selected) : undefined;
   return (
     <>
       <div className="kb-spine-tools">
@@ -47,7 +53,7 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
           ))}
         </div>
       </div>
-      {event && <div className="kb-spine-selection">
+      {event && !map && <div className="kb-spine-selection">
         <button type="button" title={event.title || event.id} onClick={() => spine.onOpenNode?.(event.kind, event.id)}>
           {event.at?.slice(0, 10)} {event.title || event.id}
         </button>
@@ -55,8 +61,10 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
       </div>}
       {mode === 'lanes'
         ? <StorylineLineLanes label={spine.detail.label} members={members} laneBy={laneBy}
-            selectedKey={selected} onSelectEvent={select} onOpenNode={spine.onOpenNode} />
-        : <CausalSpine {...spine} mode={mode} selectedKey={selected} onSelectEvent={select} />}
+            selectedKey={displayKey} onSelectEvent={select} onOpenNode={spine.onOpenNode} />
+        : map && rich ? <EvolutionMap members={rich.members} evolution={map} onOpenNode={spine.onOpenNode}
+            steps={rich.causality.steps} selectedKey={selected} onSelect={select} />
+        : <CausalSpine {...spine} mode={mode} selectedKey={displayKey} onSelectEvent={select} />}
     </>
   );
 }

@@ -146,10 +146,11 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     since: z.string().datetime({ offset: true }).optional(),
     meetingOnly: z.literal('true').optional(),
   }), (p, q, req, db, ws) => readLineExecution(db, ws, p, idOf(req), q));
-  register('/storylines/:id/detail', common, (p, q, req, db, ws) => {
+  register('/storylines/:id/detail', common.extend({ evolution: z.literal('true').optional() }), (p, q, req, db, ws) => {
     const { line, choices } = resolveLine(ws, p.lines, idOf(req), p.aliases);
     if (choices?.length) return { data: { choices }, meta: p.meta([]) };
-    if (line) return storylineDetail(db, ws, q.scopeId ?? null, p, line);
+    if (line) return storylineDetail(db, ws, q.scopeId ?? null, p, line,
+      q.evolution ? { source: q.source, provider: opts.llm } : undefined);
   });
   register('/storylines/:id', common, (p, _q, req, _db, ws) => {
     const { line, choices } = resolveLine(ws, p.lines, idOf(req), p.aliases);

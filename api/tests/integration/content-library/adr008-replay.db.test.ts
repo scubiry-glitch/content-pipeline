@@ -35,6 +35,7 @@ const focusWs = randomUUID(), reasoning = randomUUID(), business = randomUUID(),
   pilot = randomUUID(),
   conflict = randomUUID(),
   natural = randomUUID();
+const mapWs = randomUUID();
 const app = Fastify(),
   cold = randomUUID(),
   warm = randomUUID();
@@ -52,7 +53,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
+      if (!new Set<string>([mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -67,7 +68,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
+  fixture = await routingTestDatabase([mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -1239,4 +1240,32 @@ it('G9 · 同一条线既可长期聚焦也能再次发现；保留未归档的�
     [lenses],
   );
   expect((await read('&lens=discovery')).items).toEqual([]);
+});
+
+it('大图按当前工作区自动归纳，新增与隐藏事件后更新，旧详情接口仍返回时序边', async () => {
+  selected = mapWs;
+  await fixture.pool.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [mapWs]);
+  const add = (i: number) => meeting('推进' + i, '2026-02-' + String(i).padStart(2,'0'),
+    '议题：东港航标复验。推进批次' + i, false, 'decision');
+  for (let i = 1; i <= 14; i++) await add(i);
+  const line = (await board()).items[0];
+  const url = '/api/v1/knowledge/storylines/' + encodeURIComponent(line.key) + '/detail';
+  const read = async () => {
+    const res = await app.inject(url + '?evolution=true');
+    expect(res.statusCode, res.body.slice(0,120)).toBe(200);
+    const { data, meta } = res.json();
+    expect(meta).toBeDefined();
+    expect(data.causality.edges).toHaveLength(0);
+    const ids = data.causality.evolution.phases.flatMap((p: any) => p.ids);
+    expect(ids.sort()).toEqual(data.members.map((m:any) => m.key).sort());
+    return ids;
+  };
+  const original = await read();
+  expect(original).toHaveLength(14);
+  const next = await add(15);
+  expect(await read()).toHaveLength(15);
+  await fixture.pool.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [mapWs,next.id]);
+  expect(await read()).toEqual(original);
+  expect((await app.inject(url)).json().data.causality.edges.length).toBeGreaterThan(0);
+  expect((await app.inject(url+'?evolution=true&workspaceId='+cold)).statusCode).toBe(403);
 });

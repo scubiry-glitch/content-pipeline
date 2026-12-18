@@ -8,7 +8,8 @@ const choices = [
   ['recurring', '持续讨论'], ['leads', '待核线索'],
 ] as const;
 const phase = { active: '活跃', stalled: '停滞', history: '历史', completed: '已完成' };
-const rel: Record<string, string> = {
+export const relationLabels: Record<string, string> = {
+  same_as: '同一事项',
   completes: '汇报完成',
   progresses: '汇报进展',
   cancels: '汇报取消',
@@ -66,7 +67,7 @@ export function StorylinePicker({ lens, basis, counts, basisCounts }: {
 }
 
 function why(view: Perspective) {
-  if (view.event) return rel[view.event.rel] ?? '跨会变化';
+  if (view.event) return relationLabels[view.event.rel] ?? '跨会变化';
   if (view.quality === 'recurring') return view.workMeetings + ' 场独立会议有相关决定或承诺';
   return '待核线索';
 }
@@ -116,7 +117,7 @@ export function PerspectiveEvidence({
             <div className="kb-related-line" key={JSON.stringify([r.key, r.rel, r.direction])}>
               <button type="button" onClick={() => onSelect(r.key)}>
                 {r.direction === 'prior' ? '前序' : r.direction === 'next' ? '后续' : '同场'} ·{' '}
-                {rel[r.rel] ?? '关联'} · {r.label}
+                {relationLabels[r.rel] ?? '关联'} · {r.label}
               </button>
               <Link to={meetingTranscriptTurnLink(r.meetingId, r.turn)}>原话 #{r.turn}</Link>
             </div>

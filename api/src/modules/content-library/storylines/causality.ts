@@ -57,7 +57,7 @@ function roundDays(ms: number): number {
 
 export const DEFAULT_SIMULTANEOUS_HOURS = 12;
 
-export function inferLineCausality(events: CausalEvent[], simultaneousHours = DEFAULT_SIMULTANEOUS_HOURS): LineCausality {
+export function inferLineCausality(events: CausalEvent[], simultaneousHours = DEFAULT_SIMULTANEOUS_HOURS, stepsOnly = false): LineCausality {
   const dated = events
     .filter((e) => e.at && Number.isFinite(Date.parse(e.at)))
     .map((e) => ({ e, t: Date.parse(e.at!) }))
@@ -77,7 +77,7 @@ export function inferLineCausality(events: CausalEvent[], simultaneousHours = DE
   }));
 
   const edges: CausalEdge[] = [];
-  for (let i = 0; i + 1 < steps.length; i++) {
+  for (let i = 0; !stepsOnly && i + 1 < steps.length; i++) {
     const lagDays = roundDays(steps[i + 1].t - steps[i].t);
     for (const from of steps[i].events) {
       for (const to of steps[i + 1].events) {
