@@ -196,6 +196,21 @@ it('grades the earliest copy in each family before consulting feedback or later 
   expect(r.first.earliest).toMatchObject({ covered: 1, project: { hit: 0 }, client: { novel: 1 } });
   expect(r.back.earliest).toMatchObject({ covered: 1, project: { hit: 0 }, client: { hit: 1 } });
   expect(r.back.afterVeto.families).toBe(2);
+  expect(r.transitions).toMatchObject({ both: 1, neither: 1 });
+});
+
+it('pairs earliest coverage after veto and counts prior directory availability once per meeting', async () => {
+  const x = setup();
+  x.base.first = [{ meeting: 'x', scope: '0' }, { meeting: 'y', scope: '1' }];
+  x.base.back = [{ meeting: 'z', scope: '2' }, { meeting: 'x', scope: '0' }];
+  const replay = () => feedbackFreeReport(x, async () => feedback());
+  expect((await replay()).transitions).toEqual({
+    both: 0, firstOnly: 1, backOnly: 1, neither: 1, backOnlyWithPriorScope: 0,
+  });
+  x.base.back.push({ meeting: 'z', scope: '0' }, { meeting: 'z', kind: 'client', name: '新集团' });
+  expect((await replay()).transitions).toMatchObject({ backOnly: 1, backOnlyWithPriorScope: 1 });
+  x.catalog[0].createdAt = '2';
+  expect((await replay()).transitions.backOnlyWithPriorScope).toBe(0);
 });
 
 it('keeps missing times in the denominator and breaks ties independently of the result', async () => {
@@ -214,6 +229,7 @@ it('keeps missing times in the denominator and breaks ties independently of the 
   }
   expect(r.first.earliest.covered).toBe(0);
   expect(r.back.earliest.covered).toBe(0);
+  expect(r.transitions.neither).toBe(1); // undated families are reported separately
   x.docs.reverse();
   expect(await replay()).toEqual(r);
 });

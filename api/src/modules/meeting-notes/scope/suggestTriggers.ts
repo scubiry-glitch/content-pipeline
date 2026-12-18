@@ -133,11 +133,24 @@ export function registerScopeFeedback(
 
 export async function runScopeSuggestAll(
   query: (sql: string, params?: unknown[]) => Promise<{ rows: { id: string }[] }>,
-  deps: SuggestTriggerDeps,
+  deps: SuggestTriggerDeps & {
+    refreshCandidates?: (ws: string) => Promise<{ error?: string }>;
+  },
 ) {
-  const { rows } = await query('SELECT DISTINCT workspace_id::text AS id FROM v_mn_meeting ORDER BY 1');
+  const { rows } = await query(
+    'SELECT DISTINCT workspace_id::text AS id FROM v_mn_meeting WHERE workspace_id IS NOT NULL ORDER BY 1',
+  );
   const total = { workspaces: rows.length, failed: 0, suggested: 0, written: 0 };
   for (const { id } of rows) {
+    // Extraction commits incrementally, outside the classification transaction.
+    // Even an interrupted batch can supply evidence for this night's backfill.
+    try {
+      const result = await deps.refreshCandidates?.(id);
+      if (result?.error !== undefined)
+        deps.logError(new Error('Incomplete extraction'), '[scope-suggest] 新分组候选抽取中断 ' + id);
+    } catch {
+      deps.logError(new Error('Candidate refresh failed'), '[scope-suggest] 新分组候选刷新失败 ' + id);
+    }
     try {
       const r = await refreshWorkspaceSuggestions(id, { source: 'nightly' }, deps);
       total.suggested += r.suggested;

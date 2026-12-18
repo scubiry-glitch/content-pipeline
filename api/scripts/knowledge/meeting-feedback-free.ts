@@ -46,14 +46,13 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
   const { refs, deny, sources = [] } = await load();
   const grade = freezeStack({ ...blind, refs, deny }, [], false);
   const denied = (id: string, scope: string) => deny.has(id + ':' + scope);
-  const score = (pass: typeof first) => {
+  const score = (pass: typeof first, allowed: typeof first.kept) => {
     const rejected = { project: 0, client: 0, novel: 0, meetings: 0 };
     const discovery = { hit: 0, different: 0, unknown: 0, absent: 0, ambiguous: 0 };
     const meetings = new Set<string>(),
       families = new Set<string>(),
       subjects = new Set<string>();
     const matched = { canonical: 0, later: 0, reviewed: 0 };
-    const allowed: typeof pass.kept = new Map();
     for (const [meeting, picks] of pass.kept) {
       const safe = picks.filter((p) => {
         if (!p.novel) {
@@ -117,5 +116,25 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
       matched: { ...matched, meetings: meetings.size, families: families.size, subjects: subjects.size },
     };
   };
-  return { total: first.docs.size, independent, first: score(first), back: score(back) };
+  const initial: typeof first.kept = new Map();
+  const final: typeof back.kept = new Map();
+  const firstScore = score(first, initial);
+  const backScore = score(back, final);
+  // Compare coverage, not label equality. Undated families have no representative.
+  const transitions = { both: 0, firstOnly: 0, backOnly: 0, neither: 0, backOnlyWithPriorScope: 0 };
+  const created = new Map(catalog.filter((s) => s.workspace === workspace).map((s) => [s.id, s.createdAt]));
+  for (const id of ids) {
+    const picks = final.get(id);
+    if (initial.has(id)) transitions[picks ? 'both' : 'firstOnly']++;
+    else if (!picks) transitions.neither++;
+    else {
+      transitions.backOnly++;
+      const when = first.docs.get(id)!.when;
+      if (picks.some((p) => {
+        const at = created.get(p.id);
+        return !p.novel && at && at < when;
+      })) transitions.backOnlyWithPriorScope++;
+    }
+  }
+  return { total: first.docs.size, independent, transitions, first: firstScore, back: backScore };
 }

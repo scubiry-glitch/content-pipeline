@@ -87,7 +87,37 @@ describe('分析完成后为该场会议生成建议', () => {
 });
 
 describe('每日：逐个有会议的工作区刷新', () => {
-  beforeEach(() => {vi.clearAllMocks();});
+  beforeEach(() => {
+    vi.clearAllMocks();
+    txDb.query.mockReset();
+    reconcile.mockReset();
+    repo.refreshScopeSuggestions.mockReset();
+  });
+
+  it('逐区先抽取后回标，抽取部分失败或中断仍用已提交证据，并复查暂停状态', async () => {
+    const events: string[] = [];
+    const query = async () => ({ rows: ['a', 'b', 'c', 'd'].map((id) => ({ id })) });
+    const logError = vi.fn();
+    const refreshCandidates = async (ws: string) => {
+      events.push('extract-' + ws);
+      txDb.query.mockResolvedValue({ rows: [{ automatic: true, backfill: true, ready: true, paused: ws === 'd' }] });
+      if (ws === 'b') throw Error('private');
+      return ws === 'a' ? { error: 'private' } : {};
+    };
+    reconcile.mockImplementation((_db, ws) => events.push('back-' + ws));
+    repo.refreshScopeSuggestions.mockImplementation(async (_db, ws) => {
+      events.push('suggest-' + ws);
+      return { suggested: 1, written: 1 };
+    });
+    const result = await runScopeSuggestAll(query, { tx, loadLines, logError, refreshCandidates });
+    expect(events).toEqual([
+      'extract-a', 'back-a', 'suggest-a', 'extract-b', 'back-b', 'suggest-b',
+      'extract-c', 'back-c', 'suggest-c', 'extract-d',
+    ]);
+    expect(result).toEqual({ workspaces: 4, failed: 0, suggested: 3, written: 3 });
+    expect(logError).toHaveBeenCalledTimes(2);
+    expect(logError.mock.calls.flat().join(' ')).not.toContain('private');
+  });
 
   it('一个工作区失败不影响其他', async () => {
     repo.refreshScopeSuggestions

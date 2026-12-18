@@ -11,7 +11,7 @@ import {
   snapshotMandates,
 } from '../../../src/modules/meeting-notes/runs/staged/stageMandates.js';
 import { classifyIntake, registerFailedIntake } from '../../../src/modules/meeting-notes/scope/intakeScope.js';
-import { enqueueScopeFeedback, registerScopeFeedback } from '../../../src/modules/meeting-notes/scope/suggestTriggers.js';
+import { enqueueScopeFeedback, registerScopeFeedback, runScopeSuggestAll } from '../../../src/modules/meeting-notes/scope/suggestTriggers.js';
 import { ScopeService } from '../../../src/modules/meeting-notes/scope/scopeService.js';
 import { acceptScopeSuggestion, rejectScopeSuggestion } from '../../../src/modules/meeting-notes/scope/suggestRepository.js';
 import { reconcileTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
@@ -1213,12 +1213,6 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       const quote = brand + '已经确认了' + task + '的维修合同。';
       const content = i < 2 ? quote : quote + '\n\n' + brand + '明天复核' + task + '的预算。';
       await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'维修会',$3)", [id, w, content]);
-      if (i < 2)
-        await db.query(
-          `INSERT INTO mn_scope_extractions SELECT workspace_id,id::uuid,$3,
-           md5(concat_ws(chr(10),title,left(content,1600))) FROM assets WHERE workspace_id=$1 AND id=$2`,
-          [w, id, JSON.stringify([{ kind: 'client', name: brand }])],
-        );
       if (i === 1) continue;
       await db.query(
         `INSERT INTO content_facts(id,asset_id,subject,predicate,object,context,is_current)
@@ -1229,7 +1223,21 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       );
       await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())", [runId, w, id]);
     }
-    await reconcileTags(db, w);
+    // The first two spoken names arrive during this night's extraction.
+    await db.query("UPDATE workspaces SET settings=jsonb_set(settings,'{storylineAutomation,suggestions}','false') WHERE id=$1", [w]);
+    await runScopeSuggestAll(async () => ({ rows: [{ id: w }] }), {
+      tx: async (_, fn) => fn(db),
+      logError: (err) => { throw err; },
+      refreshCandidates: async (ws) => {
+        await db.query(
+          `INSERT INTO mn_scope_extractions SELECT workspace_id,id::uuid,$3,
+           md5(concat_ws(chr(10),title,left(content,1600))) FROM assets WHERE workspace_id=$1 AND id=ANY($2::text[])`,
+          [ws, visits.slice(0, 2), JSON.stringify([{ kind: 'client', name: brand }])],
+        );
+        return {};
+      },
+    });
+    await db.query("UPDATE workspaces SET settings=settings #- '{storylineAutomation,suggestions}' WHERE id=$1", [w]);
     expect(await countVisits()).toBe(5);
     expect((await reconcileTags(db, w)).changes).toBe(0);
     await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1', [visits[0]]);
