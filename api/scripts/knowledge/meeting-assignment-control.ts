@@ -386,7 +386,7 @@ export async function assignmentReport(
 }
 
 // Keep actor-independent evidence separate from verified assignments.
-type Grounded = Map<string, Pick<Point, 'key' | 'quote' | 'terms' | 'turn' | 'at'>[]>;
+type Grounded = Map<string, Pick<Point, 'key' | 'quote' | 'statement' | 'terms' | 'turn' | 'at'>[]>;
 export function teamAssignments(x: AssignmentInput): {
   first: Map<string, Point[]>;
   back: Map<string, Point[]>;
@@ -406,7 +406,14 @@ export function teamAssignments(x: AssignmentInput): {
       )
         continue;
       const list = pool.get(a.meeting) ?? [];
-      list.push({ key: a.key, turn, at, quote: norm(a.quote), terms: fragments(a) });
+      list.push({
+        key: a.key,
+        turn,
+        at,
+        quote: norm(a.quote),
+        statement: norm(a.statement),
+        terms: fragments(a),
+      });
       pool.set(a.meeting, list);
     }
     return assignedActions(x, records, first);

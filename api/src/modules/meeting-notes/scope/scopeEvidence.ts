@@ -34,12 +34,10 @@ function settlementEvidence(heading: string, titles: string[], rows: string[]) {
   return occurrences(/分成(?!几|两|三|四|五|多|不同|以下)/) >= 3 && occurrences(/投资|利润|收益/) > 0;
 }
 
-export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]) {
-  const heading = norm(meetingHeading(m.title));
-  const clients = new Set<string>();
-  const projects: (Scope & { technical: boolean; anchored: boolean; settlement: boolean })[] = [];
-  if (!heading || deny.test(heading) || avoid.test(heading)) return { clients, projects };
-  const body = norm(visibleFields(m.text));
+// Keep title, agenda and repeated speech separate from directory descriptions.
+// The replay can then test document length without fabricating descriptions.
+export function mentionIndex(heading: string, text: string, agendas: string[]) {
+  const body = norm(visibleFields(text));
   const rows = [
     ...new Set(
       body
@@ -77,12 +75,35 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
     counts.set(key, total);
     return total;
   };
+  function client(key: string, inTitle: boolean, inAgenda: boolean) {
+    const mentions = count(key);
+    if ((inTitle || inAgenda) && mentions >= 3) return true;
+    if (mentions < 5) return false;
+    return (
+      rows.filter((t) => t.includes(key) && !deny.test(t) && !avoid.test(t) && clientActivity.test(t))
+        .length >= 2
+    );
+  }
+  return { body, rows, titles, headingTokens, surface, count, client };
+}
+
+export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]) {
+  const heading = norm(meetingHeading(m.title));
+  const clients = new Set<string>();
+  const projects: (Scope & { technical: boolean; anchored: boolean; settlement: boolean })[] = [];
+  if (!heading || deny.test(heading) || avoid.test(heading)) return { clients, projects };
+  const { body, rows, titles, headingTokens, surface, count, client } = mentionIndex(
+    heading,
+    m.text,
+    agendas,
+  );
   for (const t of rows) {
     if (deny.test(t) || avoid.test(t)) continue;
     for (const hit of t.matchAll(
       /(?:对接|联系|给到|跟|向|和|与|到|给)([\p{Script=Han}]{2,5}?(?:研究院|大学|学院|银行|集团|中心))(?=那边|确认|沟通|合作|提供|协调|对接|一起|提交|获取|$|[\p{P}\s])/gu,
     )) {
-      if (!/这个|那个|这些|我们|你们|整个|最后|就是|个人|现在|他们|一个|咱们/.test(hit[1])) clients.add(hit[1]);
+      if (!/这个|那个|这些|我们|你们|整个|最后|就是|个人|现在|他们|一个|咱们/.test(hit[1]))
+        clients.add(hit[1]);
     }
   }
   const settlementFocus = settlementEvidence(heading, titles, rows);
@@ -111,13 +132,6 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
         )
           clients.add(s.name);
       }
-      const activity = rows.filter(
-        (t) =>
-          t.includes(key) &&
-          !deny.test(t) &&
-          !avoid.test(t) &&
-          clientActivity.test(t),
-      );
       const publicPartner = key === '政府' && /与.{1,6}(?:局|厅|委)沟通/.test(heading);
       const businessPair =
         /对接|合作|签约/.test(heading) &&
@@ -142,12 +156,7 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
             count(norm(p.name)) >= 2 &&
             !rows.some((t) => t.includes(key) && deny.test(t)),
         );
-      if (
-        businessPair ||
-        sharedProject ||
-        ((inTitle || inAgenda || publicPartner) && count(key) >= 3) ||
-        (activity.length >= 2 && count(key) >= 5)
-      )
+      if (businessPair || sharedProject || client(key, inTitle, inAgenda || publicPartner))
         clients.add(s.name);
       continue;
     }
@@ -197,7 +206,8 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
           !generic.test(t) &&
           !/合作|数据|管理|平台|方案|服务|业务|产品|工作|项目/.test(t) &&
           !scopes.some(
-            (other) => other.kind === 'project' && other.id !== s.id && norm(other.description ?? '').includes(t),
+            (other) =>
+              other.kind === 'project' && other.id !== s.id && norm(other.description ?? '').includes(t),
           ),
       );
     const agendaPair = objects.some(
@@ -218,7 +228,8 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
     });
     // 客户不能单独决定项目。要求项目与相关方互相指向，或具体业务也在标题中得到验证。
     const linked = scopes.some((c) => {
-      if (c.kind !== 'client' || c.status !== 'active' || !c.description || deny.test(c.description)) return false;
+      if (c.kind !== 'client' || c.status !== 'active' || !c.description || deny.test(c.description))
+        return false;
       const client = norm(c.name),
         detail = norm(c.description);
       if (client.length < 2 || generic.test(client) || !description.includes(client)) return false;
@@ -249,7 +260,8 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
       );
     });
     const anchored =
-      linked || listed.some((t) => t.length >= 3 && !generic.test(t) && headingTokens.has(t) && count(t) >= 3);
+      linked ||
+      listed.some((t) => t.length >= 3 && !generic.test(t) && headingTokens.has(t) && count(t) >= 3);
     const suffix = key.slice(-2);
     const shortened =
       key.length >= 4 &&

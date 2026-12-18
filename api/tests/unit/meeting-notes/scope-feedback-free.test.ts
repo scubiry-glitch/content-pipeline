@@ -1,3 +1,4 @@
+import { teamAssignments } from '../../../scripts/knowledge/meeting-assignment-control.js';
 import { expect, it, vi } from 'vitest';
 import { feedbackFreeReport } from '../../../scripts/knowledge/meeting-feedback-free.js';
 import { readIntake } from '../../../scripts/knowledge/meeting-intake.js';
@@ -889,4 +890,97 @@ it('counts embedded project names separately from exact objects and rejects titl
   f.quote = '青禾集团批准本期预算';
   evidence.texts.set('now', { text: '甲计划。' + f.quote });
   expect((await result())?.embedded.hit).toBe(0);
+});
+
+function clientReading() {
+  const { x, evidence } = gapInput();
+  const intake = { triggers: new Set(['now']), titles: new Map([['now', '例会']]) };
+  const agendas = [{ meeting: 'now', runId: 'rnow', at: '41', title: '青禾集团 方案' }];
+  const client = x.catalog[2];
+  const body = ['青禾集团 授权联络。', '请 青禾集团 评审变更方案。', '青禾集团 签署初稿。'].join('\n\n');
+  const refs = [{ meetingId: 'now', kind: 'client', scopeId: client.id }];
+  const action = {
+    workspace: 'w',
+    meeting: 'now',
+    key: 'mn.decision:1',
+    statement: '青禾集团 授权联络',
+    quote: '青禾集团 授权联络',
+    turns: [1],
+    created: '4',
+    changed: '41',
+  };
+  const run = (text = body, denied: string[] = []) => {
+    evidence.texts.set('now', { text });
+    return feedbackFreeReport(x, async () => ({ refs, deny: new Set(denied) }), {
+      ...evidence,
+      teams: teamAssignments({
+        ...x,
+        docs: x.docs.map((d) => ({ ...d, text: evidence.texts.get(d.id)!.text })),
+        runs: evidence.runs,
+        actions: [action],
+        people: [],
+        triggers: intake.triggers,
+      }),
+      intake,
+      agendas,
+    });
+  };
+  return { client, body, run, agendas, refs, action };
+}
+
+it('isolates the client description requirement from the preview limit and the dated agenda', async () => {
+  const { client, body, run, agendas } = clientReading();
+  const r = await run();
+  expect(r.first.earliest.covered).toBe(2);
+  expect(r.first.gaps?.reading).toMatchObject({
+    preview: { hit: 0 },
+    full: { hit: 0 },
+    noDescription: { hit: 1 },
+    both: { hit: 1 },
+    withoutAgenda: { hit: 0 },
+  });
+  const long = '💬'.repeat(16385) + '\n\n' + body;
+  expect((await run(long)).first.gaps?.reading).toMatchObject({
+    noDescription: { hit: 0 },
+    both: { hit: 1 },
+  });
+  client.description = '参与单位';
+  expect((await run(long)).back.gaps?.reading).toMatchObject({ full: { hit: 1 }, preview: { hit: 0 } });
+  agendas[0].runId = 'other';
+  expect((await run()).back.gaps?.reading?.both.hit).toBe(0);
+  agendas[0].runId = 'rnow';
+  agendas[0].at = '42';
+  expect((await run()).first.gaps?.reading?.both.hit).toBe(0);
+});
+
+it('does not use future clients or rescue an excluded name, and keeps comparison labels out of classification', async () => {
+  const { client, run, refs } = clientReading();
+  client.createdAt = '4';
+  const r = await run();
+  expect(r.first.gaps?.reading?.both.hit).toBe(0);
+  expect(r.back.gaps?.reading?.both.hit).toBe(1);
+  expect((await run(undefined, ['now:2'])).back.gaps?.reading?.both.veto).toBe(1);
+  refs[0].scopeId = 'elsewhere';
+  expect((await run()).back.gaps?.reading?.both.unknown).toBe(1);
+});
+
+it('checks actual speech and later withdrawals separately from the truncated attachment', async () => {
+  const { run, body } = clientReading();
+  const r = await run(
+    'Get达人\n\n📑 智能总结\n\n' + body + '\n\n原文\n\n🟢 说话人1 [00:00:01] 介绍本周完成的报告。',
+  );
+  expect(r.first.gaps?.reading).toMatchObject({ both: { hit: 1 }, speech: { hit: 0 } });
+  const late = await run(body + '\n\n' + '字'.repeat(17000) + '\n\n青禾集团 不参与本次工作。');
+  expect(late.first.gaps?.reading).toMatchObject({
+    noDescription: { hit: 1 },
+    both: { hit: 0 },
+    speech: { hit: 0 },
+  });
+});
+
+it('checks the original statement and the quote when no person can be resolved', async () => {
+  const { run, action } = clientReading();
+  expect((await run()).first.gaps?.reading?.action.hit).toBe(1);
+  action.statement = '授权联络';
+  expect((await run()).first.gaps?.reading?.action.hit).toBe(0);
 });
