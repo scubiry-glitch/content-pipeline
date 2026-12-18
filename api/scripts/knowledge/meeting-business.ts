@@ -453,6 +453,7 @@ export async function auditBusiness(
       const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
       const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
       return feedbackFreeReport(args, load, {
+        registry: timing.deliveryPolicy,
         texts: await readIntakeSources(db, ws, ids),
         runs: captured,
         facts: await readStageRelations(db, ws, ids),

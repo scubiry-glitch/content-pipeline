@@ -223,6 +223,7 @@ function gapInput() {
     .map((d) => ({ meeting: d.id, scope: '0' }));
   const text = '青禾集团明天交付桥梁图纸';
   const evidence = {
+    registry: { workspace: 'w', reservations: [] },
     texts: new Map(
       x.docs.map((d) => [d.id, { text: d.id === 'old' ? text + '。甲计划验收。' : text + '。' }]),
     ),
@@ -397,4 +398,64 @@ it('checks project and object in the same quoted source without stitching unrela
   evidence.texts.set('now', { text: quote });
   Object.assign(evidence.facts[1], { quote, object: '甲计划' });
   expect((await replay()).first.gaps?.trace).toMatchObject({ spoken: 1, literal: 0, object: 0 });
+});
+
+function voices() {
+  const { x, evidence, refs, replay } = gapInput();
+  const quote = '我们青禾集团负责现场测绘';
+  const speech = ['张三：' + quote + '。', '李四：青禾集团还要安排运输。', '张三：我们青禾集团已派人到场。'];
+  evidence.texts.set('now', { text: speech.join('\n') });
+  evidence.facts[1].quote = evidence.endpoints[1].quote = quote;
+  refs.push({ meetingId: 'now', kind: 'client', scopeId: '2' });
+  return { x, evidence, speech, replay };
+}
+it('finds a spoken party from another meeting before checking the target Stage subject and directory', async () => {
+  const { x, evidence, replay } = voices();
+  const result = await replay();
+  expect(result.first.gaps?.voices?.exchange).toMatchObject({
+    meetings: 1,
+    links: 1,
+    confirmedSubject: 1,
+    hit: 1,
+  });
+  expect(result.first.gaps?.voices?.self).toEqual(result.first.gaps?.voices?.exchange);
+  expect(result.first.earliest.covered).toBe(2);
+  expect(JSON.stringify(result)).not.toMatch(/张三|李四|青禾|company-id|测绘/);
+  evidence.facts[1].runId = 'withdrawn';
+  x.catalog[2].createdAt = '4';
+  expect((await replay()).first.gaps?.voices?.exchange).toMatchObject({
+    links: 1,
+    confirmedSubject: 0,
+    missing: 1,
+    hit: 0,
+  });
+  expect((await replay(['old:2'])).back.gaps?.voices?.exchange.hit).toBe(1);
+  expect((await replay(['old:2', 'later:2'])).back.gaps?.voices?.exchange).toMatchObject({ veto: 1, hit: 0 });
+  expect((await replay(['now:2'])).back.gaps?.voices?.exchange.veto).toBe(1);
+});
+it('keeps copied, single-speaker and hidden speech separate and ignores unavailable Stage sources', async () => {
+  const { x, evidence, speech, replay } = voices();
+  const change = (parts: string[]) => evidence.texts.set('now', { text: parts.join('\n') });
+  change(speech.map((t) => t.replace('李四', '张三')));
+  const only = (await replay()).first.gaps?.voices;
+  expect(only?.single.links).toBe(1);
+  expect(only?.exchange.links).toBe(0);
+  for (const alt of [
+    speech[0].replace('张三', '李四'),
+    '<!--' + speech[1] + '-->',
+    '李四：青禾集团明天交付桥梁图纸。',
+  ]) {
+    change([speech[0], alt, speech[2]]);
+    expect((await replay()).first.gaps?.voices?.exchange.links).toBe(0);
+  }
+  change(speech);
+  evidence.runs[0].at = '41';
+  expect((await replay()).first.gaps?.voices?.exchange.links).toBe(0);
+  evidence.runs[0].at = '40';
+  expect((await replay()).first.gaps?.voices?.exchange.links).toBe(1);
+  evidence.endpoints[0].workspaceId = 'foreign';
+  expect((await replay()).first.gaps?.voices?.exchange.links).toBe(0);
+  evidence.endpoints[0].workspaceId = 'w';
+  x.docs[0].family = 'now';
+  expect((await replay()).first.gaps?.voices?.exchange.links).toBe(0);
 });

@@ -1,4 +1,6 @@
 import type { StageEndpoint, StageRelation } from '../../src/modules/content-library/index.js';
+import { spokenParties } from './meeting-spoken-parties.js';
+import type { PartyRegistry } from '../../src/modules/meeting-notes/scope/classificationIdentity.js';
 import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
 import {
   activityLocator,
@@ -20,6 +22,7 @@ type Run = {
   persistedFacts?: string | null;
 };
 export type GapEvidence = {
+  registry?: PartyRegistry;
   texts: ReadonlyMap<string, { text: string }>;
   runs: Run[];
   facts: StageRelation[];
@@ -50,6 +53,7 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
   );
   const locate = activityLocator(x.texts.get(doc.id)?.text ?? '');
   const entities = new Set<string>();
+  const parties: { name: string; entity: string; quote: string }[] = [];
   const objects = new Map<string, Set<string>>();
   const claims: string[] = [],
     quotes: string[] = [];
@@ -80,8 +84,10 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
       e.turns.includes(hit.turn) &&
       norm(e.name).length >= 2 &&
       norm(f.quote).includes(norm(e.name))
-    )
+    ) {
       entities.add(e.entity);
+      parties.push({ name: norm(e.name), entity: e.entity, quote });
+    }
   }
   const status: 'anchored' | 'unlocated' | 'missingStored' | 'unproven' = claims.length
     ? 'anchored'
@@ -107,6 +113,7 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
       ),
     speech,
     entities,
+    subjects: parties,
     objects,
     claims: claims.join('\n'),
     quotes: quotes.join('\n'),
@@ -345,15 +352,19 @@ export function prepareGaps(
   evidence: GapEvidence,
 ) {
   const targets = [...docs.values()].filter((d) => d.workspace === workspace && ids.has(d.id));
-  const speech = new Map(
+  const original = new Map(
     targets.map((d) => {
       const content = evidence.texts.get(d.id)?.text ?? '';
       const turns = visibleActivityTurns(content, buildStage0({ content }).turns);
-      return [d.id, norm(turns.map((t) => t.text).join('\n'))];
+      return [d.id, turns];
     }),
   );
+  const speech = new Map([...original].map(([id, turns]) => [id, norm(turns.map((t) => t.text).join('\n'))]));
   const first = retrieve(workspace, targets, catalog, evidence, true, speech);
   const back = retrieve(workspace, targets, catalog, evidence, false, speech);
+  const registry = evidence.registry;
+  const early = registry && spokenParties(workspace, first.rows, original, catalog, registry, true);
+  const late = registry && spokenParties(workspace, back.rows, original, catalog, registry, false);
   return (
     initial: boolean,
     covered: ReadonlyMap<string, unknown>,
@@ -371,6 +382,7 @@ export function prepareGaps(
       );
       completion = { pool, trace, speech, stage, shared, sourceName, agreement };
     }
-    return { ...result, completion };
+    const voices = (initial ? early : late)?.(covered, refs, deny);
+    return { ...result, completion, voices };
   };
 }
