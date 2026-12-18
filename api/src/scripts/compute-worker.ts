@@ -7,6 +7,7 @@ import { readBellaMaster } from '../kernel/operations/bellaVault.js';
 import { computeContentTask, contentCapabilities } from '../modules/content-library/remoteCompute.js';
 import { executeMeetingComputation } from '../providers/meetingComputation.js';
 import { bellaClaudeWrapper } from '../config/modelSlots.js';
+import { bundledCommit } from '../config/workerVersion.js';
 
 function main() {
   process.umask(0o077);
@@ -33,9 +34,9 @@ function main() {
     const req = job as { workspaceId: string; worker: string; payload: unknown };
     if (req?.worker !== target || !req.workspaceId) throw Error('wrong node');
     return executeMeetingComputation(req.workspaceId,req.payload,{ ...env, MN_STAGED_CLAUDE_TIMEOUT_MS:'600000' });
-  },Date.now,local ? 3 : 5);
+  },Date.now,local ? 3 : 5,bundledCommit);
   if (process.argv.includes('--check')) {
-    process.stdout.write(JSON.stringify({target,kinds,ready:true})+'\n');
+    process.stdout.write(JSON.stringify({target,kinds,ready:true,commit:bundledCommit})+'\n');
     return;
   }
   const state = join(home,'status.json');
@@ -44,7 +45,7 @@ function main() {
     if (Date.now()-last < 10_000 && busy === agent.busy()) return;
     busy = agent.busy();
     last = Date.now();
-    writeFileSync(state+'.tmp',JSON.stringify({target,kinds,ok,busy,at:last}));
+    writeFileSync(state+'.tmp',JSON.stringify({target,kinds,ok,busy,at:last,commit:bundledCommit}));
     renameSync(state+'.tmp',state);
   },local);
   const shutdown = () => {

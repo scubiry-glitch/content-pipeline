@@ -1,4 +1,5 @@
 // One Mini process per logical worker. This is not a web server or a second scheduler.
+import { runtimeCommit } from '../kernel/operations/workerVersion.js';
 import { join } from 'node:path';
 import { renameSync, writeFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -55,7 +56,7 @@ async function main() {
   const ready = await query("SELECT to_regclass('dispatch_workers') IS NOT NULL AND to_regclass('dispatch_tasks') IS NOT NULL AS ready");
   if (!ready.rows[0]?.ready) throw Error('database unavailable');
   if (process.argv.includes('--check')) {
-    process.stdout.write(JSON.stringify({target,kinds,capacity,ready:true})+'\n');
+    process.stdout.write(JSON.stringify({target,kinds,capacity,ready:true,commit:runtimeCommit()})+'\n');
     await closePool();
     return;
   }
@@ -70,7 +71,7 @@ async function main() {
   const queue = engine?.runEngine.dispatchSlots ?? new RunQueue(capacity);
   const dispatch = createDispatch({
     worker:target, machine:target === 'laptop-worker' ? 'YimengdeMacBook-Pro-2.local' : 'volcano-beijing',
-    build:'compute-exchange-v1', online:connected, query, tx:withWorkspaceTx, slots:queue,
+    peerCommit:courier.peerCommit, online:connected, query, tx:withWorkspaceTx, slots:queue,
     features:meeting ? ['meeting'] : [],
   });
   if (engine) engine.runEngine.dispatchInstance = dispatch.instance;
@@ -98,7 +99,7 @@ async function main() {
   const stopPump = schedulePump(courier,ok => {
     failures = ok ? 0 : failures+1;
     const live = online();
-    const state = {target,kinds,at:Date.now(),online:live,failures,qualityEnabled:!!quality,qualityError,exchangeBusy:courier.busy(),...queue.stats()};
+    const state = {target,kinds,at:Date.now(),online:live,commit:runtimeCommit(),peerCommit:courier.peerCommit(),failures,qualityEnabled:!!quality,qualityError,exchangeBusy:courier.busy(),...queue.stats()};
     writeFileSync(file+'.tmp',JSON.stringify(state));
     renameSync(file+'.tmp',file);
     if (live && !previous) void dispatch.tick().then(() => {

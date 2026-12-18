@@ -6,6 +6,7 @@ import {
   readdirSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { asCommit } from '../../config/workerVersion.js';
 
 export type Target = 'volcano-beijing' | 'laptop-worker';
 export type Kind = 'meeting' | 'enrich' | 'art' | 'infographic';
@@ -143,7 +144,7 @@ export function createCourier(channel: Channel, send: Transport, root: string, n
   const pending = new Map<string, {
     frame: Frame; sent: boolean; verify?: () => Promise<void>; resolve: (v: unknown) => void; reject: (e: Error) => void;
   }>();
-  let expires = 0, live: Kind[] = [];
+  let expires = 0, live: Kind[] = [], commit = 'unknown';
   const online = (kind: Kind) => expires > now() && live.includes(kind);
   const expire = () => {
     for (const [id, task] of pending) {
@@ -179,6 +180,7 @@ export function createCourier(channel: Channel, send: Transport, root: string, n
       if (Array.isArray(state?.kinds) && res.heart.expires <= now()+60_000) {
         expires = res.heart.expires;
         live = state.kinds;
+        commit = asCommit(state.commit);
       }
     }
     for (const frame of res.frames) {
@@ -196,6 +198,7 @@ export function createCourier(channel: Channel, send: Transport, root: string, n
   });
   return {
     tick, online, pending: () => pending.size, busy: () => pending.size > 0 || ack.size > 0,
+    peerCommit: () => supported.some(online) ? commit : 'unknown',
     async request(kind: Kind, payload: unknown, probe = false, verify?: () => Promise<void>) {
       if (!online(kind) || pending.size >= 16) throw Error('remote unavailable');
       const timeout = kind === 'meeting' ? 720_000 : kind === 'enrich' ? 180_000 : 240_000;
@@ -211,7 +214,7 @@ export function createCourier(channel: Channel, send: Transport, root: string, n
 
 export function createExecutor(
   channel: Channel, send: Transport, root: string, kinds: Kind[],
-  compute: (kind: Kind,payload: unknown) => Promise<unknown>, now = Date.now, limit = 5,
+  compute: (kind: Kind,payload: unknown) => Promise<unknown>, now = Date.now, limit = 5, commit = 'unknown',
 ) {
   prepare(root);
   const active = new Map<string,Promise<void>>();
@@ -219,7 +222,7 @@ export function createExecutor(
   let stopping = false;
   const tick = single(async () => {
     const frames = capped([...replies.values()].filter(f => f.expires > now()));
-    const heart = channel.seal('heart',{kinds:stopping ? [] : kinds},now()+45_000);
+    const heart = channel.seal('heart',{kinds:stopping ? [] : kinds,commit},now()+45_000);
     const res = await send({side:'worker',frames,heart});
     for (const frame of frames) replies.delete(frame.id);
     for (const [id,f] of replies) if (f.expires <= now()) replies.delete(id);

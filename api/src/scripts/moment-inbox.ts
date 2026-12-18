@@ -4,6 +4,7 @@
  *   node moment-inbox.cjs mailbox  由本机经 ssh 调用：stdin 读交换请求，stdout 回结果
  */
 import { basename } from 'node:path';
+import { bundledCommit } from '../config/workerVersion.js';
 import { createMomentWriter } from '../modules/content-library/moments/claude.js';
 import { createInboxWorker, mailbox, type MailboxRequest } from '../modules/content-library/moments/inbox.js';
 import { momentWritingPrompts } from '../modules/content-library/moments/prompts.js';
@@ -33,6 +34,7 @@ async function runWorker() {
   }
   const worker = createInboxWorker({
     root: root(),
+    workerCommit: bundledCommit,
     writer,
     concurrency: Number(env.MOMENT_INBOX_CONCURRENCY ?? 5) || 5,
     approvedPrompt: (kind) => momentWritingPrompts[kind],

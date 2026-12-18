@@ -1,6 +1,6 @@
 /**
  * 本机搬运工（launchd 每分钟跑一轮后退出）：在本机库领写作活 → 一次 ssh 与火山北京交换 → 结果写回本机库。
- * 统计写入 MOMENT_INBOX_STATE/stats.jsonl（只有计数与耗时，不含正文）。
+ * 统计写入 MOMENT_INBOX_STATE/stats.jsonl（含计数、耗时和程序版本，不含正文）。
  */
 import { spawn } from 'node:child_process';
 import { rename,writeFile,appendFile, mkdir, open, rm, stat } from 'node:fs/promises';
@@ -10,6 +10,7 @@ import pg, { type Pool } from 'pg';
 import { DEFAULT_BELLA_GATEWAY } from '../modules/content-library/infographics/renderer.js';
 import { runCourierCycle, type MailboxRequest, type MailboxResponse } from '../modules/content-library/moments/inbox.js';
 import { writingDir } from '../config/momentWorker.js';
+import { runtimeCommit } from '../kernel/operations/workerVersion.js';
 import { readWritingHealth,type WritingHealth } from '../kernel/operations/writingRoute.js';
 import { createMomentWriter } from '../modules/content-library/moments/claude.js';
 import { writingTargetApproved } from '../modules/content-library/moments/writingPolicy.js';
@@ -66,6 +67,7 @@ function exchangeOverSsh(remote: string, command: string, timeoutMs: number) {
 }
 
 async function main() {
+  const courierCommit = runtimeCommit();
   const env = process.env;
   const stateDir = writingDir();
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
@@ -109,6 +111,7 @@ async function main() {
     let cooldownUntil=previous?.cooldownUntil??0;
     const s=await runCourierCycle({
       stateDir,cap:Number(env.MOMENT_INBOX_CAP ?? 15)||15,leaseMinutes,
+      courierCommit,
       workspaces:async()=>workspaces,
       claim:async ws=> !unified ? claimWritingJob(tx,ws,target,env,{leaseMinutes}) : previous && approved
         ? routedClaim(tx,ws,'volcano-beijing',{...previous,mini,claimFailed:false},target,env,leaseMinutes) : 'disabled',

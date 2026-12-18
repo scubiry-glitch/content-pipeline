@@ -101,7 +101,8 @@ describe('createInboxWorker (北京端常驻)', () => {
 });
 
 describe('runCourierCycle (本机搬运工)', () => {
-  function setup(opts: { claims: number; failExchange?: () => boolean }) {
+  const courierCommit = 'a'.repeat(40);
+  function setup(opts: { claims: number; failExchange?: () => boolean; workerCommit?: string }) {
     const remote = join(root, 'remote');
     const state = join(root, 'state');
     let left = opts.claims;
@@ -109,7 +110,7 @@ describe('runCourierCycle (本机搬运工)', () => {
     const stats: Array<Record<string, unknown>> = [];
     const sentPuts: number[] = [];
     const deps = {
-      stateDir: state, cap: 3, leaseMinutes: 60,
+      stateDir: state, cap: 3, leaseMinutes: 60, courierCommit,
       workspaces: async () => [WS],
       claim: async () => {
         if (left <= 0) return 'idle' as const;
@@ -126,11 +127,40 @@ describe('runCourierCycle (本机搬运工)', () => {
       stat: (s: Record<string, unknown>) => { stats.push(s); },
     };
     const worker = createInboxWorker({
-      root: remote, concurrency: 5, approvedPrompt: () => PROMPT,
+      root: remote, concurrency: 5, approvedPrompt: () => PROMPT, workerCommit: opts.workerCommit,
       writer: { destination: 'd', write: async () => '{"title":"t","body":"b"}' },
     });
     return { deps, worker, settled, stats, sentPuts, remote, state };
   }
+
+  it.each(['b'.repeat(40), 'unknown'])('只从常驻 worker 心跳接收版本 %s，和本机版本分开记录', async (workerCommit) => {
+    const t = setup({ claims: 0, workerCommit });
+    const before = await runCourierCycle(t.deps);
+    expect(before).not.toHaveProperty('workerCommit');
+    await t.worker.tick();
+    const { status } = await mailbox(t.remote, { put: [], ack: [] });
+    expect(status?.workerCommit).toBe(workerCommit);
+    const cycle = await runCourierCycle(t.deps);
+    expect(cycle).toMatchObject({ type: 'cycle', ok: true, workerCommit, courierCommit, workerSeenAt: status?.seenAt });
+    expect(t.stats.at(-1)).toEqual(cycle);
+  });
+
+  it('旧心跳缺少版本时不推测，异常版本不写入统计，结果照常入库', async () => {
+    const t = setup({ claims: 1 });
+    await runCourierCycle(t.deps);
+    await t.worker.tick();
+    await t.worker.drain();
+    const old = await runCourierCycle(t.deps);
+    expect(old).not.toHaveProperty('workerCommit');
+    expect(old).toMatchObject({ ok: true, results: 1, courierCommit });
+    const { status } = await mailbox(t.remote, { put: [], ack: [] });
+    await writeFile(join(t.remote, 'status.json'), JSON.stringify({ ...status, workerCommit: 'secret detail' }));
+    const invalid = await runCourierCycle(t.deps);
+    expect(invalid.ok).toBe(true);
+    expect(invalid).not.toHaveProperty('workerCommit');
+    expect(JSON.stringify(t.stats)).not.toContain('secret detail');
+    expect(t.settled).toHaveLength(1);
+  });
 
   it('领活受上限约束，送达 → 北京完成 → 下轮入库并确认删除', async () => {
     const t = setup({ claims: 5 });
@@ -154,7 +184,8 @@ describe('runCourierCycle (本机搬运工)', () => {
     let fail = true;
     const t = setup({ claims: 2, failExchange: () => fail });
     const s1 = await runCourierCycle(t.deps);
-    expect(s1).toMatchObject({ ok: false, claimed: 2 });
+    expect(s1).toMatchObject({ ok: false, claimed: 2, courierCommit });
+    expect(s1).not.toHaveProperty('workerCommit');
     fail = false;
     const s2 = await runCourierCycle(t.deps);
     expect(s2).toMatchObject({ ok: true, claimed: 0, sent: 2 });

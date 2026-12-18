@@ -7,6 +7,7 @@
  */
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { asCommit } from '../../../config/workerVersion.js';
 import { momentKindLabels, type MomentKind } from './types.js';
 
 const momentKinds = Object.keys(momentKindLabels) as MomentKind[];
@@ -37,7 +38,7 @@ export type InboxResult = {
 };
 
 export type MailboxRequest = { put: InboxJob[]; ack: string[] };
-export type MailboxStatus = { seenAt: string; destination: string | null; concurrency: number };
+export type MailboxStatus = { seenAt: string; destination: string | null; concurrency: number; workerCommit?: string };
 export type MailboxResponse = {
   results: InboxResult[];
   queued: number;
@@ -133,6 +134,7 @@ export type InboxWriter = { destination: string; write: (instructions: string, p
  */
 export function createInboxWorker(opts: {
   root: string;
+  workerCommit?: string;
   writer: InboxWriter;
   concurrency: number;
   approvedPrompt: (kind: MomentKind) => string | undefined;
@@ -186,7 +188,10 @@ export function createInboxWorker(opts: {
     /** 补满并发槽，返回本次新开的任务数。 */
     async tick(): Promise<number> {
       const d = await ensureDirs(root);
-      await writeAtomic(d.status, { seenAt: now().toISOString(), destination: writer.destination, concurrency });
+      // mailbox 可能已换包，版本只能由常驻 worker 随心跳上报。
+      await writeAtomic(d.status, {
+        seenAt: now().toISOString(), destination: writer.destination, concurrency, workerCommit: opts.workerCommit,
+      });
       const free = concurrency - active.size;
       if (free <= 0) return 0;
       const names = (await jsonFiles(d.inbox)).sort();
@@ -217,6 +222,7 @@ export type CourierStat = Record<string, string | number | boolean | null>;
 
 export type CourierDeps = {
   stateDir: string;
+  courierCommit?: string;
   cap: number;
   leaseMinutes: number;
   graceMinutes?: number;
@@ -233,6 +239,7 @@ type Inflight = InboxJob & { delivered: boolean };
 /** 本机搬运工：跑一轮。领活 → 一次交换（送活 + 确认 + 取结果）→ 入库。交换失败时活留在本地下轮重送，租约保护不会重复写。 */
 export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
   const now = deps.now ?? (() => new Date());
+  const courierCommit = asCommit(deps.courierCommit);
   const flightDir = join(deps.stateDir, 'inflight');
   await mkdir(flightDir, { recursive: true, mode: 0o700 });
   const ackFile = join(deps.stateDir, 'acks.json');
@@ -290,7 +297,7 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
     resp = await deps.exchange({ put, ack: [...acks] });
   } catch (err) {
     const s: CourierStat = {
-      type: 'cycle', ok: false, error: 'exchange-failed',
+      type: 'cycle', courierCommit, ok: false, error: 'exchange-failed',
       exchangeMs: Date.now() - t0, claimed, localOnly, lost, inflight: inflight.size, claimError,
     };
     await deps.stat(s);
@@ -338,10 +345,12 @@ export async function runCourierCycle(deps: CourierDeps): Promise<CourierStat> {
   await writeAtomic(ackFile, [...acks]);
 
   const s: CourierStat = {
-    type: 'cycle', ok: true, exchangeMs, claimed, localOnly, sent: put.length, lost, inflight: inflight.size,
+    type: 'cycle', courierCommit, ok: true, exchangeMs, claimed, localOnly, sent: put.length, lost, inflight: inflight.size,
     remoteQueued: resp.queued, remoteRunning: resp.running, workerSeenAt: resp.status?.seenAt ?? null,
     results: resp.results.length, outcomes: JSON.stringify(outcomes), claimError,
   };
+  const workerCommit = resp.status?.workerCommit;
+  if (workerCommit && asCommit(workerCommit) === workerCommit) s.workerCommit = workerCommit;
   await deps.stat(s);
   return s;
 }

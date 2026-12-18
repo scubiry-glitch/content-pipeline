@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Client } from 'pg';
+import { runtimeCommit } from '../kernel/operations/workerVersion.js';
 import { observe } from './exchangeObservation.js';
 import { exchangeTargetId } from '../kernel/operations/exchangeRuntime.js';
 
@@ -29,10 +30,10 @@ async function main() {
       await db.connect();
       const r = await db.query(
         "SELECT $1::text AS worker,(SELECT count(*)::int FROM workspaces) AS workspaces, " +
-        "count(*) FILTER(WHERE build='compute-exchange-v1' AND NOT paused)::int AS registered, " +
+        "count(*) FILTER(WHERE split_part(build,'/',1)=$3 AND NOT paused)::int AS registered, " +
         "bool_and(features @> $2::text[] AND features <@ $2::text[]) AS expected, " +
         "min(free) AS free,ceil(extract(epoch FROM now()-min(heartbeat)))::int AS age " +
-        "FROM dispatch_workers WHERE worker=$1",[node,env.EXCHANGE_KINDS!.split(',')]);
+        "FROM dispatch_workers WHERE worker=$1",[node,env.EXCHANGE_KINDS!.split(','),runtimeCommit()]);
       const runs = await db.query(
         "SELECT count(*) FILTER(WHERE state='running')::int AS running, " +
         "count(*) FILTER(WHERE state='queued' AND created_at<now()-interval '30 minutes')::int AS overdue, " +

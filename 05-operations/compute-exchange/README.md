@@ -39,3 +39,19 @@
 - Mini 上的 `com.contentpipeline.db-tunnel-14` 和 `com.contentpipeline.db-tunnel-14-watchdog` 已持久禁用。回退需要先 enable 对应标签，再按单个 plist 执行 bootstrap。北京专用恢复定时器只在恢复旧通道并复核配置后启用。不要改动独立的 `com.contentpipeline.db-tunnel-14-moments`、不带 14 的旧启动项或全局 sshd。
 - 笔记本新服务用 `caffeinate -i` 保留防空闲休眠行为。旧 `com.contentpipeline.worker-22f1cab8`、`com.mn.quality-review-runner` 和 `com.contentpipeline.worker-tunnel` 已禁用。原质检状态脚本及历史手动查询脚本仍指向笔记本 15432，日常查询改在 Mini 执行。若确需回滚质检，先暂停 Mini 质检、确认租约已释放、恢复隧道、移走旧 STOP 文件，再启用并单独加载 `~/worker/quality-review-runner/com.mn.quality-review-runner.plist`。
 - 北京的 `content-pipeline-worker.service` 已禁用。只在旧数据库路径与凭证、审批配置已复核且新协调器不再领任务后恢复。切换和回滚都要考虑 90 秒注册租期以及下一次 30 秒轮询，避免手工抢占。
+
+## Worker 版本核对
+
+从干净的本机 main 构建。在仓库根目录执行下列命令。输出路径须在仓库外，计算包输出目录需预先建立，快照目录必须尚不存在。
+
+```sh
+bash 05-operations/compute-exchange/build.sh "$output"
+bash 05-operations/compute-exchange/snapshot.sh "$snapshot"
+```
+
+构建同时生成北京与笔记本共用的计算包、北京配文收件箱、vm46 公开脚本以及中继和探针。只向各节点传输职责所需的文件，分别核对校验值并保留旧包。vm46 只传 public.cjs。协调器和观察脚本从同一份已校验的快照启动，保留各自的状态目录、原有观察起点和权限。更新观察脚本时不要重置 observe-start 或覆盖历史样本。
+
+- 直接运行源码的 Mini 进程只在加载时检查 Git 和相关目录是否干净。独立发布目录使用 git archive 及文件摘要，启动时再次验证。运行中切换仓库分支不会刷新版本号。
+- dispatch_workers.build 对本地节点保存完整提交号，对远端身份保存“协调器提交号/计算进程提交号”。加密心跳、vm46 空探针和配文常驻进程状态分别携带远端构建版本。旧版、缺失或无效版本显示 unknown。版本信息只用于诊断，不改变接单和外发权限。
+- 全库巡检在读到最新一条配文 cycle 后调用 api/src/kernel/operations/workerVersionReport.ts 的 workerVersions(query, courier)。输出 workerVersions 并将其 alerts 合入巡检告警。以 Mini 本机 main 为基准。drift 表示提交不同，mixed 表示同时收到多个版本，missing 表示缺少新鲜心跳，unknown 表示没有可核实的版本。提交不同可能只涉及文档或前端，需结合差异检查。严禁将仓库当前 HEAD 回填成旧进程的版本。
+- 回退优先恢复上一个已核对的发布目录或程序，分别在空闲时重载。旧协议读到新版心跳可忽略附加字段，新桥接端也兼容旧 vm46 的空数组。回退期间保留版本告警，不重置数据库租约。无需重新启用 15432。

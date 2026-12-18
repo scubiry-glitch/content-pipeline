@@ -27,6 +27,36 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+it('exposes the peer commit only from a live, authenticated heartbeat', async () => {
+  const commit = 'a'.repeat(40);
+  const mini = createCourier(channel, send, join(dir,'mini'), now);
+  const remote = createExecutor(channel, send, join(dir,'worker'), ['enrich'], compute, now, 3, commit);
+  expect(mini.peerCommit()).toBe('unknown');
+  await remote.tick(); await mini.tick();
+  expect(mini.peerCommit()).toBe(commit);
+  expect(readFileSync(join(dir,'relay','heartbeat'),'utf8')).not.toContain(commit);
+  const alien = createCourier(channelFor('laptop-worker', key), send, join(dir,'other'), now);
+  await alien.tick();
+  expect(alien.peerCommit()).toBe('unknown');
+  time += 45_000;
+  expect(mini.peerCommit()).toBe('unknown');
+  await remote.tick(); await mini.tick();
+  expect(mini.peerCommit()).toBe(commit);
+  await remote.shutdown(); await mini.tick();
+  expect(mini.peerCommit()).toBe('unknown');
+});
+
+it('keeps older executors online without retaining the previous commit', async () => {
+  const {mini} = pair();
+  for (const commit of ['b'.repeat(40), undefined, 'invalid']) {
+    const heart = channel.seal('heart',{kinds:['enrich'],commit},now()+45_000);
+    await send({side:'worker',frames:[],heart});
+    await mini.tick();
+    expect(mini.online('enrich')).toBe(true);
+    expect(mini.peerCommit()).toBe(commit?.length === 40 ? commit : 'unknown');
+  }
+});
+
 it('requires live attestation and confines capabilities and identities', async () => {
   expect(() => channelFor('vm46', key)).toThrow();
   expect(() => channelFor('laptop-worker', Buffer.alloc(8))).toThrow();

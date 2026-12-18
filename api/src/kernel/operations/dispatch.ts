@@ -1,3 +1,4 @@
+import { buildLabel, runtimeCommit } from './workerVersion.js';
 import { writingPanel } from './writingRoute.js';
 import { workerMetrics } from './workerMetrics.js';
 import { hostname } from 'node:os';
@@ -60,6 +61,7 @@ export function createDispatch(opts: {
   worker: string;
   machine?: string;
   build?: string;
+  peerCommit?: () => string;
   online?: () => boolean;
   query: Db['query'];
   tx: Tx;
@@ -72,7 +74,8 @@ export function createDispatch(opts: {
   if (!(KNOWN_WORKERS as readonly string[]).includes(worker)) throw Error('未知执行节点');
   const instance = randomUUID();
   const machine = opts.machine || hostname();
-  const build = opts.build || 'g1.1-stable';
+  const hostBuild = opts.build || runtimeCommit();
+  const build = () => buildLabel(hostBuild, opts.peerCommit);
   const features = new Set<Feature>(opts.features.filter(f=>isWorkerEligibleForTask(worker,f)));
   const active = new Set<string>();
   const claiming = new Set<string>();
@@ -109,7 +112,7 @@ export function createDispatch(opts: {
      VALUES($1,$2,$3,$4,$5,$6,now(),$7,$8) ON CONFLICT(workspace_id,worker) DO UPDATE SET
       instance=excluded.instance,machine=excluded.machine,build=excluded.build,features=excluded.features,capacity=excluded.capacity,free=excluded.free,heartbeat=now()
      WHERE w.workspace_id=$1 AND (w.instance=$3 OR w.heartbeat<now()-interval '90 seconds') RETURNING worker`,
-        [ws, worker, instance, [...features], stats.concurrency, free, machine, build],
+        [ws, worker, instance, [...features], stats.concurrency, free, machine, build()],
       );
       return !!rows.length;
     });
@@ -291,7 +294,7 @@ export function createDispatch(opts: {
     const refreshed = await opts.query(
       `UPDATE dispatch_workers SET instance=$3,heartbeat=now(),capacity=$4,free=$5,features=$6,machine=$7,build=$8
     WHERE workspace_id=ANY($1::uuid[]) AND worker=$2 AND (instance=$3 OR heartbeat<now()-interval '90 seconds') RETURNING workspace_id`,
-      [ids, worker, instance, stats.concurrency, free, [...features], machine, build],
+      [ids, worker, instance, stats.concurrency, free, [...features], machine, build()],
     );
     const seen = new Set(refreshed.rows.map((r) => r.workspace_id));
     for (const id of ids) {
