@@ -3,6 +3,7 @@ import { completeProjects, independentProjects, readProjectEvidence } from './pr
 import { classificationIdentity } from './classificationIdentity.js';
 import type { semanticProject } from './projectSemantics.js';
 import { deliveryGrowth, readDeliveryPolicy, type DeliveryPolicy, type GrowthTag } from './deliveryGrowth.js';
+import { readOriginalClients } from './originalClient.js';
 import { readOriginalProjects } from './originalProject.js';
 import { readCaptured, readDeliveries, type DeliveryIndex } from './deliveryScopes.js';
 import { scopeEvidence } from './scopeEvidence.js';
@@ -305,6 +306,7 @@ export async function reconcileTags(db: SuggestDb, ws: string, pilotScopeId?: st
     const { back } = await readOriginalProjects(db, ws, visible.filter(m => !skip.has(m.id)), scopes, captured);
     if (x) for (const [id, project] of independentProjects(x, false, skip)) back.set(id, project);
     tags = completeProjects(tags, visible, scopes, agendas, deliveries, policy, back);
+    tags = await readOriginalClients(db, tags, visible, scopes, captured, policy);
   }
   const desired: { meeting: string; scope: string; kind: Kind }[] = [];
   for (const tag of tags) {

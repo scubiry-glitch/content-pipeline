@@ -332,6 +332,11 @@ export async function auditBusiness(
         for (const [id, project] of independentProjects(evidence, false)) choices.back.set(id, project);
       }
       timing.projectChoices = choices;
+      // The original-clients comparison retains the old arm without title recovery.
+      if (methodsOnly !== 'original-clients') {
+        const { readOriginalClients } = await import('../../src/modules/meeting-notes/scope/originalClient.js');
+        timing.originalClients = await readOriginalClients(db, [], input, scopes, captured, timing.deliveryPolicy);
+      }
     }
     const arrival = arrivalCatalog(
       ws,

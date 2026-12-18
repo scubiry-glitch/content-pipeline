@@ -50,6 +50,41 @@ function supported(doc: MeetingClue, original: string, scope: Scope, catalog: Sc
   return turns.size >= 2;
 }
 
+// A heading may identify an existing leaf by its own name. Do not infer
+// a branch from its parent or bypass an exclusion higher in the tree.
+function validLeaf(
+  leaf: Scope,
+  scopes: Scope[],
+  meeting: string,
+  resolve: ReturnType<typeof classificationIdentity>,
+) {
+  if (
+    leaf.classificationOrigin ||
+    leaf.deliveryOrigin ||
+    leaf.ownerEntity ||
+    leaf.entityId ||
+    leaf.commissionKey
+  )
+    return false;
+  if (scopes.some((s) => s.parentId === leaf.id)) return false;
+  const seen = new Set([leaf.id]);
+  let id = leaf.parentId;
+  while (id) {
+    const parent = scopes.find((s) => s.id === id);
+    if (
+      !parent ||
+      seen.has(id) ||
+      parent.kind !== 'client' ||
+      parent.status !== 'active' ||
+      resolve('client', parent.name, meeting)?.id !== id
+    )
+      return false;
+    seen.add(id);
+    id = parent.parentId;
+  }
+  return true;
+}
+
 // Backfill only. A generated display title can hide the original participant.
 // Re-evaluate from current, visible evidence instead of copying a previous tag.
 export function completeOriginalClients(
@@ -88,7 +123,7 @@ export function completeOriginalClients(
     const [s] = options;
     if (
       s.status !== 'active' ||
-      s.deliveryOrigin ||
+      !validLeaf(s, scopes, m.id, resolve) ||
       !s.createdAt ||
       s.createdAt >= m.ingestedAt ||
       resolve('client', s.name, m.id)?.id !== s.id
@@ -102,6 +137,7 @@ export function completeOriginalClients(
           o.id !== s.id &&
           norm(o.name).length >= 2 &&
           ((o.kind === 'client' && current.includes(norm(o.name))) ||
+            (s.parentId && o.kind === 'client' && o.parentId === s.parentId && body.includes(norm(o.name))) ||
             (norm(o.name).includes(name) && body.includes(norm(o.name)))),
       )
     )

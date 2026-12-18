@@ -7,6 +7,7 @@ import type { DeliveryIndex } from '../../src/modules/meeting-notes/scope/delive
 
 type Subject = Parameters<typeof developSubjects>[2][number] & { createdAt: string };
 export type EvidenceClock = {
+  originalClients?: ReturnType<typeof planTags>;
   projectChoices?: { first: ReadonlyMap<string, string>; back: ReadonlyMap<string, string> };
   initialTitles?: ReadonlyMap<string, string>;
   deliveryPolicy?: import('../../src/modules/meeting-notes/scope/deliveryGrowth.js').DeliveryPolicy;
@@ -108,6 +109,13 @@ export function arrivalCatalog(
       policy,
       clock.projectChoices.back,
     );
+  if (coverage && policy && clock?.originalClients?.length) {
+    const occupied = new Set(full.flatMap(t => t.meetings));
+    for (const tag of clock.originalClients) {
+      const meetings = tag.meetings.filter(id => !occupied.has(id));
+      if (meetings.length) full.push({ ...tag, meetings });
+    }
+  }
   const timedAgendas = new Map<string, EvidenceClock['agendas']>();
   for (const row of clock?.agendas ?? []) {
     const list = timedAgendas.get(row.meeting) ?? [];

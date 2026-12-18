@@ -66,6 +66,28 @@ it.each([
 ])('requires an eligible source %j', (change) => {
   expect(trial({ runs: [{ ...source, ...change }] })).toEqual([]);
 });
+it('requires a fully named leaf and a valid unambiguous chain of related parties', () => {
+  const root = { ...client, id: 'group', name: '上级单位' };
+  const leaf = { ...client, parentId: root.id };
+  const sibling = { ...leaf, id: 's2', name: '蓝河单位' };
+  expect(trial({ scopes: [root, sibling, leaf] })).toEqual(trial());
+  for (const scopes of [
+    [leaf],
+    [leaf, { ...root, status: 'archived' }],
+    [leaf, { ...root, parentId: leaf.id }],
+    [leaf, { ...root, kind: 'project' as const }],
+    [leaf, root, { ...sibling, parentId: leaf.id }],
+    [root, { ...leaf, classificationOrigin: true }],
+    [root, { ...leaf, commissionKey: 'work' }],
+    [root, { ...leaf, entityId: 'entity' }],
+    [root, { ...leaf, ownerEntity: 'entity' }],
+  ])
+    expect(trial({ scopes })).toEqual([]);
+  expect(
+    trial({ scopes: [root, leaf, sibling], doc: { ...meeting, text: text + '\n\n蓝河单位确认预算。' } }),
+  ).toEqual([]);
+  expect(trial({ scopes: [root, leaf], policy: { ...policy, deny: new Set(['m:group']) } })).toEqual([]);
+});
 it('does not resolve conflicting copies, competing identities, or a longer company in the text', () => {
   expect(trial({ runs: [source, source] })).toEqual([]);
   expect(trial({ scopes: [client, { ...client, id: 'c2' }] })).toEqual([]);
@@ -170,23 +192,25 @@ it('compares both cohorts with one delayed feedback read and no change to the fi
       return { rows: [{ meeting_id: 'm', scope_id: 's' }] };
     return { rows: [] };
   });
-  const r = await auditBusiness(
-    { query } as any,
-    'one',
-    [],
-    true,
-    undefined,
-    false,
-    false,
-    false,
-    false,
-    false,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    'original-clients',
-  );
+  const run = (mode: 'original-clients' | 'feedback-free') =>
+    auditBusiness(
+      { query } as any,
+      'one',
+      [],
+      true,
+      undefined,
+      false,
+      false,
+      false,
+      false,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      mode,
+    );
+  const r = await run('original-clients');
   const calls = query.mock.calls.map(([sql]) => sql);
   const feedback = calls.filter((s) => s.includes('from mn_scope_suggestions where workspace_id='));
   expect(feedback).toHaveLength(1);
@@ -204,4 +228,7 @@ it('compares both cohorts with one delayed feedback read and no change to the fi
   if (!('current' in r) || !('revised' in r) || !r.current || !r.revised)
     throw Error('missing replay comparison');
   expect(r.current.first).toEqual(r.revised.first);
+  const automatic = await run('feedback-free');
+  expect(automatic).toMatchObject(revised);
+  expect(JSON.stringify(automatic)).not.toContain(client.name);
 });

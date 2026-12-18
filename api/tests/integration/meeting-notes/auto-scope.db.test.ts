@@ -1263,6 +1263,30 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       [notes, w, followup],
     );
     expect(await checkTitle()).toEqual([]);
+    // The generated display title must not remove a still-verifiable named participant.
+    const group = randomUUID(), leaf = randomUUID(), review = randomUUID();
+    await db.query(`INSERT INTO mn_scopes(id,workspace_id,kind,name,status,description,parent_scope_id,created_at)
+      VALUES ($1,$3,'client','上级单位','active','管理方',null,now()-interval '2 days'),
+             ($2,$3,'client','蓝桥剧社','active','供应方',$1,now()-interval '1 day')`, [group,leaf,w]);
+    const original = '蓝桥剧社 对接沟通';
+    const sourceText = ['蓝桥剧社 提供首批图纸。','周五由 蓝桥剧社 复核细节。','请 蓝桥剧社 安排交付计划。'].join('\n\n');
+    await db.query("INSERT INTO assets(id,workspace_id,title,content,metadata) VALUES($1,$2,'设计讨论',$3,$4)",
+      [review,w,sourceText,JSON.stringify({titleSource:'summary',originalTitle:original})]);
+    const readTags = async () => {
+      await reconcileTags(db,w);
+      return (await db.query('SELECT scope_id FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id=$2',[w,review])).rows;
+    };
+    expect(await readTags()).toEqual([]);
+    await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())",[randomUUID(),w,review]);
+    expect(await readTags()).toEqual([{scope_id:leaf}]);
+    expect((await reconcileTags(db,w)).changes).toBe(0);
+    await db.query('UPDATE assets SET content=$3 WHERE workspace_id=$1 AND id=$2',
+      [w,review,sourceText+'\n\n'+'填'.repeat(17000)+'。蓝桥剧社 不参与此次对接。']);
+    expect(await readTags()).toEqual([]);
+    await db.query('UPDATE assets SET content=$3 WHERE workspace_id=$1 AND id=$2',[w,review,sourceText]);
+    expect(await readTags()).toEqual([{scope_id:leaf}]);
+    await db.query("UPDATE assets SET metadata=metadata-'titleSource' WHERE workspace_id=$1 AND id=$2",[w,review]);
+    expect(await readTags()).toEqual([]);
   } finally {
     await db.query('ROLLBACK');
     await db.end();
