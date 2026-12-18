@@ -1,3 +1,4 @@
+import { prepareTransfer } from './meeting-transfer-control.js';
 import type { StageEndpoint, StageRelation } from '../../src/modules/content-library/index.js';
 import { spokenParties } from './meeting-spoken-parties.js';
 import type { PartyRegistry } from '../../src/modules/meeting-notes/scope/classificationIdentity.js';
@@ -205,7 +206,7 @@ function retrieve(
         peers.filter((p) => p.t.at < q.at),
       );
   }
-  return { rows, completion };
+  return { rows, completion, transfer: prepareTransfer(docs, rows, spoken, first) };
 }
 
 // Retrospective only. Even when the right prior meetings are given, the
@@ -383,6 +384,7 @@ export function prepareGaps(
       completion = { pool, trace, speech, stage, shared, sourceName, agreement };
     }
     const voices = (initial ? early : late)?.(covered, refs, deny);
-    return { ...result, completion, voices };
+    const transfer = (initial ? first : back).transfer(covered, refs, deny);
+    return { ...result, completion, voices, transfer };
   };
 }
