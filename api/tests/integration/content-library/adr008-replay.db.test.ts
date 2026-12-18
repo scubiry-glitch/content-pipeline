@@ -1247,7 +1247,7 @@ it('大图按当前工作区自动归纳，新增与隐藏事件后更新，旧�
   await fixture.pool.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [mapWs]);
   const add = (i: number) => meeting('推进' + i, '2026-02-' + String(i).padStart(2,'0'),
     '议题：东港航标复验。推进批次' + i, false, 'decision');
-  for (let i = 1; i <= 14; i++) await add(i);
+  for (let i = 1; i <= 3; i++) await add(i);
   const line = (await board()).items[0];
   const url = '/api/v1/knowledge/storylines/' + encodeURIComponent(line.key) + '/detail';
   const read = async () => {
@@ -1260,6 +1260,8 @@ it('大图按当前工作区自动归纳，新增与隐藏事件后更新，旧�
     expect(ids.sort()).toEqual(data.members.map((m:any) => m.key).sort());
     return ids;
   };
+  expect(await read()).toHaveLength(3);
+  for (let i = 4; i <= 14; i++) await add(i);
   const original = await read();
   expect(original).toHaveLength(14);
   const next = await add(15);

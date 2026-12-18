@@ -1,7 +1,8 @@
-// 大图只读投影。原证据、同一时间组和关系方向不改写，展示优先级不参与归属。
+// 三种脉络视图共享的只读投影。原证据、同一时间组和关系方向不改写，展示优先级不参与归属。
 import type { BusinessEdge } from '../../meeting-notes/index.js';
 import type { LLMAdapter } from '../types.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
+import { DEFAULT_SIMULTANEOUS_HOURS } from '../storylines/causality.js';
 import { complete, withdrawn } from '../storylines/changes.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { readContentModelJobOutput } from '../model/jobs.js';
@@ -54,6 +55,7 @@ export function buildEvolution(
     .flatMap((e) => {
       if (
         e.status !== 'active' ||
+        !e.meetingId ||
         !e.turn ||
         !Number.isSafeInteger(e.turn) ||
         e.turn < 1 ||
@@ -66,15 +68,29 @@ export function buildEvolution(
       if (seen.has(id)) return [];
       seen.add(id);
       const { from, to, rel, at, meetingId, turn, cross } = e;
-      return [{ from, to, rel, at, meetingId, turn, cross }];
+      const reverse = cross || ['implements', 'resolves', 'abstracted_from'].includes(rel);
+      return [
+        {
+          from,
+          to,
+          rel,
+          at,
+          meetingId,
+          turn,
+          cross,
+          origin: reverse || !from ? to : from,
+          destination: reverse || !from ? from : to,
+        },
+      ];
     })
     .sort((a, b) => a.at.localeCompare(b.at) || a.to.localeCompare(b.to) || a.rel.localeCompare(b.rel));
   const peers = new Map<string, Set<string>>();
+  const incoming = new Set(links.map((e) => e.destination));
+  const outgoing = new Set(links.map((e) => e.origin));
   const turns = new Set<string>();
   const impacted = new Set<string>();
   for (const e of links) {
-    const pivot = e.from ?? e.to;
-    if (turning.has(e.rel)) turns.add(pivot);
+    if (e.from && turning.has(e.rel)) turns.add(e.from);
     for (const id of [e.from, e.to]) {
       if (!id) continue;
       if (!peers.has(id)) peers.set(id, new Set());
@@ -85,7 +101,11 @@ export function buildEvolution(
   for (const [id, value] of score) {
     score.set(
       id,
-      value + (turns.has(id) ? 14 : 0) + (impacted.has(id) ? 6 : 0) + Math.min(8, (peers.get(id)?.size ?? 0) * 2),
+      value +
+        (incoming.has(id) && outgoing.has(id) ? 32 : 0) +
+        (turns.has(id) ? 14 : 0) +
+        (impacted.has(id) ? 6 : 0) +
+        Math.min(8, (peers.get(id)?.size ?? 0) * 2),
     );
   }
   // 只沿有原文依据的跨会关系寻找业务主链，长串重申不挤掉一次明确的决策替代。
@@ -114,59 +134,95 @@ export function buildEvolution(
         assigned.add(id);
         return true;
       });
-      const agendas = new Set(ids.map((id) => byKey.get(id)?.agenda).filter(Boolean));
-      return { ids, at: step.at, index, agendas };
+      return { ids, at: step.at, index };
     })
     .filter((g) => g.ids.length);
-  // 在均衡的切分窗口内，优先选择决策转折、议程变化和较长时间间隔。
-  const count = Math.min(groups.length, Math.max(5, Math.min(9, Math.ceil(Math.sqrt(groups.length)))));
-  const cuts = [0];
-  for (let k = 1; k < count; k++) {
-    const width = groups.length / count;
-    const centre = k * width;
-    const lo = Math.max(cuts[k - 1] + 1, Math.round(centre - width * 0.4));
-    const hi = Math.min(groups.length - (count - k), Math.round(centre + width * 0.4));
-    let best = lo,
-      high = -Infinity;
-    for (let i = lo; i <= hi; i++) {
-      const prior = groups[i - 1],
-        next = groups[i];
-      const gap = (Date.parse(next.at) - Date.parse(prior.at)) / 86400000;
-      const changed =
-        prior.agendas.size && next.agendas.size && ![...next.agendas].some((a) => prior.agendas.has(a));
-      const rank =
-        Math.log1p(Math.max(0, gap)) +
-        (changed ? 3 : 0) +
-        (next.ids.some((id) => turns.has(id)) ? 5 : 0) -
-        Math.abs(centre - i) / width;
-      if (rank > high) {
-        best = i;
-        high = rank;
-      }
-    }
-    cuts.push(best);
+  // 阶段由有据可查的业务状态变化开启。时间组是不可拆分的日期单位，不设段数或长度目标。
+  const cuts: { at: number; reason: string; anchor: string }[] = [];
+  const groupOf = new Map(groups.flatMap((g, i) => g.ids.map((id) => [id, i] as const)));
+  const signals = groups.map(() => new Map<string, string>());
+  for (const edge of links) {
+    // 独立汇报没有新事件。仅在汇报所在的时间组切段，绝不把旧承诺的日期当履约日。
+    const i = edge.from
+      ? groupOf.get(edge.from)
+      : groups.findIndex((g) => {
+          const elapsed = Date.parse(edge.at) - Date.parse(g.at);
+          return elapsed >= 0 && elapsed <= DEFAULT_SIMULTANEOUS_HOURS * 3600000;
+        });
+    if (i == null || i < 0) continue;
+    const target = groupOf.get(edge.to);
+    if (edge.cross && (target == null || target >= i)) continue;
+    if (edge.cross || edge.rel === 'implements') signals[i].set(edge.rel, edge.from ?? groups[i].ids[0]);
   }
-  cuts.push(groups.length);
-  const order = (a: string, b: string) => score.get(b)! - score.get(a)! || a.localeCompare(b);
-  function phase(ids: string[], subset: typeof groups) {
+  let state: 'open' | 'decided' | 'promised' | 'acting' | 'closed' = 'open';
+  groups.forEach((group, i) => {
+    const marks = signals[i];
+    const decision = group.ids.find((id) => byKey.get(id)?.signalType === 'decision');
+    const action = group.ids.find((id) => byKey.get(id)?.signalType === 'commitment');
+    const turn = marks.get('supersedes') ?? marks.get('falsifies') ?? marks.get('invalidates');
+    const close = marks.get('cancels') ?? marks.get('completes') ?? marks.get('resolves');
+    const next = marks.get('based_on');
+    let reason = '',
+      anchor = group.ids[0];
+    if (turn) {
+      reason = marks.has('supersedes') ? '决定更替' : '前提被推翻';
+      anchor = turn;
+      state = decision ? 'decided' : 'open';
+    } else if (close && state !== 'closed') {
+      reason = marks.has('cancels') ? '取消履约' : marks.has('completes') ? '履约完成' : '问题解决';
+      anchor = close;
+      state = 'closed';
+    } else if (next || (decision && !marks.has('reaffirms') && (state === 'open' || state === 'closed'))) {
+      reason = next ? '跨会决策' : '形成决定';
+      anchor = next ?? decision!;
+      state = 'decided';
+    } else if (marks.has('re_raises') && state === 'closed') {
+      reason = '问题重启';
+      state = 'open';
+    } else if (state !== 'acting' && (marks.has('implements') || marks.has('progresses'))) {
+      reason = marks.has('progresses') ? '汇报进展' : '进入执行';
+      anchor = marks.get('progresses') ?? marks.get('implements')!;
+      state = 'acting';
+    } else if (action && state !== 'promised' && state !== 'acting') {
+      reason = '明确承诺';
+      anchor = action;
+      state = 'promised';
+    }
+    if (!i || reason) cuts.push({ at: i, reason: reason || '起点', anchor });
+  });
+  const priority = (a: string, b: string) =>
+    Number(peers.has(b)) - Number(peers.has(a)) || score.get(b)! - score.get(a)!;
+  const order = (a: string, b: string) => priority(a, b) || a.localeCompare(b);
+  function phase(ids: string[], subset: typeof groups, boundary?: (typeof cuts)[number]) {
     const ranked = [...ids].sort(order);
     const lead = ranked[0];
     const milestone = subset.find((g) => g.ids.includes(lead));
-    const caption = milestone && captions?.get(milestone.index + 1);
+    const caption = subset.length === 1 && milestone ? captions?.get(milestone.index + 1) : undefined;
     const selected = new Set(
       [...new Set([lead, ...spine.filter((id) => ids.includes(id)), ...ranked])].slice(0, 9),
     );
     const rows = ids.map((id) => byKey.get(id)!);
     const tracked = rows.filter((e) => e.signalType === 'commitment' && e.state && !withdrawn({ state: e.state }));
     return {
+      id: boundary ? 'phase:' + ids[0] : 'undated',
+      reason: boundary?.reason ?? '日期待补',
       start: subset[0]?.at ?? null,
-      end: subset.at(-1)?.at ?? null,
+      end:
+        rows
+          .map((e) => e.at)
+          .filter((at): at is string => !!at)
+          .sort()
+          .at(-1) ?? null,
       ids,
       lead,
       highlights: ids.filter((id) => selected.has(id)),
       name: !subset.length
         ? '日期待补'
-        : caption?.name || byKey.get(lead)?.agenda || byKey.get(lead)?.title || '未命名事件',
+        : caption?.name ||
+          (boundary && byKey.get(boundary.anchor)?.agenda) ||
+          byKey.get(lead)?.agenda ||
+          byKey.get(lead)?.title ||
+          '未命名事件',
       summary: caption?.summary,
       model: !!caption,
       decisions: rows.filter((e) => e.signalType === 'decision').length,
@@ -178,20 +234,22 @@ export function buildEvolution(
       turns: ids.filter((id) => turns.has(id)),
     };
   }
-  const phases = cuts.slice(0, -1).flatMap((start, i) => {
-    const subset = groups.slice(start, cuts[i + 1]);
-    return subset.length
-      ? [
-          phase(
-            subset.flatMap((g) => g.ids),
-            subset,
-          ),
-        ]
-      : [];
+  const phases = cuts.map((boundary, i) => {
+    const subset = groups.slice(boundary.at, cuts[i + 1]?.at);
+    return phase(
+      subset.flatMap((g) => g.ids),
+      subset,
+      boundary,
+    );
   });
   const undated = events.filter((e) => !assigned.has(e.key)).map((e) => e.key);
   if (undated.length) phases.push(phase(undated, []));
-  return { phases, links, spine };
+  const dated = phases
+    .filter((p) => p.start)
+    .map((p) => p.lead)
+    .reverse();
+  const focus = dated.sort(priority)[0] ?? phases[0]?.lead;
+  return { phases, links, spine, focus };
 }
 
 export async function readEvolution(

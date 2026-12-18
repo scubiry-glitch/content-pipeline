@@ -18,7 +18,6 @@ import { mergeNote, tidyStorylineMembers } from './storylineMembers';
 import {
   sortStorylineMembersByTime,
   unifyCausalEdges,
-  unifyStages,
   type StorylineCausalEdge,
   type StorylineMemberItem,
   type StorylineSynthesisView,
@@ -146,18 +145,17 @@ export function StorylineReader({ card, context, onSelect }: Props) {
   const shown = useMemo(() => tidyStorylineMembers(members ?? []), [members]);
   const edges = useMemo(() => {
     const map = rich?.causality?.evolution;
-    if (!map || causal.length) return unifyCausalEdges(causal, rich?.causality?.edges);
+    if (!map) return unifyCausalEdges(causal, rich?.causality?.edges);
     // 台账中的跨会引用从新指向旧。时间线反向显示为先前事件到后续变化。
     return map.links.flatMap(link => {
       if (!link.from) return [];
       const reverse = link.cross || ['implements', 'resolves', 'abstracted_from'].includes(link.rel);
       return [{
-        from: reverse ? link.to : link.from, to: reverse ? link.from : link.to,
+        from: link.origin ?? (reverse ? link.to : link.from), to: link.destination ?? (reverse ? link.from : link.to),
         relLabel: relationLabels[link.rel] ?? '关联', days: null, confidence: 'relation' as const,
       }];
     });
   }, [causal, rich]);
-  const stages = useMemo(() => unifyStages(rich?.causality?.steps), [rich]);
   const evidenceUrl = (kind: StorylineMemberItem['kind'], id: string) =>
     withKnowledgeReturn(nodeLink(id, kind, scopeId), from);
   const openNode = (kind: string, id: string) => {
@@ -214,7 +212,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
           ) : tab === 'evidence' ? (
             <StorylineEvidence shown={shown} folded={members.length - shown.length} evidenceUrl={evidenceUrl} />
           ) : (
-            <SpineViews mode={mode} onChange={setMode} detail={{ label: card.label, members }} displayMembers={shown} edges={edges} stages={stages}
+            <SpineViews mode={mode} onChange={setMode} detail={{ label: card.label, members }} displayMembers={shown} edges={edges} stages={[]}
               richDetail={rich} onOpenNode={openNode} onOpenStoryline={onSelect} />
           )}
         </div>

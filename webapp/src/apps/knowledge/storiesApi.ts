@@ -72,10 +72,13 @@ export interface Analysis {
   claims: { claim: string; status: string; evidence: string }[];
 }
 export interface EvolutionLink {
+  origin?: string; destination?: string;
   from?: string; to: string; rel: string; turn: number; at: string; cross: boolean; meetingId: string;
 }
 export interface Evolution {
+  focus?: string;
   phases: {
+    id?: string; reason?: string;
     start: string | null; end: string | null; name: string; summary?: string; model: boolean;
     lead: string; ids: string[]; highlights: string[]; turns: string[];
     decisions: number; commitments: number; tracked?: number; fulfilled?: number; risks: number;
