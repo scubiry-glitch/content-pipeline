@@ -408,3 +408,18 @@ describe('runEngine execute · PersonRoster flag 门控', () => {
     runAxisAllSpy.mockRestore();
   });
 });
+
+it('HTTP replica never starts queue recovery or the periodic reaper', async () => {
+  vi.stubEnv('PIPELINE_HTTP_ONLY', 'true');
+  vi.stubEnv('MN_API_ONLY', 'true');
+  vi.useFakeTimers();
+  try {
+    const { deps, query } = makeDeps();
+    new MeetingNotesEngine(deps);
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  }
+});

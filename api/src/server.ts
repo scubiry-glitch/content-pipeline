@@ -123,7 +123,7 @@ import { v1Routes } from './routes/v1/index.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { getDirectoryWatcherService } from './services/directoryWatcher.js';
 import { initLLMRouter, isClaudeCodeEnvironment } from './providers/index.js';
-import { databaseBootMode } from './config/databaseBoot.js';
+import { databaseBootMode, isHttpReplica } from './config/databaseBoot.js';
 import { createPool, ensureDbPoolConnected, ensureRuntimePerformanceIndexes, initDatabase, setupAuthSchema } from './db/connection.js';
 import { ensureCeoModuleSchema } from './db/ensureCeoSchema.js';
 import { ensureKnowledgeSchema } from './db/ensureKnowledgeSchema.js';
@@ -503,6 +503,10 @@ async function main() {
     } catch (e) {
       console.error('[Server] Database init failed:', e);
       process.exit(1);
+    }
+    if (isHttpReplica()) {
+      resolveDbReady();
+      return;
     }
     // 定时任务与后台消费者：谁在哪个进程跑，见 jobs/registry.ts（ADR-007 G5.1）
     const role = roleFromEnv();

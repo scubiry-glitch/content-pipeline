@@ -44,3 +44,14 @@
 - Worker 通过 `MN_MODEL_ACCOUNT=bella`、`MN_MODEL_ACCOUNT_LIMIT`、`MN_BELLA_KEY_FILE` 启用。所有节点的账号并发配置必须相同，当前每个账号 2 个槽。Pi 只接既有本机 18900 网关，使用临时隔离配置。Claude Code 节点另设 `MN_BELLA_CLAUDE_WRAPPER` 指向本版可执行包装器，保留原 `CLAUDE_CLI_BIN`。包装器核对 Bella 目标与模型。凭证只传给对应的单次子进程。
 - 一次调用按随机顺序逐账号尝试 PostgreSQL 会话锁。同账号在不同工作区和机器上使用相同锁名。加锁后复核启用与冷却状态，然后读取密文。账号限流、配额错误和空响应会让该工作区的对应账号冷却 60 秒。不改已有模型切换条件。全部不可用或忙时，沿用原账号及原有锁。没有空位时先还连接再等待。
 - 验收时用独立合成请求确认每个节点的模型、有效答复和锁释放，检查健康接口、实例变更及工作区心跳。在一个节点持有部分账号的全部槽，再由另一节点核验选择。服务重启须避开在途运行，原注册心跳过期后确认新实例接管。紧急停用可按工作区和账号将 enabled 置为 false。回滚可恢复旧启动配置与版本并保留密文。
+
+### Mini 的 HTTP 发布副本与数据库连接（2026-12-18）
+
+主 API 和 Worker 保持原连接额度。仅在独立 HTTP 发布副本的启动配置中加入 `PIPELINE_HTTP_ONLY=true`，不能写入共享的 `api/.env`。副本只探测数据库连接，保留 API 入队、事务事件写入和进程内事件，不启动迁移、任务回收、持久订阅、文件监听和定时作业。主进程必须在线消费事件。每个副本最多使用 4 条连接，空闲最多 5 秒后释放，较小的正数配置依然有效。用 `pg_stat_activity.application_name` 中的 `pipeline-http:<端口>` 区分副本。单独的 `MN_API_ONLY` 继续支持开发进程。`MN_WORKER_ONLY` 优先。
+
+Mini 沿用逐版递增的回环端口和独立的 `com.oz.pipeline-http-<版本>` 启动项。保留原有的 `MN_API_ONLY=true`、`CEO_API_ONLY=true`、`DISPATCH_DISABLED=true` 和 `DIRECTORY_WATCHER_ENABLED=false`。发布到 `~/Library/Application Support/content-pipeline/releases/<版本>/api/http-src/server.ts`，切换前将静态代理的原配置存为该版本的 `webapp-before.plist`。切换后检查主页、会议健康接口及未登录请求的 401。入口和直接回滚版本保持在线。
+
+- [清退脚本](../../deploy/cf-tunnel/http_replicas.py) 默认只列出候选。代理切换满两分钟后，执行 `python3 -B deploy/cf-tunnel/http_replicas.py --apply`。脚本逐个复核静态代理运行值、落盘值、两版健康、旧进程身份和套接字。有连接、待发布或归属不明的服务留待下次核查。仅退出满足条件的旧副本，并把其启动项移至私有目录 `~/Library/Application Support/content-pipeline/parked-http/`，保留原发布包。曾经只卸载但仍会随登录启动的配置也在范围内。
+- Mini 的用户级启动项 `com.oz.pipeline-replica-guard` 每 300 秒执行一次上述操作，登录时也运行一次。安装副本和 `guard.log` 位于 `~/Library/Application Support/content-pipeline/http-replicas/`。更新脚本后用 `cd deploy/cf-tunnel && python3 -B -m unittest test_http_replicas` 验证，再同步该私有副本。代理切换期或健康异常时脚本退出，本轮不继续清退。
+- 回退到上一版时先确认目标端口健康，再使用该发布包的回滚命令。若要恢复更早的版本，先用 `launchctl bootout gui/$(id -u)/com.oz.pipeline-replica-guard` 暂停清退。复核旧版本的代码与当前库兼容、端口未被占用及启动项无同名冲突，再把对应 plist 放回用户 LaunchAgents 并 bootstrap。完成切换并核对入口与热备后重新加载清退任务。
+- 并发验收在一次性 PostgreSQL 中运行。设置 `TEST_DATABASE_URL` 后，在 api 目录执行 `npm run test:integration -- meeting-notes/worker-concurrency.db.test.ts meeting-notes/dispatch.db.test.ts`。测试在独立 schema 内模拟节点心跳、身份和模型，使用真实的队列、条件领取、账号锁和分析写回。不得据此推算跨机实际模型吞吐量。

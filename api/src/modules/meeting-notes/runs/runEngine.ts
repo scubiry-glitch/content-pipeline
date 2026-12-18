@@ -43,6 +43,7 @@ import { emitProgress, emitTerminal } from './runStreamRegistry.js';
 import {
   requeueZombiesOrOrphans, filterClaimableMnRuns, finishZombieSweep, prepareMnRunClaimWithFailover, requeueOrFailMnRun,
 } from './workerFailover.js';
+import { isHttpReplica } from '../../../config/databaseBoot.js';
 import { mnReaperIntervalMs } from '../../../config/dispatchConfig.js';
 import { resolveWorkspaceSlug, resolveWikiRoot } from '../../../lib/wikiRoot.js';
 import {
@@ -99,9 +100,9 @@ export class RunEngine {
   /** API-only 模式：不执行 run（不消费内存队列、不从 DB 拉 queued）。
    *  专门用来让 dev API 进程（tsx watch 容易抖动）不再持有 claude 子进程，
    *  把执行权交给 worker 进程（npm run worker:mn）。
-   *  housekeeping（orphan-recovery + zombie cleanup）继续跑，无副作用。
+   *  开发 API 保留任务回收，独立 HTTP 发布副本不参与。
    */
-  private readonly executorDisabled: boolean = process.env.MN_API_ONLY === 'true';
+  private readonly executorDisabled: boolean = isHttpReplica() || process.env.MN_API_ONLY === 'true';
 
   constructor(
     private readonly deps: MeetingNotesDeps,
@@ -110,6 +111,7 @@ export class RunEngine {
   ) {
     this.queue = new RunQueue<QueuePayload>(opts.concurrency ?? 2);
     this.versionStore = new VersionStore(deps);
+    if (isHttpReplica()) return;
     if (!this.executorDisabled) {
       // P2 worker-pool：queue 自驱，不再用 drainSoon
       this.queue.start((item) => this.execute(item.payload));

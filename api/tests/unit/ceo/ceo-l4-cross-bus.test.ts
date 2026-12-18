@@ -113,3 +113,23 @@ describe('P6.8 会议模块 → CEO 的 relation.changed 跨总线投递', () =>
     expect(src).not.toMatch(/new LocalEventBus\(/);
   });
 });
+
+it('HTTP replica publishes reliably without LISTEN or polling and retains local fallback', async () => {
+  vi.stubEnv('PIPELINE_HTTP_ONLY', 'true');
+  const { pool, events } = memoryOutbox();
+  const bus = createMeetingNotesEventBus(pool);
+  const handler = vi.fn(async () => {});
+  try {
+    bus.subscribe('mn.relation.changed', handler);
+    await bus.publish('mn.relation.changed', { cause: 'local' });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(pool.connect).not.toHaveBeenCalled();
+    await bus.publish('mn.relation.changed', { workspaceId: WS });
+    expect(events).toHaveLength(1);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(pool.connect).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllEnvs();
+    await (bus as any).stop();
+  }
+});

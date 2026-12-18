@@ -5,6 +5,7 @@
 //   publish 写入 kernel_outbox，subscribe 通过轮询 + LISTEN 消费（跨进程可靠、幂等）；
 // - 未提供 pool 或非 outbox 事件时，自动回退同进程 EventEmitter shim，保证现有单测零改动兼容。
 
+import { isHttpReplica } from '../../config/databaseBoot.js';
 import { EventEmitter } from 'node:events';
 import { publish as outboxPublish, subscribe as outboxSubscribe } from './outbox.js';
 import type { OutboxPool, OutboxSubscription } from './types.js';
@@ -93,7 +94,8 @@ export class OutboxEventBus {
 
   subscribe(event: string, handler: (payload: any) => Promise<void>): void {
     const pool = this.outboxEvents.has(event) ? this.resolvePool() : null;
-    if (pool) {
+    // HTTP snapshots publish to the outbox. Only the regular services poll and LISTEN.
+    if (pool && !isHttpReplica()) {
       const consumer = `${this.consumerPrefix}:${event}`;
       const sub = outboxSubscribe(
         pool,

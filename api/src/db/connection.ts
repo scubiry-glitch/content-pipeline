@@ -1,6 +1,7 @@
 // Database connection for Content Pipeline MVP
 // PostgreSQL with pgvector support
 
+import { databasePoolOptions } from '../config/databaseBoot.js';
 import { Pool, PoolClient, QueryResult } from 'pg';
 import { ensureMeetingNotesModuleSchema } from './ensureMeetingNotesSchema.js';
 import { ensureCeoModuleSchema } from './ensureCeoSchema.js';
@@ -41,13 +42,7 @@ export function createPool(): Pool {
     const sslFromEnv =
       process.env.DB_SSL === 'true' || /\bsslmode=(require|verify-full|verify-ca)\b/i.test(databaseUrl || '');
 
-    const poolBase = {
-      max: parseInt(process.env.DB_POOL_MAX || '10'),
-      idleTimeoutMillis: parseInt(process.env.DB_IDLE_TIMEOUT_MS || '10000'),
-      connectionTimeoutMillis: parseInt(process.env.DB_CONNECT_TIMEOUT_MS || '5000'),
-      keepAlive: true,
-      keepAliveInitialDelayMillis: 5000,
-    };
+    const poolBase = databasePoolOptions();
 
     if (databaseUrl) {
       pool = new Pool({
@@ -144,11 +139,7 @@ export async function initDatabase(config?: DBConfig): Promise<void> {
       user: config.user,
       password: config.password,
       ssl: config.ssl ? { rejectUnauthorized: false } : false,
-      max: parseInt(process.env.DB_POOL_MAX || '10'),
-      idleTimeoutMillis: parseInt(process.env.DB_IDLE_TIMEOUT_MS || '10000'),
-      connectionTimeoutMillis: parseInt(process.env.DB_CONNECT_TIMEOUT_MS || '5000'),
-      keepAlive: true,
-      keepAliveInitialDelayMillis: 5000,
+      ...databasePoolOptions(),
     });
     pool.on('error', logPoolError);
     guardCheckedOutClients(pool);
