@@ -11,7 +11,7 @@ import { useIsMobile } from '../../shared/useIsMobile';
 import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import type { StoryContext } from './storiesApi';
 import { useStorylineIndex } from './useStorylineIndex';
-import { DiscoveryList, LensControls } from './StorylinePerspectives';
+import { DiscoveryList, StorylinePicker } from './StorylinePerspectives';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { StorylineReader } from './StorylineReader';
 import './storyline-workspace.css';
@@ -150,7 +150,9 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
             <>
               <div className="kb-story-index-head">
                 <div className="kb-story-index-title">
-                  <strong>故事线</strong>
+                  {page.lens && page.counts ? (
+                    <StorylinePicker lens={page.lens} counts={page.counts} basis={context.basis} />
+                  ) : <strong>故事线</strong>}
                   <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (
                     <button type="button" onClick={toggleIndex} aria-label="收起故事线索引" title="收起故事线索引">
@@ -168,8 +170,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                     {sourceKindLabel(context.source)} <X size={14} aria-hidden="true" />
                   </button>
                 )}
-                {page.lens && page.counts && (
-                  <LensControls lens={page.lens} counts={page.counts} basis={context.basis} outside={page.outside?.key === selectedKey} />
+                {page.outside?.key === selectedKey && (
+                  <small role="status">当前阅读的故事线不在此列表中。</small>
                 )}
               </div>
               {selectedKey && !card && (

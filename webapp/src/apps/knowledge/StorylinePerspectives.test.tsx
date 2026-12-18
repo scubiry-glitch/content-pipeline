@@ -47,18 +47,31 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
       </MemoryRouter>,
     );
   });
-  const btn = () => tree.root.findAllByType('button').find((b) => b.props['aria-label'] === '发现')!;
-  expect(btn()).toBeDefined();
-  await act(async () => {
-    btn().props.onClick();
-  });
-  const url = String(mock.mock.calls.at(-1)![0]);
-  expect(url).toContain('/storylines/perspectives?');
-  for (const p of ['scopeId=s', 'first=x', 'lens=discovery']) expect(url).toContain(p);
-  const head = tree.root.findByProps({ className: 'kb-story-index-head' });
-  expect(head.findAllByProps({ role: 'group' }).map((g) => g.props['aria-label'])).toEqual([
-    '故事线视角', '发现依据',
+  const picker = () => tree.root.findByType('select');
+  const choose = async (value: string) => {
+    await act(async () => picker().props.onChange({ target: { value } }));
+    expect(picker().props.value).toBe(value);
+    const url = new URL(String(mock.mock.calls.at(-1)![0]), 'http://local');
+    expect(url.pathname).toContain('/storylines/perspectives');
+    const query = Object.fromEntries(url.searchParams);
+    expect(query).toMatchObject({ scopeId: 's', first: 'x' });
+    return query;
+  };
+  expect(picker().props.value).toBe('index');
+  expect(picker().findAllByType('option').map(o => o.props.value)).toEqual([
+    'index', 'discovery', 'change', 'recurring', 'leads',
   ]);
+  expect(await choose('change')).toMatchObject({ lens: 'discovery', basis: 'change' });
+  expect(await choose('recurring')).toMatchObject({ lens: 'discovery', basis: 'recurring' });
+  const leads = await choose('leads');
+  expect(leads.lens).toBe('leads');
+  expect(leads).not.toHaveProperty('basis');
+  const all = await choose('discovery');
+  expect(all.lens).toBe('discovery');
+  expect(all).not.toHaveProperty('basis');
+  const head = tree.root.findByProps({ className: 'kb-story-index-head' });
+  expect(head.findAllByProps({ role: 'group' })).toHaveLength(0);
+  expect(head.findByProps({ className: 'kb-story-index-title' }).findByType('select')).toBe(picker());
   expect(head.findAllByType('a')).toHaveLength(0);
   expect(JSON.stringify(tree.toJSON())).toContain('汇报进展');
   expect(tree.root.findAllByType('strong').some((x) => x.children.join('') === '阅读x')).toBe(true);
