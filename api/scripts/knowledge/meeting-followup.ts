@@ -16,7 +16,9 @@ import { assignedActions, type AssignmentInput } from './meeting-assignment-cont
 import { feedbackFreeReport } from './meeting-feedback-free.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
-type Input = AssignmentInput & { days: ReadonlyMap<string, string> };
+import { implementationQuotes, type Implementation, type Witness } from './meeting-implementation.js';
+
+type Input = AssignmentInput & { implementations?: Implementation[]; days: ReadonlyMap<string, string> };
 type Feedback = Pick<Parameters<typeof freezeStack>[0], 'refs' | 'deny'>;
 type Graph = Pick<EvolutionInput, 'nodes' | 'edges'>;
 type Audited = (Graph['edges'][number] & { prior: string })[];
@@ -29,6 +31,7 @@ type Item = {
   key: string;
   quote: string;
   statement: string;
+  restored?: boolean;
   terms: string[];
   unique: string[];
 };
@@ -65,7 +68,7 @@ function triples(s: string) {
 
 // Comparing siblings from the same meeting removes terms shared by several
 // tasks without looking at any later meeting, project or alignment.
-function earlierItems(records: RecordPoint[], docs: Map<string, Doc>) {
+function earlierItems(records: RecordPoint[], docs: Map<string, Doc>, recovered: Witness[]) {
   const items: Item[] = [];
   const counts = new Map<string, Map<string, number>>();
   for (const { a, at } of records) {
@@ -81,10 +84,26 @@ function earlierItems(records: RecordPoint[], docs: Map<string, Doc>) {
     const quote = norm(a.quote),
       statement = norm(a.statement);
     const terms = [...triples(statement)].filter((t) => quote.includes(t));
+    items.push({ doc, at, key: a.key, quote, statement, terms, unique: [] });
+  }
+  for (const { meeting, key, at, quote } of recovered) {
+    const doc = docs.get(meeting);
+    if (!doc || !day(doc.day)) continue;
+    items.push({
+      doc,
+      at,
+      key,
+      quote,
+      statement: '',
+      restored: true,
+      terms: [...triples(quote)],
+      unique: [],
+    });
+  }
+  for (const { doc, terms } of items) {
     const freq = counts.get(doc.id) ?? new Map<string, number>();
     for (const t of terms) freq.set(t, (freq.get(t) ?? 0) + 1);
     counts.set(doc.id, freq);
-    items.push({ doc, at, key: a.key, quote, statement, terms, unique: [] });
   }
   for (const i of items) i.unique = i.terms.filter((t) => counts.get(i.doc.id)!.get(t) === 1);
   return items;
@@ -145,12 +164,22 @@ function liveItems(x: Input, docs: Map<string, Doc>) {
   }
   return points;
 }
-function predict(x: Input, docs: Map<string, Doc>, pass: 'first' | 'back' | 'current') {
+function predict(
+  x: Input,
+  docs: Map<string, Doc>,
+  pass: 'first' | 'back' | 'current',
+  recovered: Witness[] = [],
+) {
   const first = pass === 'first';
   const records: RecordPoint[] = [];
   pairSpeech(x, first, undefined, undefined, records);
   const assigned = assignedActions(x, records, first);
-  const items = earlierItems(pass === 'current' ? liveItems(x, docs) : records, docs);
+  const items = earlierItems(pass === 'current' ? liveItems(x, docs) : records, docs, recovered);
+  const known = new Set(
+    records.filter(({ a }) => !a.key.startsWith('mn.question:')).map(({ a }) => a.meeting),
+  );
+  const kept = items.filter((i) => i.restored);
+  const ids = new Set(kept.map((i) => i.doc.id));
   const empty = {
     workspace: x.workspace,
     docs: [...docs.values()],
@@ -180,6 +209,7 @@ function predict(x: Input, docs: Map<string, Doc>, pass: 'first' | 'back' | 'cur
       const pick = winner(trial[mode])?.item;
       if (!pick || baseline.kept.has(id)) continue;
       links.set(id, pick);
+      if (pick.restored) continue;
       const names = x.catalog.filter(
         (s) =>
           s.workspace === x.workspace &&
@@ -206,6 +236,8 @@ function predict(x: Input, docs: Map<string, Doc>, pass: 'first' | 'back' | 'cur
       const audit = {
         project: { same: 0, different: 0, unknown: 0 },
         eligible: 0,
+        restored: 0,
+        restoredExact: 0,
         siblings: 0,
         withinSource: 0,
         exact: 0,
@@ -220,6 +252,7 @@ function predict(x: Input, docs: Map<string, Doc>, pass: 'first' | 'back' | 'cur
         const old = trial?.candidates.find((i) => i.key === e.to && i.doc.id === e.prior);
         if (!trial || !old) continue;
         audit.eligible++;
+        if (old.restored) audit.restored++;
         audit.project[compare(e.meeting, old.doc.id)]++;
         if (!baseline.kept.has(e.meeting)) gaps.add(e.meeting);
         if (trial.candidates.some((i) => i !== old && i.doc.id === old.doc.id)) {
@@ -231,6 +264,7 @@ function predict(x: Input, docs: Map<string, Doc>, pass: 'first' | 'back' | 'cur
         if (!picked) audit.unselected++;
         else if (picked.item === old) {
           audit.exact++;
+          if (old.restored) audit.restoredExact++;
           if (e.turns.includes(picked.turn)) audit.exactTurn++;
         } else if (picked.item.doc.id === old.doc.id) audit.siblingInstead++;
         else audit.otherMeeting++;
@@ -261,6 +295,14 @@ function predict(x: Input, docs: Map<string, Doc>, pass: 'first' | 'back' | 'cur
   const all = arm('all'),
     distinct = arm('distinct');
   return (edges: Audited, feedback: Feedback) => ({
+    recovery: {
+      items: kept.length,
+      meetings: ids.size,
+      withoutAction: [...ids].filter((id) => !known.has(id)).length,
+      verifiedBody: new Set(
+        recovered.filter((i) => i.verifiedBody && ids.has(i.meeting)).map((i) => i.meeting),
+      ).size,
+    },
     eligible: outcomes.size,
     items: items.length,
     all: all(edges, feedback),
@@ -284,6 +326,8 @@ export async function followupReport(
   const first = predict(x, docs, 'first'),
     back = predict(x, docs, 'back'),
     current = predict(x, docs, 'current');
+  const witnessFirst = predict(x, docs, 'first', implementationQuotes(x, true));
+  const witnessBack = predict(x, docs, 'back', implementationQuotes(x, false));
   const { ordered, nodes } = verifiedEvolution({
     workspace: x.workspace,
     docs: [...docs.values()],
@@ -307,5 +351,6 @@ export async function followupReport(
     first: { baseline: base.first.afterVeto, ...first(edges, feedback) },
     back: { baseline: base.back.afterVeto, ...back(edges, feedback) },
     current: current(edges, feedback),
+    witness: { first: witnessFirst(edges, feedback), back: witnessBack(edges, feedback) },
   };
 }

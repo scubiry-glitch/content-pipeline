@@ -575,7 +575,7 @@ function follow(
           id: 'edge',
           from: 'mn.meeting:b',
           to,
-          rel: 're_raises',
+          rel: to.startsWith('mn.commitment:') ? 'progresses' : 're_raises',
           layer: 'L2',
           at: '30',
           quote: '查完了消防设备安装清单',
@@ -655,4 +655,52 @@ it('keeps later state changes out of historical predictions and audits current i
   expect((await follow(x)).first.all.selected).toBe(0);
   x.actions[0].turns = [2];
   expect((await follow(x)).current.all.audit.eligible).toBe(0);
+});
+
+it('audits old implementation quotes without borrowing the later actor, wording or project', async () => {
+  const x = continuation();
+  const key = 'mn.commitment:0';
+  const edge = {
+    workspace,
+    meeting: 'a',
+    runId: 'r',
+    key,
+    decision: action.key,
+    created: '12',
+    changed: '12',
+    evidence: [{ turn: 1, quote: x.actions[0].quote }],
+  };
+  x.actions = [
+    { ...x.actions[0], key, changed: '29', statement: '机房改造另行安排', actor: 'later' },
+    { ...action, changed: '29' },
+  ];
+  const data = { ...x, implementations: [edge] };
+  const r = await follow(data, [], key);
+  expect(r.first.all.audit.eligible).toBe(0);
+  expect(r.witness.first).toMatchObject({
+    recovery: { items: 1, meetings: 1, withoutAction: 1 },
+    distinct: { direct: { covered: 0 }, audit: { eligible: 1, exact: 1, restored: 1, restoredExact: 1 } },
+  });
+  expect(JSON.stringify(r)).not.toMatch(/机房|清单|later|mn.commitment/);
+  for (const patch of [
+    { runId: 'other' },
+    { workspace: 'other' },
+    { changed: '14' },
+    { created: '09' },
+    { evidence: [{ turn: 2, quote: x.actions[1].quote }] },
+    { decision: 'mn.decision:absent' },
+  ]) {
+    data.implementations = [{ ...edge, ...patch }];
+    expect((await follow(data, [], key)).witness.back.recovery.items).toBe(0);
+  }
+  data.implementations = [edge, { ...edge, key: 'mn.commitment:2' }];
+  data.actions.push({ ...x.actions[0], key: 'mn.commitment:2' });
+  expect((await follow(data, [], key)).witness.first.recovery.items).toBe(0);
+  data.actions.pop();
+  data.implementations = [edge];
+  data.runs[0].actionVersions = [];
+  expect((await follow(data, [], key)).witness.first.recovery.items).toBe(0);
+  delete data.runs[0].actionVersions;
+  data.docs[0].text = '<!--' + data.docs[0].text + '-->';
+  expect((await follow(data, [], key)).witness.back.recovery.items).toBe(0);
 });

@@ -20,7 +20,7 @@ type Pair = { source: string; available: string; example: string; control: strin
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
 const family = (d: Study['docs'][number]) => d.family || d.id;
 
-function uniqueRuns(x: Study, first: boolean) {
+export function uniqueRuns(x: Study, first: boolean) {
   const runs = new Map<string, Study['runs'][number] | null>();
   for (const r of x.runs)
     if (r.workspace === x.workspace && (first ? r.first : r.last))
