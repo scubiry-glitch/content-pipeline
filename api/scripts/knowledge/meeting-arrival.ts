@@ -16,7 +16,14 @@ export type EvidenceClock = {
   backDelivery?: DeliveryIndex;
   finished: ReadonlyMap<string, string>;
   namesAt: ReadonlyMap<string, string>;
-  agendas: { meeting: string; at: string; title: string; runId?: string | null }[];
+  agendas: {
+    workspace?: string;
+    members?: string[];
+    meeting: string;
+    at: string;
+    title: string;
+    runId?: string | null;
+  }[];
 };
 type Meeting = MeetingClue & { family?: string };
 type Ref = { meetingId: string; scopeId: string; kind: string };

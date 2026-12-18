@@ -85,7 +85,8 @@ function pairOwners(t: Point, peers: Point[]) {
     }
   return paired;
 }
-function compare(a: Point, b: Point) {
+type Work = Pick<Point, 'quote' | 'terms' | 'vector'>;
+export function compareWork(a: Work, b: Work) {
   if (a.quote.includes(b.quote) || b.quote.includes(a.quote)) return 0;
   if (a.vector || b.vector) {
     if (!a.vector?.length || b.vector?.length !== a.vector.length) return 0;
@@ -216,7 +217,7 @@ function assignmentTrial(
         paired ||= team.size > 0;
         reach.pairs += team.size / 2;
         for (const b of peers) {
-          const score = compare(t, b);
+          const score = compareWork(t, b);
           if (!score) continue;
           const matches = names.filter((c) => {
             const n = norm(c.name);
@@ -384,13 +385,31 @@ export async function assignmentReport(
   };
 }
 
-// Keep only verified action/actor pairs. The transfer study selects the
-// earliest representative of each family before comparing these maps.
-export function teamAssignments(x: AssignmentInput) {
+// Keep actor-independent evidence separate from verified assignments.
+type Grounded = Map<string, Pick<Point, 'key' | 'quote' | 'terms' | 'turn' | 'at'>[]>;
+export function teamAssignments(x: AssignmentInput): {
+  first: Map<string, Point[]>;
+  back: Map<string, Point[]>;
+  grounded?: { first: Grounded; back: Grounded };
+} {
+  const grounded: Record<'first' | 'back', Grounded> = { first: new Map(), back: new Map() };
   const pass = (first: boolean) => {
     const records: Recorded[] = [];
     pairSpeech(x, first, undefined, undefined, records);
+    // Keep verifiable work even when the speaker has no roster identity.
+    const pool = first ? grounded.first : grounded.back;
+    for (const { a, turn, at } of records) {
+      if (
+        !a.statement ||
+        veto.test(a.statement) ||
+        !a.key.startsWith(a.task ? 'mn.commitment:' : 'mn.decision:')
+      )
+        continue;
+      const list = pool.get(a.meeting) ?? [];
+      list.push({ key: a.key, turn, at, quote: norm(a.quote), terms: fragments(a) });
+      pool.set(a.meeting, list);
+    }
     return assignedActions(x, records, first);
   };
-  return { first: pass(true), back: pass(false) };
+  return { first: pass(true), back: pass(false), grounded };
 }

@@ -13,7 +13,12 @@ const visible = `a.workspace_id=$1 AND a.id=ANY($2::text[]) AND a.is_deleted IS 
  AND a.metadata->>'archived' IS DISTINCT FROM 'true'`;
 const utc = (field: string) => `to_char(${field} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-export async function readEvidenceClock(db: SuggestDb, ws: string, ids: string[]): Promise<EvidenceClock> {
+export async function readEvidenceClock(
+  db: SuggestDb,
+  ws: string,
+  ids: string[],
+  withMembers = false,
+): Promise<EvidenceClock> {
   const finished = await readFirstRun(db, ws, ids);
   const namesAt = new Map<string, string>();
   if (!ws || !ids.length) return { finished, namesAt, agendas: [] };
@@ -30,8 +35,14 @@ export async function readEvidenceClock(db: SuggestDb, ws: string, ids: string[]
   );
   for (const row of names.rows)
     if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(row.at)) namesAt.set(row.id, row.at);
+  // Preserve the original row count and ordering for all title comparisons.
+  const members = withMembers
+    ? `g.workspace_id::text AS workspace,
+    ARRAY(SELECT 'mn.'||m.node_type||':'||m.node_id::text FROM mn_agenda_members m
+      WHERE m.agenda_item_id=g.id AND g.source='staged' AND m.node_type IN ('decision','commitment')) AS members,`
+    : '';
   const { rows } = await db.query(
-    `SELECT a.id AS meeting,g.title,g.run_id::text AS "runId",${utc('g.created_at')} AS at
+    `SELECT a.id AS meeting,g.title,${members}g.run_id::text AS "runId",${utc('g.created_at')} AS at
  FROM mn_agenda_items g JOIN assets a ON a.id=g.meeting_id::text AND a.workspace_id=$1
  WHERE g.workspace_id=$1 AND ${visible} ORDER BY a.id,g.title,g.id`,
     [ws, ids],

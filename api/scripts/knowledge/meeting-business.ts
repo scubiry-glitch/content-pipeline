@@ -310,7 +310,7 @@ export async function auditBusiness(
     );
     // Alias creation times are not recorded. Use the entity name alone.
     const { readEvidenceClock } = await import('./meeting-role-evidence.js');
-    timing = await readEvidenceClock(db, ws, ids);
+    timing = await readEvidenceClock(db, ws, ids, methodsOnly === 'feedback-free');
     const { readIntake, intakeStudy } = await import('./meeting-intake.js');
     const { readCaptured, readDeliveries } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
     const captured = await readCaptured(db, ws, ids);

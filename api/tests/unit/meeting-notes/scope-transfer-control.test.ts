@@ -223,7 +223,7 @@ it('isolates title versions, stale source content and later analysis from first-
   expect((await replay()).first.gaps?.transfer.topics.triple.hit).toBe(1);
 });
 
-function collaboration() {
+function collaboration(agendas?: GapEvidence['agendas']) {
   const { catalog } = input();
   const workspace = 'w';
   const docs = ['popular1', 'popular2', 'source', 'copy', 'target'].map((id, i) => {
@@ -259,7 +259,7 @@ function collaboration() {
       key: 'mn.commitment:' + d.id + j,
       quote,
       statement: quote,
-      task: quote,
+      task: agendas && j === 0 ? undefined : quote,
       turns: [j + 1],
       created: d.when,
       changed: d.when,
@@ -294,6 +294,7 @@ function collaboration() {
   const replay = (deny: string[] = []) =>
     feedbackFreeReport(x, async () => ({ refs, deny: new Set(deny) }), {
       attendees,
+      agendas,
       runs,
       facts: [],
       endpoints: [],
@@ -566,3 +567,67 @@ it('requires separate action quotes by the same actor in the same role on both s
   people[2].at = at(7);
   expect((await run()).first.gaps!.choice.project.sameRole.unavailable).toBe(1);
 });
+
+function agendaTrial() {
+  const agendas: NonNullable<GapEvidence['agendas']> = [];
+  const x = collaboration(agendas);
+  x.people.length = 0; // membership does not require a resolved person
+  for (const d of x.docs) {
+    const [decision, promise] = x.actions.filter((a) => a.meeting === d.id);
+    decision.key = 'mn.decision:' + d.id;
+    agendas.push({
+      workspace: 'w',
+      meeting: d.id,
+      title: '讨论',
+      at: d.when,
+      runId: d.id,
+      members: [decision.key, promise.key],
+    });
+  }
+  return { ...x, agendas };
+}
+
+it('requires two independent actions and distinguishes a split agenda from missing membership', async () => {
+  const { replay, agendas, refs, actions } = agendaTrial();
+  const r = await replay();
+  for (const pass of [r.first, r.back]) {
+    expect(pass.earliest.covered).toBe(3);
+    expect(pass.gaps?.agenda).toMatchObject({
+      paired: 1,
+      same: { hit: 1 },
+      split: { hit: 0 },
+      any: { hit: 1 },
+    });
+  }
+  const source = agendas[2];
+  agendas.push({ ...source, members: [source.members!.pop()!] });
+  const split = (await replay()).first.gaps?.agenda;
+  expect(split).toMatchObject({ same: { hit: 0 }, split: { hit: 1 } });
+  source.members!.push(agendas.at(-1)!.members![0]);
+  expect((await replay()).first.gaps?.agenda).toMatchObject({
+    same: { hit: 0 },
+    split: { hit: 0 },
+    any: { hit: 1 },
+  });
+  agendas.pop();
+  refs[2].scopeId = 'a';
+  expect((await replay()).first.gaps?.agenda.same.different).toBe(1);
+  refs[2].boundAt = at(7);
+  expect((await replay()).first.gaps?.agenda.same.unavailable).toBe(1);
+  expect((await replay(['target:a'])).back.gaps?.agenda.same.veto).toBe(1);
+  actions.at(-1)!.turns = [1];
+  expect((await replay()).back.gaps?.agenda).toMatchObject({ paired: 0, decision: { different: 1 } });
+});
+
+it.each([{ runId: 'stale' }, { at: at(8) }, { workspace: 'other' }])(
+  'rejects unrelated agenda metadata %j',
+  async (patch) => {
+    const { replay, agendas } = agendaTrial();
+    Object.assign(agendas[2], patch);
+    expect((await replay()).first.gaps?.agenda).toMatchObject({
+      same: { hit: 0 },
+      split: { hit: 0 },
+      any: { hit: 1 },
+    });
+  },
+);

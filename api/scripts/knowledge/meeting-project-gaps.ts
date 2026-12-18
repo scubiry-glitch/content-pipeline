@@ -1,3 +1,4 @@
+import { agendaControl } from './meeting-agenda-control.js';
 import { prepareContinuity, type SubjectAnchor, spokenParties } from './meeting-spoken-parties.js';
 import { prepareChoiceControl } from './meeting-choice-control.js';
 import { prepareOpportunity } from './meeting-intake.js';
@@ -274,6 +275,7 @@ function retrieve(
   return {
     rows,
     completion,
+    agenda: agendaControl(workspace, rows, first, evidence),
     targets: projectTargets(workspace, rows, topics, first, evidence),
     transfer: prepareTransfer(
       docs,
@@ -491,6 +493,7 @@ export function prepareGaps(
     sources: Parameters<typeof earlyChoice>[3] = [],
     frozen = covered,
   ) => {
+    const agenda = (initial ? first : back).agenda(frozen, refs, deny);
     const targets = (initial ? first : back).targets(frozen, refs, deny);
     const continuity = (initial ? atArrival : atReview)(frozen, refs, deny);
     const choice = (initial ? earlyChoice : lateChoice)(frozen, refs, deny, sources);
@@ -509,6 +512,6 @@ export function prepareGaps(
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
     const quantities = (initial ? first : back).quantities(covered, refs, deny);
     const opportunity = (initial ? opportunities?.first : opportunities?.back)?.(covered, refs);
-    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets };
+    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda };
   };
 }
