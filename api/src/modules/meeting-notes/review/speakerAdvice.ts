@@ -263,8 +263,9 @@ export async function adviseSpeaker(
       reason: c.reason ?? '原稿点名后由当前编号接话，请核对问题与回答。',
       caveat: '转写用字可能有误，也可能是他人代答。',
     }));
-  const proposedLeads = [...(result.leads ?? []), ...calls]
-    .flatMap((value) => {
+  const modelLeads = result.leads ?? [];
+  const proposedLeads = [...modelLeads, ...calls]
+    .flatMap((value, index) => {
       const parsed = lead.safeParse(value);
       if (!parsed.success) return [];
       const { name, role, refs, reason, caveat } = parsed.data;
@@ -273,8 +274,9 @@ export async function adviseSpeaker(
       if (name) {
         if (/说话人|发言人|会议室|洽谈室|视频中|speaker\s*\d/i.test(name)) return [];
         if (pool.some((p) => seen.has(p.id) && names(p).includes(name))) return [];
-        // 标签前缀可能是借用账号。只接受正文里实际出现的称呼。
+        // 模型自拟的姓名须在正文逐字出现。服务端点名规则已核对账号、简称与应答。
         if (
+          index < modelLeads.length &&
           !cited.some((q) =>
             q.text
               .replace(/^(?:.{1,72}?[（(]\d{1,3}:\d\d:\d\d[）)]\s*[:：]?|[^：:]{1,32}[:：])/u, '')

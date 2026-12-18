@@ -500,3 +500,56 @@ it('跨会已核账号进入第二轮并带出处进入终审，不直接升级�
       .every(([, args]) => args[8].includes('m-old')),
   ).toBe(true);
 });
+
+it('账号全名可由名字或花名点名及本人应答佐证，不要求已有档案', () => {
+  const find = (call: string, answer: string, label = '陈晓宁(小宁)') =>
+    speakerClues(
+      readIdentitySource(`主持人(00:01:01):\n${call}\n\n${label}(00:01:09):\n${answer}`),
+      label,
+      'p',
+      [],
+    );
+  for (const call of ['下午一起听一下，晓宁在的时候一块参加。', '小宁，你下午方便吗？']) {
+    expect(find(call, '我随时都在，联系我就行。')).toMatchObject([
+      { name: '陈晓宁', kind: 'dialogue', quotes: [{ text: call, target: false }, { target: true }] },
+    ]);
+  }
+  expect(find('昨天我问过晓宁了。', '我随时都在，联系我就行。')).toEqual([]);
+  expect(find('晓宁在吗？', '她今天不在，我帮她回复。')).toEqual([]);
+  expect(find('小宁在吗？', '我随时都在。', '会议室(小宁)')).toEqual([]);
+});
+
+it('点名与本人应答的原文可送终审，不允许模型凭简称补出其他姓', async () => {
+  const text = '主持人(00:00:01): 晓宁在吗？\n陈晓宁(小宁)(00:00:02): 我在，随时联系我。';
+  const f = setup(text, '陈晓宁(小宁)');
+  f.propose.mockResolvedValue(
+    JSON.stringify({
+      items: [],
+      leads: [{ name: '张晓宁', refs: [1, 2], reason: '点名', caveat: '可能代答' }],
+    }),
+  );
+  const r = await f.run({ ...input, sourceVersion: sourceHash(text) });
+  expect(r.leads.map((l) => l.name)).toEqual(['陈晓宁']);
+  expect(f.audit).toHaveBeenCalledOnce();
+});
+
+it('仅带花名的个人署名在没有候选时只作搜索提示', () => {
+  const label = '陈晓宁(小宁)';
+  const doc = readIdentitySource(label + '(00:00:02): 我先介绍今天的方案。');
+  expect(speakerClues(doc, label, 'p', [])).toEqual([]);
+  expect(speakerClues(doc, label, 'p', [], true)).toMatchObject([
+    { name: '陈晓宁', reason: expect.stringContaining('仅账号署名') },
+  ]);
+  const borrowed = readIdentitySource(label + '(00:00:02): 我让晓宁来介绍今天的方案。');
+  expect(speakerClues(borrowed, label, 'p', [], true)).toEqual([]);
+  expect(speakerClues(doc, '李晓宁(小宁)', 'p', [], true)).toEqual([]);
+});
+
+it('全名提问与紧邻作答复用了同一动词，排除转述和第三人代答', () => {
+  const find = (call: string, answer: string) => speakerClues(
+    readIdentitySource(`主持人(00:01:01): ${call}\n陈晓宁(小宁)(00:01:02): ${answer}`),
+    '陈晓宁(小宁)', 'p', []);
+  expect(find('陈晓宁那边问了吗？', '供应商昨天问了，对方已回复。')).toMatchObject([{ name: '陈晓宁' }]);
+  expect(find('陈晓宁那边问了吗？', '他昨天问了，我不清楚。')).toEqual([]);
+  expect(find('你知道陈晓宁问了吗？', '我刚问了供应商。')).toEqual([]);
+});

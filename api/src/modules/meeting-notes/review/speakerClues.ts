@@ -1,4 +1,5 @@
-import { dialogueClues } from './speakerDialogue.js';
+import { checkMentions } from './speakerRounds.js';
+import { dialogueClues, signedAccount } from './speakerDialogue.js';
 import { looksLikeFullName } from '../parse/nameNormalize.js';
 import type { readIdentitySource } from './identitySource.js';
 import { key, turnsFor } from './speakerRetrieval.js';
@@ -25,6 +26,7 @@ export function speakerClues(
   label: string,
   id: string,
   rows: Attendance[],
+  showAccountHint = false,
 ) {
   const turns = turnsFor(doc, label);
   const isTarget = (t: { speaker: string }) => key(t.speaker) === key(label);
@@ -91,7 +93,20 @@ export function speakerClues(
       continue;
     clues.push({ name: match[1], kind: 'handoff', quotes: [call, reply] });
   }
+  const { full, addresses, hasAlias } = signedAccount(label);
+  const conflict = addresses.length && checkMentions(turns.filter(isTarget), [addresses]).blocked.size;
   for (const c of dialogueClues(turns, label))
-    if (!clues.some((existing) => existing.name === c.name)) clues.push(c);
+    if (!(conflict && c.name === full) && !clues.some((existing) => existing.name === c.name)) clues.push(c);
+  // 仅供复核弹窗检索，不作为模型点名证据。
+  if (showAccountHint && !conflict && !clues.length) {
+    const quote = quotes.find((q) => q.target && q.text.trim());
+    if (quote && hasAlias && addresses.length)
+      clues.push({
+        name: full,
+        kind: 'dialogue',
+        reason: '仅账号署名，未核实使用人，请核对后再新建',
+        quotes: [quote],
+      });
+  }
   return clues;
 }

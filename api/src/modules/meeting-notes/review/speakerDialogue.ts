@@ -1,6 +1,6 @@
 import type { DatabaseAdapter } from '../types.js';
 import { readIdentitySource } from './identitySource.js';
-import { looksLikeFullName, pinyinKey, surnameOf } from '../parse/nameNormalize.js';
+import { givenNameOf, looksLikeFullName, pinyinKey, surnameOf } from '../parse/nameNormalize.js';
 import type { SpeakerClue } from './speakerClues.js';
 import { key, type turnsFor } from './speakerRetrieval.js';
 
@@ -13,28 +13,56 @@ export const titleOf = (s: string) => {
 };
 const roman = (s: string) => pinyinKey(s).replace(/\s/g, '').toLowerCase();
 
+export function signedAccount(label: string) {
+  const account = /^([\u4e00-\u9fa5]{2,4})(?:\(([\u4e00-\u9fa5]{2,4})\))?$/.exec(key(label));
+  const full = account?.[1] ?? '';
+  const addresses =
+    looksLikeFullName(full) &&
+    !/(?:总|老师|经理|会议室|团队|公司|主任|先生|女士|专家|主持人|发言人|用户|代表|同学|办公室|例会|助理|总监|教授)$/.test(
+      full,
+    )
+      ? [full, givenNameOf(full), account?.[2]].filter((n): n is string => !!n && n.length >= 2)
+      : [];
+  return { full, addresses, hasAlias: !!account?.[2] };
+}
+
 // 不把同一设备或账号下的所有说话人合并。每个候选都附原话，供人复核。
 export function dialogueClues(turns: Turns, label: string): SpeakerClue[] {
   const result: SpeakerClue[] = [];
   const target = key(label);
-  const add = (name: string, reason: string, indices: number[]) => {
+  const add = (name: string, reason: string, indices: number[], address = name) => {
     if (!name || result.some((c) => c.name === name)) return;
     const quotes = [...new Set(indices)]
       .sort((a, b) => a - b)
       .map((i) => {
         const t = turns[i];
-        const at = Math.max(0, t.text.indexOf(name) - 40);
+        const at = Math.max(0, t.text.indexOf(address) - 40);
         return { line: t.line, text: t.text.slice(at, at + 220), target: key(t.speaker) === target };
       });
-    if (quotes.some((q) => q.target) && quotes.some((q) => !q.target && q.text.includes(name)))
+    if (quotes.some((q) => q.target) && quotes.some((q) => !q.target && q.text.includes(address)))
       result.push({ kind: 'dialogue', name, reason, quotes });
   };
   const calls = new Map<string, number[]>();
   const room = label.match(/^(.+)-视频中发言人-\d+$/)?.[1];
+  // 全名只从个人账号读取，原话中的简称仅用于交叉核对。
+  const { full, addresses } = signedAccount(label);
   for (let i = 1; i < turns.length; i++) {
     const reply = turns[i],
       call = turns[i - 1];
     if (key(reply.speaker) !== target || key(call.speaker) === target || reply.line - call.line > 5) continue;
+    if (/^(?:好的?[，, ]*|嗯[，, ]*)?我(?:随时|在|可以|方便|来|说|负责|这边)/.test(reply.text.trim())) {
+      const address = addresses.find((n) =>
+        new RegExp(`(?:^|[，。！？,!?\\s])${n}[，, ]*(?:你|您|在吗|在的时候|方便吗|有空吗)`).test(call.text),
+      );
+      if (address) add(full, `账号姓名与点名“${address}”后的本人应答相符`, [i - 1, i], address);
+    }
+    if (addresses.length && call.text.startsWith(full)) {
+      const action = /^[^，。！？,!?]{0,8}(问|确认|联系|核对|提交|安排)了吗[？?]/.exec(call.text.slice(full.length))?.[1];
+      const answer = reply.text.slice(0, 24);
+      const at = action ? answer.indexOf(action + '了') : -1;
+      if (at >= 0 && !/他|她|代答|转述|不清楚|不知道/.test(answer.slice(0, at)))
+        add(full, '全名提问后，该账号紧接着回答了同一事项', [i - 1, i]);
+    }
     const title = titleOf(call.text);
     if (title) {
       const list = calls.get(title) ?? [];

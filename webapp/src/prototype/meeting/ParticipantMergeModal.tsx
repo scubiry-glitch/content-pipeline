@@ -163,7 +163,8 @@ export function ParticipantMergeModal({
 
   // 全局也没有这个名字 → 新建人物(用 filter 或参会人名)
   const createName = (filter.trim() || stripParen(participant.name)).trim();
-  const exactExists = candidates.some((p) => p.canonical_name === createName)
+  const recommended = participant.candidates?.some(c => c.person.canonicalName === createName);
+  const exactExists = recommended || candidates.some((p) => p.canonical_name === createName)
     || resolvedSource?.canonical_name === createName;
   async function handleCreate() {
     if (!createName) return;
@@ -391,7 +392,7 @@ export function ParticipantMergeModal({
           {globalMode && searchFailed && <div>花名册搜索失败，请稍后重试。</div>}
           {!(globalMode ? loadingGlobal || searchFailed : loadingPeople) && (globalMode || scopeId) && candidates.length === 0 && (
             <div style={{ padding: '24px 12px', color: 'var(--ink-3)', fontSize: 12.5 }}>
-              {globalMode ? '全局花名册没有匹配的人物。' : '该 scope 下暂无可合并的人物（或都已是当前参会者）。'}
+              {recommended ? '上方已有同名候选，请核对后确认。' : globalMode ? '全局花名册没有匹配的人物。' : '该 scope 下暂无可合并的人物（或都已是当前参会者）。'}
             </div>
           )}
           {candidates.map((p) => {

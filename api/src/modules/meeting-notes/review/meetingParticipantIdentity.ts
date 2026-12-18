@@ -276,7 +276,7 @@ export async function listMeetingParticipantReview(
       normalizedLabel: String(row.normalized_label),
       updatedAt: row.updated_at ?? null,
       sourceVersion: source?.hash ?? null,
-      clues: source && status === 'pending' ? speakerClues(source, row.raw_label, row.id, r.rows) : undefined,
+      clues: source && status === 'pending' ? speakerClues(source, row.raw_label, row.id, r.rows, !candidates.length) : undefined,
       sourceObservation: row.source_observation === true,
       canLearnAlias: !!source && !!aliasHeaderLine(source, row.raw_label),
       labelKind: (row.label_kind ?? 'unknown') as LabelKind,

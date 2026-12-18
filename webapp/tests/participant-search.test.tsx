@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { expect, it, vi, afterEach } from 'vitest';
 import { ParticipantReviewPanel } from '../src/prototype/meeting/_reviewPanels';
-import type { SpeakerClue } from '../src/api/meetingNotes';
+import type { ParticipantReviewCandidate, SpeakerClue } from '../src/api/meetingNotes';
 
 const api = vi.hoisted(() => ({
   getMeetingScopeBindings: vi.fn(async () => ({ items: [] })),
@@ -19,7 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
 });
-function panel(clues: SpeakerClue[]) {
+function panel(clues: SpeakerClue[], candidates: ParticipantReviewCandidate[] = []) {
   vi.useFakeTimers();
   const name = '会议室-视频中发言人-01';
   act(() => {
@@ -35,7 +35,7 @@ function panel(clues: SpeakerClue[]) {
             reviewed: false,
             rejected: false,
             canonicalName: null,
-            candidates: [],
+            candidates,
             clues,
           },
         }}
@@ -98,4 +98,24 @@ it('批量模型给出的档案名优先，保留跨会署名，职责不作为�
   expect(input().props.value).toBe('周平');
   await click('周明');
   expect(input().props.value).toBe('周明');
+});
+
+it('已有同名候选即使没有标为人物也不提示重复新建', async () => {
+  const { click, wait } = panel([], [{
+    person: { id: 'existing', canonicalName: '陈晓宁', aliases: [], role: null, org: null, personKind: null },
+    score: 1, reasons: ['规范名精确匹配'],
+  }]);
+  await click('确认');
+  await wait();
+  expect(JSON.stringify(view.toJSON())).toContain('确认是此人');
+  expect(JSON.stringify(view.toJSON())).not.toContain('新建为独立人物');
+});
+
+it('无档案时可从点名线索预填新建，等待用户确认', async () => {
+  const { click, wait, input } = panel([{ kind: 'dialogue', name: '陈晓宁', quotes: [] }]);
+  await click('确认');
+  await wait();
+  expect(input().props.value).toBe('陈晓宁');
+  expect(JSON.stringify(view.toJSON())).toContain('新建为独立人物');
+  expect(api.createPerson).not.toHaveBeenCalled();
 });
