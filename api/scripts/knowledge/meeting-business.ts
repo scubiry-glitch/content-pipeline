@@ -94,6 +94,7 @@ export async function auditBusiness(
     | 'commission-contrast'
     | 'relation-history'
     | 'clarify'
+    | 'unseen'
     | 'feedback-free'
     | 'reference-sources'
     | 'activity-replay'
@@ -207,7 +208,7 @@ export async function auditBusiness(
   const banned = (s: { name: string; kind: string }) =>
     blocked.some((x) => x.role === s.kind && norm(x.name) === norm(s.name));
   for (const s of scopes) if (banned(s)) s.status = 'blocked';
-  const blind = methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
+  const blind = methodsOnly === 'unseen' || methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
   if (blind && !validation) throw Error('feedback-free replay requires validation');
   const loadFeedback = async () => readReplayFeedback(db, ws);
   const { refs, deny, hasEvents } = blind
@@ -253,7 +254,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'unseen', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -363,14 +364,25 @@ export async function auditBusiness(
     }
     if (blind) {
       const { feedbackFreeReport } = await import('./meeting-feedback-free.js');
-      return feedbackFreeReport({
+      const args = {
         workspace: ws, base,
         docs: input.map(m => ({ id: m.id, workspace: ws, when: m.ingestedAt ?? '', family: family(m) })),
         catalog: scopes.map(s => ({ ...s, workspace: ws })),
-      }, async () => {
+      };
+      const load = async () => {
         const { readSources } = await import('./meeting-reference-sources.js');
         return { ...await loadFeedback(), sources: await readSources(db, ws, ids) };
-      });
+      };
+      if (methodsOnly === 'unseen') {
+        const { unseenReport } = await import('./meeting-unseen.js');
+        const allFamilies = await familiesForReplay(db, ws, all);
+        const before = all.map(m => ({
+          id: m.id, workspace: ws, when: m.ingestedAt ?? '', family: allFamilies.get(m.id),
+        }));
+        const docs = args.docs.map(d => ({ ...d, family: allFamilies.get(d.id) }));
+        return unseenReport({ ...args, docs }, load, before);
+      }
+      return feedbackFreeReport(args, load);
     }
     if (methodsOnly === 'reference-sources') {
       if (!validation) throw Error('source audit requires validation');

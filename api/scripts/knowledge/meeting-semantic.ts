@@ -297,6 +297,7 @@ async function main() {
       ['--relation-history', 'relation-history'],
       ['--clarify', 'clarify'],
       ['--feedback-free', 'feedback-free'],
+      ['--unseen', 'unseen'],
       ['--reference-sources', 'reference-sources'],
       ['--activity-replay', 'activity-replay'],
       ['--activity-memory', 'activity-memory'],
