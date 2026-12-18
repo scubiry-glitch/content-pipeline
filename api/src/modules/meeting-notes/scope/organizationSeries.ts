@@ -1,6 +1,6 @@
 import { matchesAction } from '../runs/staged/actionVersion.js';
 import type { StageRelation, StageEndpoint } from '../../content-library/index.js';
-import { activityLocator } from './activityTurns.js';
+import { activityLocator, activityText } from './activityTurns.js';
 import { eligibleSubject } from './scopeDiscovery.js';
 import type { MeetingClue } from './subjectGrowth.js';
 import type { SuggestDb } from './suggestRepository.js';
@@ -94,7 +94,8 @@ export function organizationSeries(
     );
     if (!local.length) continue;
     const text = m.text.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
-    const body = norm(text)
+    const allLines = norm(text).split(/[。!?;\n]/);
+    const body = norm(activityText(m.text))
       .split(/[。!?;\n]/)
       .map((t) => t.trim());
     const visible = activityLocator(m.text);
@@ -153,7 +154,7 @@ export function organizationSeries(
       );
       if (
         new Set(lines.filter((t) => !veto.test(t) && eligibleSubject(n, t, t))).size < 2 ||
-        body.some((t) => t.includes(n) && revoked.test(t))
+        allLines.some((t) => t.includes(n) && revoked.test(t))
       )
         continue;
       const hit = locate(f.quote, f.turns);

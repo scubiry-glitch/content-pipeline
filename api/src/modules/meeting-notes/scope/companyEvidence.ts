@@ -2,7 +2,7 @@ import { companyTurns, independentCompanies } from './companyRecurrence.js';
 import type { StageEndpoint, StageRelation } from '../../content-library/index.js';
 import type { MeetingClue } from './subjectGrowth.js';
 import { eligibleSubject } from './scopeDiscovery.js';
-import { activityLocator } from './activityTurns.js';
+import { activityLocator, activityText } from './activityTurns.js';
 
 type Run = { workspace: string; meeting: string; at: string; runId?: string; title?: string };
 export type CompanyEvidence = {
@@ -67,7 +67,8 @@ export function companyEvidence(
     });
     const identities = local.map((e) => ({ entity: e.entity, name: norm(e.name), type: e.entityType }));
     const text = m.text.replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ');
-    const body = norm(text)
+    const allLines = norm(text).split(/[。!?;\n]/);
+    const body = norm(activityText(m.text))
       .split(/[。!?;\n]/)
       .map((t) => t.trim());
     let locate: ReturnType<typeof activityLocator> | undefined;
@@ -89,7 +90,7 @@ export function companyEvidence(
       const ok =
         statements.length >= 1 &&
         !veto.test(title) &&
-        !lines.some((t) => /不参与|不涉及|终止合作|不再合作|退出合作/.test(t));
+        !allLines.some((t) => t.includes(n) && /不参与|不涉及|终止合作|不再合作|退出合作/.test(t));
       const item: CompanyEvidence = {
         workspace,
         meeting: m.id,

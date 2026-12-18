@@ -39,7 +39,7 @@ function supported(doc: MeetingClue, original: string, scope: Scope, catalog: Sc
     return false;
   const witnesses = new Set<string>();
   const turns = new Set<number>();
-  for (const turn of buildStage0({ content: text }).turns) {
+  for (const turn of visibleActivityTurns(doc.text, buildStage0({ content: doc.text }).turns)) {
     for (const part of norm(turn.text).split(/[。!?;\n]/)) {
       if (!part.includes(name)) continue;
       if (veto.test(part)) return false;

@@ -1,4 +1,4 @@
-import { sourceLocator } from './actionSources.js';
+import { sourceLocator, speechParts } from './actionSources.js';
 import { buildStage0, type Stage0Turn } from '../runs/staged/stage0.js';
 
 function uniqueTurns(turns: Stage0Turn[]) {
@@ -9,7 +9,7 @@ function uniqueTurns(turns: Stage0Turn[]) {
 
 // Hidden paragraphs can shift all later ordinals. Always return the original
 // numbered turn. A relocated quote alone cannot establish visibility.
-export function visibleActivityTurns(content: string, turns: Stage0Turn[]) {
+function unhidden(content: string, turns: Stage0Turn[]) {
   if (!content.includes('<!--')) return turns;
   const body = content.replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ');
   const visible = buildStage0({ content: body }).turns;
@@ -22,6 +22,35 @@ export function visibleActivityTurns(content: string, turns: Stage0Turn[]) {
     const start = content.indexOf(text);
     return start >= 0 && start === content.lastIndexOf(text) && body.includes(text);
   });
+}
+
+// Keep one record per original turn. Multiple voices in one paragraph
+// cannot count as two turns. Rebase offsets without changing Stage's input.
+export function visibleActivityTurns(content: string, turns: Stage0Turn[]): Stage0Turn[] {
+  return unhidden(content, turns).flatMap((t) => {
+    if (!t.speechSpans) return [t];
+    if (!t.speechSpans.length) return [];
+    const parts = speechParts(t);
+    let offset = 0;
+    const speechSpans = t.speechSpans.map(({ speaker }, i) => {
+      const from = offset,
+        to = from + parts[i].length;
+      offset = to + 1;
+      return { speaker, from, to };
+    });
+    return [{ ...t, text: parts.join('\n'), speechSpans }];
+  });
+}
+
+// Positive statements use the voice section when marked. Rejections
+// anywhere in the document still veto the proposed relationship.
+export function activityText(content: string) {
+  const turns = buildStage0({ content }).turns;
+  if (turns.some((t) => t.speechSpans))
+    return visibleActivityTurns(content, turns)
+      .map((t) => t.text)
+      .join('\n');
+  return content.replace(/<!--[\s\S]*?(?:-->|$)/gu, ' ');
 }
 
 export function activityLocator(content: string): ReturnType<typeof sourceLocator> {

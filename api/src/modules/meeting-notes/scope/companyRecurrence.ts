@@ -1,5 +1,5 @@
 import { buildStage0 } from '../runs/staged/stage0.js';
-import { sourceLocator } from './actionSources.js';
+import { activityLocator, visibleActivityTurns } from './activityTurns.js';
 import type { CompanyEvidence } from './companyEvidence.js';
 import { tokenized } from './projectAgenda.js';
 import { generic } from './scopeEvidence.js';
@@ -15,8 +15,8 @@ export function companyTurns(text: string, veto: RegExp) {
   const visible = text.split(comments).map(compact);
   const allowed = (s: string) =>
     !hidden.length || (!hidden.some((h) => h.includes(s)) && visible.some((v) => v.includes(s)));
-  const locate = sourceLocator(text);
-  const turns = buildStage0({ content: text }).turns;
+  const locate = activityLocator(text);
+  const turns = visibleActivityTurns(text, buildStage0({ content: text }).turns);
   return (name: string, quote: string, points: number[], statements: string[]) => {
     const hit = locate(quote, points);
     if (

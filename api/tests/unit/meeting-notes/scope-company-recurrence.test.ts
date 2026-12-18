@@ -1,3 +1,8 @@
+import {
+  activityLocator,
+  visibleActivityTurns,
+} from '../../../src/modules/meeting-notes/scope/activityTurns.js';
+import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { it, expect } from 'vitest';
 import { companyEvidence } from '../../../src/modules/meeting-notes/scope/companyEvidence.js';
 import {
@@ -223,4 +228,48 @@ it('rejects a clipped example even when an identical quote appears in another tu
     q = x.facts[0].quote;
   d.text = d.text.replace(q, '例如' + q) + '\n\n' + q;
   expect(x.grow()).toEqual([]);
+});
+
+const summary = '星港制造今天确认采购计划。';
+const spoken = '星港制造今天签了设备清单。';
+const second = '明天我来核对维修预算。';
+function mixedTranscript() {
+  return [
+    'Get达人',
+    '📑 智能总结',
+    summary,
+    '原文',
+    '🟢 说话人1 [00:00:03] ' + spoken + '\n🟣 说话人2 [00:00:12] ' + second,
+  ].join('\n\n');
+}
+
+it('keeps the original anchor and confines each quote and its context to one recorded voice', () => {
+  const text = mixedTranscript();
+  const stage = buildStage0({ content: text });
+  const turns = visibleActivityTurns(text, stage.turns);
+  expect(turns.map((t) => t.n)).toEqual([5]);
+  expect(turns[0].text.trim()).toBe(spoken + '\n' + second);
+  expect(stage.turns[4].text).toContain('说话人2');
+  const locate = activityLocator(text);
+  expect(locate(summary, [3])).toBeUndefined();
+  expect(locate(spoken, [5])).toEqual({ turn: 5, context: spoken });
+  expect(locate(second, [5])).toEqual({ turn: 5, context: second });
+  expect(locate(spoken + second, [5])).toBeUndefined();
+  expect(locate(stage.turns[4].text, [5])).toBeUndefined();
+  expect(locate(spoken, [1])).toBeUndefined();
+  expect(visibleActivityTurns(spoken, buildStage0({ content: spoken }).turns)).toHaveLength(1);
+});
+
+it('refuses an AI summary as either an original company quote or the independent second turn', () => {
+  const x = fixture('星港制造');
+  x.docs[2].text = mixedTranscript();
+  const point = (quote: string, n: number) => {
+    for (const row of [x.facts[2], x.ends[2]]) Object.assign(row, { quote, turns: [n] });
+  };
+  point(summary, 3);
+  expect(x.grow()).toEqual([]);
+  point(spoken, 5);
+  expect(x.grow()).toEqual([]);
+  x.docs[2].text += '\n\n🟢 说话人1 [00:00:28] 星港制造已经付了预付款。';
+  expect(x.grow()).toMatchObject([{ meetings: ['1', '2', '3'] }]);
 });
