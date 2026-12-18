@@ -1,3 +1,4 @@
+import { ScopeEvidence } from './ScopeEvidence';
 import { ReviewQueues } from './ReviewQueues';
 import { ScopeFollow } from './ScopeFollow';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -218,11 +219,7 @@ export function ReviewPanel({ id, onChange, inline = false }: { id: string; onCh
                         {inline ? <MonoMeta>自动建议 · 第 {o.rank} 位</MonoMeta> : <small>自动建议 · 第 {o.rank} 位 · 待核实</small>}
                       </div>
                       <p>{o.reasons.join('、')}</p>
-                      {o.sources.map((source, i) => (
-                        <Link key={source} to={meetingTranscriptTurnLink(source)}>
-                          {source === id ? '本场原文' : '关联会议 ' + (i + 1)}
-                        </Link>
-                      ))}
+                      <ScopeEvidence id={id} sources={o.sources.map(meetingId => ({ meetingId }))} />
                       {data.allowedActions.some((a) => a.kind === kind && a.action === 'assign') && (
                         <div>
                           <button data-action="accept" onClick={() => perform({ kind, action: 'assign' }, o.scopeId, o.name)}>
@@ -240,14 +237,7 @@ export function ReviewPanel({ id, onChange, inline = false }: { id: string; onCh
                           : <small>自动建议 · 第 {s.rank} 位 · 排序分 {s.score.toFixed(2)} · 待核实</small>}
                       </div>
                       <p>{s.reasons.map((r) => r.text).join('、') || '缺少可核实的理由'}</p>
-                      {data.evidence
-                        .filter((e) => s.evidenceIds.includes(e.id))
-                        .map((e, i) => (
-                          <Link key={e.id} to={meetingTranscriptTurnLink(e.meetingId, e.anchors[0])}>
-                            {e.excerpt ?? (e.meetingId === id ? '本场原文' : '关联会议 ' + (i + 1))}
-                            {!e.anchors.length ? '（无精确引文）' : ''}
-                          </Link>
-                        ))}
+                      <ScopeEvidence id={id} sources={data.evidence.filter(e => s.evidenceIds.includes(e.id))} />
                       <div>{controls(kind, s.id)}</div>
                     </article>
                   ))}

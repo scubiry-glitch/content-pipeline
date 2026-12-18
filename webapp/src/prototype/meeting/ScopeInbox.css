@@ -151,3 +151,22 @@
 .sr-dialog .library-review .review-list {
   max-height: none;
 }
+.sr-sources {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.sr-sources summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 5px 0;
+}
+.sr-sources > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 4px 0;
+}
+.sr-sources a {
+  padding: 6px 0;
+  white-space: nowrap;
+}

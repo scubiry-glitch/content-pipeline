@@ -129,3 +129,32 @@ it('单场同时展示已锁定的归属、待核实建议和暂缓状态', asyn
   }
   await view.close();
 });
+
+it('共同参会人的来源按会议去重折叠，保留本场原文与有定位的引文', async () => {
+  api.scopeReview.mockResolvedValue({
+    meta: { display_state: 'ok' },
+    data: {
+      meeting: { title: '周会' }, analysis: { state: 'succeeded' }, reviewVersion: 'v3',
+      allowedActions: [], bindings: [], conflicts: [], deferredKinds: ['client'],
+      suggestions: [{
+        kind: 'project', id: 's', name: '试制', rank: 1, score: 0.75,
+        reasons: [{ signal: 'people', text: '共同参会人' }], evidenceIds: ['a','b','c','d','e'],
+      }],
+      evidence: [
+        { id: 'a', meetingId: 'other', anchors: [] },
+        { id: 'b', meetingId: 'other', anchors: [] },
+        { id: 'c', meetingId: 'second', anchors: [] },
+        { id: 'd', meetingId: 'm', anchors: [] },
+        { id: 'e', meetingId: 'm', anchors: [0], excerpt: '保留精确引文' },
+      ],
+    },
+  });
+  const view = await render(<ScopeInbox id="m" />);
+  expect(view.text()).not.toContain('无精确引文');
+  expect(view.text()).toContain('关联会议 · 2 场');
+  expect(view.text()).toContain('本场原文');
+  expect(view.text()).toContain('保留精确引文');
+  expect(view.text()).toContain('turn=0');
+  expect(view.text().match(/\/meeting\/other\//g)).toHaveLength(1);
+  await view.close();
+});
