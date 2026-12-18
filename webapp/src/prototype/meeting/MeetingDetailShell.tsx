@@ -3,7 +3,7 @@
 // 真正内容由子路由 VariantEditorial / VariantThreads / VariantReview 提供
 
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
-import { NavLink, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { NavLink, Outlet, useMatch, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Icon, MonoMeta, Chip } from './_atoms';
 import { knowledgeReturn } from '../../shared/knowledgeReturn';
 import { followUpReturn } from '../../apps/meeting/today/followUpLinks';
@@ -77,6 +77,8 @@ export function MeetingDetailShell() {
   const navigate = useNavigate();
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
+  const reading = useMatch('/meeting/:id/a');
+  const mobileReading = isMobile && !!reading;
   const viewCache = useViewCache();
 
   const [params] = useSearchParams();
@@ -316,7 +318,7 @@ export function MeetingDetailShell() {
             {!isMobile && (back ? '返回' + back.label : '会议库')}
           </button>
 
-          <div className="mn-detail-name">
+          <div className="mn-detail-name" role={mobileReading ? 'heading' : undefined} aria-level={mobileReading ? 1 : undefined}>
             {apiState === 'loading' ? (
               <ContentSkeleton variant="inline" label="正在读取会议标题…" />
             ) : editingTitle ? (
@@ -393,7 +395,8 @@ export function MeetingDetailShell() {
                 <div style={{
                   fontFamily: 'var(--serif)', fontWeight: 600,
                   fontSize: isMobile ? 17 : 19,
-                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                  ...(mobileReading ? { whiteSpace: 'normal', overflowWrap: 'anywhere' as const, lineHeight: 1.4 }
+                    : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
                   maxWidth: '100%',
                 }}>
                   {effectiveTitle}
@@ -442,8 +445,11 @@ export function MeetingDetailShell() {
           </div>
         </div>
         {apiDetail?.analysis?.meetingId === id && apiDetail.analysis.sameAs?.canonicalMeetingId && (
-          <p>此记录还有同场会议资料。<NavLink to={'/meeting/' + encodeURIComponent(apiDetail.analysis.sameAs.canonicalMeetingId) + '/a' + returnTo}>
-            {apiDetail.analysis.sameAs.canonicalTitle || '查看主记录'}
+          <p style={mobileReading ? { margin: '6px 0 0', fontSize: 13, color: 'var(--accent)' } : undefined}>
+            {!mobileReading && '此记录还有同场会议资料。'}
+            <NavLink to={'/meeting/' + encodeURIComponent(apiDetail.analysis.sameAs.canonicalMeetingId) + '/a' + returnTo}
+              title={apiDetail.analysis.sameAs.canonicalTitle || undefined}>
+            {mobileReading ? '查看同场资料 →' : apiDetail.analysis.sameAs.canonicalTitle || '查看主记录'}
           </NavLink></p>
         )}
         {apiDetail?.analysis?.attendanceNote && !apiDetail.analysis.participants?.length && (

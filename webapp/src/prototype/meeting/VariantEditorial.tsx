@@ -288,6 +288,12 @@ export function VariantEditorial() {
   // Shell 已经统一拉了 detail —— 这里直接消费，避免重复 fetch（dev 下 StrictMode + 4 处 fetch 共 8 次）
   const { detail: shellDetail, state: shellDetailState } = useMeetingDetail();
 
+  const titleInBar = isMobile && !!shellTitle && !shellDetail?.shared && !forceMock;
+  const meta = [
+    titleInBar ? null : apiMeta?.date?.slice(0, 10),
+    apiMeta?.participants.length ? `${apiMeta.participants.length} 人参会` : null,
+  ].filter(Boolean).join(' · ');
+
   // 同步 Shell 的 detail 到本组件 state
   useEffect(() => {
     if (forceMock) {
@@ -456,18 +462,15 @@ export function VariantEditorial() {
         flex: 1, minWidth: 0, overflowY: 'auto', position: 'relative', overflowWrap: 'anywhere',
         padding: isMobile ? '16px 16px 40px' : '30px clamp(24px, 4vw, 56px) 64px',
       }}>
-        <header style={{ maxWidth: 760, marginBottom: isMobile ? 18 : 26 }}>
-          <h1 style={{
+        {(!titleInBar || meta) && <header style={{ maxWidth: 760, marginBottom: isMobile ? 14 : 26 }}>
+          {!titleInBar && <h1 style={{
             fontFamily: 'var(--serif)', fontWeight: 600, fontSize: isMobile ? 21 : 'clamp(24px, 2.5vw, 34px)',
             lineHeight: 1.35, letterSpacing: '-0.015em', margin: 0,
-          }}>{displayTitle}</h1>
-          <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 8 }}>
-            {forceMock ? <>{MEETING.date} · {MEETING.duration} · {MEETING.room} <MockBadge /></> : (
-              [apiMeta?.date?.slice(0, 10), apiMeta?.participants.length ? `${apiMeta.participants.length} 人参会` : null]
-                .filter(Boolean).join(' · ')
-            )}
+          }}>{displayTitle}</h1>}
+          <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: titleInBar ? 0 : 8 }}>
+            {forceMock ? <>{MEETING.date} · {MEETING.duration} · {MEETING.room} <MockBadge /></> : meta}
           </div>
-        </header>
+        </header>}
 
         {/* Dimension content */}
         {dim === 'topics' && (
