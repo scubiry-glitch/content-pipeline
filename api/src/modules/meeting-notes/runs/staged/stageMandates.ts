@@ -1,3 +1,4 @@
+import { evidenceSentence } from './stageFactWork.js';
 import { stagedOwnerFilter } from './runOwner.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -30,12 +31,17 @@ export const mandateSchema = z
     project: label.nullish(),
     provider: label.nullish(),
     recipient: label.nullish(),
+    commissioner: label.optional(),
+    commissionCue: label.optional(),
     context: contextSchema.optional(),
   })
   .strict()
   .refine(
     (m) =>
-      (m.project || m.provider || m.recipient || m.context) &&
+      (m.project || m.provider || m.recipient || m.context || m.commissioner) &&
+      !!m.commissioner === !!m.commissionCue &&
+      (!m.commissioner ||
+        (!m.context && ![m.provider, m.project].some((v) => normalized(v) === normalized(m.commissioner)))) &&
       (!m.provider || m.provider !== m.recipient) &&
       (!m.context ||
         ![m.provider, m.project].some((v) => normalized(v) === normalized(m.context?.commissioner.value))),
@@ -57,12 +63,14 @@ const item = z
     project: span.optional(),
     provider: span.optional(),
     recipient: span.optional(),
+    commissioner: span.optional(),
+    commissionCue: span.optional(),
     context: z.object({ commissioner: mark, objective: mark, acceptance: mark }).strict().optional(),
   })
   .strict();
 const schema = z
   .object({
-    version: z.union([z.literal(1), z.literal(2)]),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     source: z.string().length(64),
     items: z.array(item),
   })
@@ -139,6 +147,32 @@ function draft(
     if (!range) return;
     result[key] = range;
   }
+  if (m.commissioner) {
+    const sentence = evidenceSentence(turn(stage, m.turn), m.quote, true);
+    const party = locate(m.quote, m.commissioner),
+      cue = locate(m.quote, m.commissionCue);
+    if (
+      !sentence ||
+      /举例|比如|例如|仅提及|备选|无关/u.test(sentence) ||
+      /[，,；;]/u.test(m.quote) ||
+      !party ||
+      !cue ||
+      party[1] > cue[0] ||
+      cue[1] > deliverable[0]
+    )
+      return;
+    // A model may select only “委托” inside “接受委托”. Check the whole
+    // direction between the party and product, not just the chosen cue.
+    if (
+      !/\p{L}/u.test(m.commissionCue!) ||
+      /受托|接受委托|受.{0,16}委托|收到|签收|承接|接到|获委托|被委托/u.test(
+        m.quote.slice(party[1], deliverable[0]),
+      )
+    )
+      return;
+    result.commissioner = party;
+    result.commissionCue = cue;
+  }
   if (m.context) {
     const marks = contextOffsets(stage, m.context, m.deliverable);
     if (!marks) return;
@@ -147,17 +181,49 @@ function draft(
   return result;
 }
 
+type Action = Skeleton['decisions'][number] | Skeleton['commitments'][number];
+// Similar wording is common for two orders in a single speech turn. Split
+// only if both actions and both proofs have distinct original positions.
+export function separateOrders(stage: Stage, a: Action, b: Action) {
+  const x = a.mandate,
+    y = b.mandate;
+  if (!x || !y) return false;
+  const roles = (m: Mention) =>
+    [m.deliverable, m.commissioner ?? m.context?.commissioner.value, m.project, m.provider, m.recipient].map(
+      normalized,
+    );
+  const second = roles(y);
+  if (!roles(x).some((v, i) => v && second[i] && v !== second[i])) return false;
+  const p = draft(stage, a, x),
+    q = draft(stage, b, y);
+  if (!p || !q) return false;
+  return (
+    (p.anchor !== q.anchor || p.action[1] <= q.action[0] || q.action[1] <= p.action[0]) &&
+    (p.turn !== q.turn || p.proof[1] <= q.proof[0] || q.proof[1] <= p.proof[0])
+  );
+}
+
 // Strip before Stage 4 repair and later LLM calls. Never move a mandate to a repaired quotation.
 export function takeMandates(stage: Stage, sk: Skeleton) {
   const entries: Draft[] = [];
-  for (const n of [...sk.decisions, ...sk.commitments]) {
+  const actions = [...sk.decisions, ...sk.commitments];
+  for (const n of actions) {
     const m = n.mandate;
     delete n.mandate;
     if (!m) continue;
     const checked = mandateSchema.safeParse(m);
     if (!checked.success) continue;
     const result = draft(stage, n, checked.data);
-    if (result) entries.push(result);
+    if (!result) continue;
+    if (
+      m.commissioner &&
+      actions.some((other) => other !== n && other.quote?.includes(m.deliverable)) &&
+      (result.anchor !== result.turn ||
+        result.proof[0] < result.action[0] ||
+        result.proof[1] > result.action[1])
+    )
+      continue;
+    entries.push(result);
   }
   return entries;
 }
@@ -186,18 +252,24 @@ export function snapshotMandates(
       continue;
     items.push({ ...d, node: hash([ctx.workspace, ctx.meeting, saved.type + ':' + saved.id]) });
   }
-  if (!items.some((i) => i.context)) return { version: 1, source: source(ctx, stage), items };
+  const version = items.some((i) => i.commissioner) ? 3 : items.some((i) => i.context) ? 2 : 1;
+  if (version === 1) return { version: 1, source: source(ctx, stage), items };
   // Parsing canonicalizes object keys before hashing, including after a jsonb round trip.
   const ordered = items.map((i) => item.parse(i));
-  return { version: 2, source: hash([source(ctx, stage), ordered]), items: ordered };
+  return { version, source: hash([source(ctx, stage), ordered]), items: ordered };
 }
 function verifiedItems(ctx: Identity, stage: Stage, raw: unknown) {
   const parsed = schema.safeParse(raw);
   if (!ctx.workspace || !ctx.meeting || !parsed.success) return;
-  const extended = parsed.data.items.some((i) => i.context);
-  if (extended !== (parsed.data.version === 2)) return;
+  const items = parsed.data.items;
+  const version = items.some((i) => i.commissioner || i.commissionCue)
+    ? 3
+    : items.some((i) => i.context)
+      ? 2
+      : 1;
+  if (version !== parsed.data.version) return;
   const fingerprint = source(ctx, stage);
-  if (parsed.data.source !== (extended ? hash([fingerprint, parsed.data.items]) : fingerprint)) return;
+  if (parsed.data.source !== (version !== 1 ? hash([fingerprint, parsed.data.items]) : fingerprint)) return;
   return parsed.data.items;
 }
 
@@ -209,7 +281,7 @@ export function conditionalItems(ctx: Identity, stage: Stage, raw: unknown) {
   const items = verifiedItems(ctx, stage, raw);
   if (!items) return;
   for (const d of items) {
-    if (!d.context) continue;
+    if (!d.context && !d.commissioner) continue;
     const quote = slice(turn(stage, d.turn), d.proof);
     const name = quote && slice(quote, d.deliverable);
     if (!name) return;
@@ -223,6 +295,7 @@ export function restoreMandates(
   stage: Stage,
   raw: unknown,
   nodes: { key: string; originalAction?: boolean; quote?: string }[],
+  visible?: ReadonlySet<number>,
 ) {
   const items = verifiedItems(ctx, stage, raw);
   if (!items) return [];
@@ -230,12 +303,26 @@ export function restoreMandates(
     nodes.filter((n) => n.originalAction).map((n) => [hash([ctx.workspace, ctx.meeting, n.key]), n]),
   );
   return items.flatMap((d) => {
+    if (
+      visible &&
+      (!visible.has(d.anchor) ||
+        !visible.has(d.turn) ||
+        (d.context && Object.values(d.context).some((mark) => !visible.has(mark.turn))))
+    )
+      return [];
     const node = active.get(d.node);
     if (!node?.quote || node.quote !== slice(turn(stage, d.anchor), d.action)) return [];
     const quote = slice(turn(stage, d.turn), d.proof);
     if (!quote) return [];
     const fields: Record<string, string> = {};
-    for (const k of ['deliverable', 'project', 'provider', 'recipient'] as const) {
+    for (const k of [
+      'deliverable',
+      'project',
+      'provider',
+      'recipient',
+      'commissioner',
+      'commissionCue',
+    ] as const) {
       if (!d[k]) continue;
       const value = slice(quote, d[k]);
       if (!value) return [];
@@ -250,7 +337,11 @@ export function restoreMandates(
 }
 
 export async function storeMandates(
-  db: DatabaseAdapter, ctx: Identity, runId: string, data: Snapshot, actionVersions?: string[],
+  db: DatabaseAdapter,
+  ctx: Identity,
+  runId: string,
+  data: Snapshot,
+  actionVersions?: string[],
 ) {
   if (!ctx.workspace || !ctx.meeting || !runId) return false;
   const owner = stagedOwnerFilter(6);
@@ -263,8 +354,13 @@ export async function storeMandates(
  AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE AND a.confidentiality IN ('public','internal')
  AND a.metadata->>'archived' IS DISTINCT FROM 'true') RETURNING r.id`,
     [
-      ctx.workspace, ctx.meeting, runId, JSON.stringify(schema.parse(data)),
-      actionVersions ? JSON.stringify(z.array(z.string().regex(/^[0-9a-f]{64}$/)).parse(actionVersions)) : null,
+      ctx.workspace,
+      ctx.meeting,
+      runId,
+      JSON.stringify(schema.parse(data)),
+      actionVersions
+        ? JSON.stringify(z.array(z.string().regex(/^[0-9a-f]{64}$/)).parse(actionVersions))
+        : null,
       ...owner.args,
     ],
   );

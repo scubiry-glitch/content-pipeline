@@ -489,3 +489,134 @@ it('keeps first assignment separate from backfill when the directory or the name
   ]);
   expect(await replay(earlier, '0', '1')).toEqual([['1'], ['1', '2', '3']]);
 });
+
+function order(f: (typeof examples)[number]) {
+  return {
+    turn: 3,
+    quote: f.mandate.context.commissioner.quote,
+    deliverable: f.mandate.deliverable,
+    commissioner: issuer,
+    commissionCue: '委托',
+  };
+}
+it('retains a named commissioner without inventing acceptance, a recipient or a project', async () => {
+  const idx: DeliveryIndex = new Map();
+  for (const f of examples.slice(0, 2)) {
+    const { proofIndex, restore, saved, prompt } = await freeze(f, order(f));
+    expect(prompt).toContain('commissionCue');
+    expect(saved.version).toBe(3);
+    expect(JSON.stringify(saved)).not.toContain(issuer);
+    expect(restore()[0]).toMatchObject(order(f));
+    const copy = structuredClone(saved);
+    copy.items[0].commissioner![1]--;
+    expect(restore(copy)).toEqual([]);
+    expect(restore({ ...saved, version: 1 })).toEqual([]);
+    expect(proofIndex.get(f.id)).toMatchObject({
+      clients: [issuer],
+      projects: [],
+      proofs: [{ commissioner: issuer, explicitOnly: true }],
+    });
+    for (const [id, d] of proofIndex) idx.set(id, d);
+  }
+  const docs = examples
+    .slice(0, 2)
+    .map((f) => ({ id: f.id, title: '例会', ingestedAt: f.id, text: f.content, date: null, names: [] }));
+  const tags = (p = policy) => planTags(docs, [], [], [], new Map(), undefined, idx, p);
+  expect(tags()).toEqual([expect.objectContaining({ kind: 'client', name: issuer, meetings: ['1', '2'] })]);
+  expect(tags({ ...policy, families: new Map([['2', '1']]) })).toEqual([]);
+  expect(tags({ ...policy, reservations: [{ name: issuer, owner: null, person: true }] })).toEqual([]);
+  const client = { id: 'client', kind: 'client' as const, name: issuer, status: 'active' };
+  const resolve = (deny = new Set<string>()) =>
+    planTags(docs.slice(0, 1), [], [client], [], new Map(), undefined, idx, { ...policy, deny });
+  expect(resolve()).toEqual([
+    expect.objectContaining({ kind: 'client', name: issuer, id: 'client', meetings: ['1'] }),
+  ]);
+  expect(resolve(new Set(['1:client']))).toEqual([]);
+});
+it('rejects partial role swaps, ungrounded cues, hidden orders and cherry-picked clauses', async () => {
+  const f = examples[0],
+    m = order(f);
+  for (const patch of [
+    { commissionCue: undefined },
+    { commissionCue: '要求' },
+    { commissioner: '水位图板' },
+    { provider: issuer },
+    { project: issuer },
+    { commissionCue: issuer },
+    { context: f.mandate.context },
+  ]) {
+    expect((await freeze(f, { ...m, ...patch })).saved.items).toEqual([]);
+  }
+  for (const cue of ['受托', '接受委托', '收到', '签收']) {
+    const quote = m.quote.replace('委托', cue);
+    const changed = { ...f, content: f.content.replace(m.quote, quote) };
+    expect((await freeze(changed, { ...m, quote, commissionCue: cue })).proofIndex.size).toBe(0);
+  }
+  for (const line of [
+    '如果' + m.quote + '，再讨论',
+    m.quote + '，后来撤回',
+    '仅举例' + m.quote,
+    '<!--\n\n' + m.quote + '\n\n-->',
+  ]) {
+    const g = { ...f, content: f.content.replace(m.quote, line) };
+    const value = line.startsWith('<!--') ? { ...m, turn: 4 } : m;
+    expect((await freeze(g, value, 7)).proofIndex.size).toBe(0);
+  }
+});
+it('keeps parallel orders with similar actions apart and suppresses conflicting readings of one action', async () => {
+  const quotes = ['青鸟社委托制作东馆水位图板', '鹭岛社委托制作西馆水位图板'];
+  const content = quotes.join('，') + '。';
+  const stage0 = buildStage0({ content });
+  const commitments = quotes.map((quote, i) => ({
+    localId: 'C' + (i + 1),
+    text: '本周五前制作并交付' + quote.slice(-6),
+    quote,
+    anchorTurns: [1],
+    mandate: {
+      turn: 1,
+      quote,
+      commissioner: quote.slice(0, 3),
+      commissionCue: '委托',
+      deliverable: quote.slice(-6),
+    },
+  }));
+  const run = async (items: typeof commitments) => {
+    const completeWithSystem = vi.fn().mockResolvedValue(JSON.stringify({ commitments: items }));
+    return runStage1({ llm: { completeWithSystem, complete: vi.fn() } } as any, { title: '', stage0 });
+  };
+  const r = await run(commitments);
+  expect(r.skeleton.commitments.map((c) => c.quote)).toEqual(quotes);
+  expect(r.mandates).toHaveLength(2);
+  const same = await run([
+    commitments[0],
+    { ...commitments[0], localId: 'C2', mandate: { ...commitments[0].mandate, commissioner: '青鸟' } },
+  ]);
+  expect(same.skeleton.commitments).toHaveLength(1);
+  expect(same.mandates).toEqual([]);
+  const shared = quotes.map((q) => q.replace(/东馆|西馆/gu, '南馆'));
+  const stage = buildStage0({ content: shared.join('，') + '。' });
+  const orders = commitments.map((c, i) => ({
+    ...c,
+    text: '制作南馆水位图板',
+    quote: shared[i],
+    mandate: { ...c.mandate, quote: shared[i], deliverable: '南馆水位图板' },
+  }));
+  const evaluate = (swap: boolean) =>
+    runStage1(
+      {
+        llm: {
+          completeWithSystem: vi
+            .fn()
+            .mockResolvedValue(
+              JSON.stringify({
+                commitments: orders.map((c, i) => ({ ...c, mandate: orders[swap ? 1 - i : i].mandate })),
+              }),
+            ),
+          complete: vi.fn(),
+        },
+      } as any,
+      { title: '', stage0: stage },
+    );
+  expect((await evaluate(false)).mandates).toHaveLength(2);
+  expect((await evaluate(true)).mandates).toEqual([]);
+});

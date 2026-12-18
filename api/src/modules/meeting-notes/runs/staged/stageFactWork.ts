@@ -58,6 +58,10 @@ const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).di
 // The model supplies the role and all literal spans. Recover the surrounding
 // sentence only to check the excerpt, never to add parties or complete a claim.
 export function factSentence(text: string, quote: string, version?: string) {
+  return evidenceSentence(text, quote, version === 'stage3@v11');
+}
+
+export function evidenceSentence(text: string, quote: string, allowClause: boolean) {
   if (
     !text ||
     !quote ||
@@ -72,7 +76,7 @@ export function factSentence(text: string, quote: string, version?: string) {
   const sentence = [...sentences.segment(text)].find((s) => s.segment.includes(quote))?.segment.trim();
   if (!sentence) return;
   const whole = phrase(sentence) === phrase(quote);
-  if (version !== 'stage3@v11') return whole ? sentence : undefined;
+  if (!allowClause) return whole ? sentence : undefined;
   if (sentence.length > 300 || quote.length > 80) return;
   if (
     !whole &&

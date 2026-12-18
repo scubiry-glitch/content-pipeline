@@ -73,6 +73,7 @@ export type DeliveryProof = {
   project?: string;
   provider?: string;
   recipient?: string;
+  commissioner?: string;
   context?: WorkContext;
   factKeys?: string[];
   explicitOnly?: true;
@@ -147,14 +148,17 @@ export function deliveryScopes(
           run.at,
         )
       : [];
-    const visible = restored.length ? new Set(visibleActivityTurns(d.text, stage.turns).map(t => t.n)) : undefined;
-    const facts = restored.filter(f => visible?.has(f.turn) && locate(f.quote, [f.turn])?.turn === f.turn);
-    for (const m of restoreMandates({ workspace: ws, meeting: d.id }, stage, run.snapshot, nodes)) {
+    const visible = new Set(visibleActivityTurns(d.text, stage.turns).map(t => t.n));
+    const facts = restored.filter(f => visible.has(f.turn) && locate(f.quote, [f.turn])?.turn === f.turn);
+    for (const m of restoreMandates({ workspace: ws, meeting: d.id }, stage, run.snapshot, nodes, visible)) {
       const node = nodes.find((n) => n.key === m.key);
       const action = node?.quote;
       const evidence = marks.filter((a) => a.key === m.key);
       if (
         !action ||
+        (m.commissioner &&
+          (!eligibleSubject(m.commissioner, m.quote.normalize('NFKC').toLowerCase(), m.quote) ||
+            !eligibleSubject(m.deliverable, action.normalize('NFKC').toLowerCase(), action))) ||
         !evidence.length ||
         evidence.some((a) => {
           if (!a.at || a.eligible === false) return true;
@@ -184,7 +188,7 @@ export function deliveryScopes(
       }
       const names: MeetingClue['names'] = [];
       if (m.project) names.push({ name: m.project, kind: 'project' });
-      for (const name of [m.provider, m.recipient]) if (name) names.push({ name, kind: 'client' });
+      for (const name of [m.provider, m.recipient, m.commissioner]) if (name) names.push({ name, kind: 'client' });
       // Reuse the same exclusions as raw evidence. Do not interpret a second
       // organization's mention in the same quotation as another participant.
       const accepted = new Set<string>();
@@ -213,6 +217,7 @@ export function deliveryScopes(
           project: m.project ?? undefined,
           provider: m.provider ?? undefined,
           recipient: m.recipient ?? undefined,
+          ...(m.commissioner ? { commissioner: m.commissioner, explicitOnly: true } : {}),
           ...(context ? { context } : {}),
         });
       }

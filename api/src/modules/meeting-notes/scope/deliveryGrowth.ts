@@ -95,7 +95,7 @@ const compact = (s: string) => norm(s).replace(/\s+/g, '');
 const roles = ['project', 'provider', 'recipient', 'commissioner'] as const;
 type Role = (typeof roles)[number];
 const roleName = (p: DeliveryProof, role: Role) =>
-  role === 'commissioner' ? p.context?.commissioner.value : p[role];
+  role === 'commissioner' ? (p.context?.commissioner.value ?? p.commissioner) : p[role];
 const kindOf = (role: Role | 'owner'): Kind => (role === 'project' ? 'project' : 'client');
 
 // Only original Stage evidence can support another meeting. Inferred assignments,
@@ -234,6 +234,12 @@ export function deliveryGrowth(
   };
   const original = rows.filter((p) => {
     const fields = [p.project, p.provider, p.recipient].flatMap((v) => (v ? [norm(v)] : []));
+    const issuer = p.commissioner;
+    if (issuer && (
+      !p.explicitOnly || p.context ||
+      !eligibleSubject(issuer, norm(p.quote), p.quote) ||
+      [p.provider, p.project].some(n => n && norm(n) === norm(issuer))
+    )) return false;
     if (p.context) {
       const { commissioner } = p.context;
       if ([p.project, p.provider].some((v) => v && norm(v) === norm(commissioner.value))) return false;

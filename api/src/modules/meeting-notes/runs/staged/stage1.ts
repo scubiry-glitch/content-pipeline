@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { MeetingNotesDeps } from '../../types.js';
 import { safeJsonParse } from '../../axes/_shared.js';
 import { extractAnchorTurns, textSimilarity } from '../nodeIdentity.js';
-import { mandateSchema, takeMandates } from './stageMandates.js';
+import { mandateSchema, separateOrders, takeMandates } from './stageMandates.js';
 import type { Stage0Result } from './stage0.js';
 import {
   SKELETON_PROMPT_VERSION,
@@ -259,7 +259,7 @@ function overlaps(a: number[], b: number[]): boolean {
   return b.some((x) => s.has(x));
 }
 
-export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
+export function mergeSkeletons(parts: Skeleton[], stage?: Stage0Result): MergedSkeleton {
   const out: MergedSkeleton = { ...emptySkeleton(), droppedRelations: 0 };
   // (segIdx, localId) → globalId
   const idMap: Array<Map<string, string>> = parts.map(() => new Map());
@@ -296,7 +296,8 @@ export function mergeSkeletons(parts: Skeleton[]): MergedSkeleton {
         const t = textOf(k.key, n);
         const hit = merged.find((m) => {
           const sim = textSimilarity(textOf(k.key, m), t);
-          return (overlaps(m.anchorTurns, n.anchorTurns) && sim >= 0.3) || sim >= 0.85;
+          const threshold = overlaps(m.anchorTurns, n.anchorTurns) ? 0.3 : 0.85;
+          return sim >= threshold && (!stage || !separateOrders(stage, m, n));
         });
         if (hit) {
           hit.anchorTurns = Array.from(new Set([...hit.anchorTurns, ...n.anchorTurns])).sort((a, b) => a - b);
@@ -557,7 +558,7 @@ export async function runStage1(
           item.anchorTurns.some(n => n < seg.fromTurn || n > seg.toTurn))) delete item.mandate;
     }
   }
-  const skeleton = mergeSkeletons(perSegment);
+  const skeleton = mergeSkeletons(perSegment, args.stage0);
   const mandates = takeMandates(args.stage0, skeleton);
   for (const part of perSegment) {
     for (const item of [...part.decisions, ...part.commitments]) delete item.mandate;

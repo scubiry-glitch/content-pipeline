@@ -1,3 +1,4 @@
+import { visibleActivityTurns } from '../../src/modules/meeting-notes/scope/activityTurns.js';
 import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { restoreMandates } from '../../src/modules/meeting-notes/runs/staged/stageMandates.js';
 import type { WorkInput } from '../../src/modules/meeting-notes/scope/stageWork.js';
@@ -33,11 +34,13 @@ export function captureStudy(
       runs++;
       if (record.snapshot == null) continue;
       snapshots++;
+      const stage = buildStage0({ content: d.text });
       const items = restoreMandates(
         { workspace, meeting: d.id },
-        buildStage0({ content: d.text }),
+        stage,
         record.snapshot,
         d.nodes,
+        new Set(visibleActivityTurns(d.text, stage.turns).map((t) => t.n)),
       );
       if (items.length) grounded++;
       if (items.some((m) => m.context)) contextual++;
@@ -58,7 +61,11 @@ export function captureStudy(
       }
       if (projects.size === 1) add([...projects][0], 'project');
       for (const item of items)
-        for (const org of [item.provider, item.recipient, item.context?.commissioner.value])
+        for (const org of [
+          item.provider,
+          item.recipient,
+          item.context?.commissioner.value ?? item.commissioner,
+        ])
           if (org) add(norm(org), 'client');
     }
     // Directory visibility was checked at completion, not ingestion. Join labels only after selection.

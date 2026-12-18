@@ -15,12 +15,16 @@ function consistent(rows: LocatedDelivery[]) {
     }
   }
   const contexts = new Set<string>();
+  const issuers = new Set<string>();
   for (const p of rows) {
     const c = p.context;
-    if (!c) continue;
-    const party = norm(c.commissioner.value);
+    const issuer = c?.commissioner.value ?? p.commissioner;
+    if (!issuer) continue;
+    const party = norm(issuer);
+    issuers.add(party);
+    if (issuers.size > 1) return false;
     if (rows.some((q) => [q.project, q.provider].some((n) => n && norm(n) === party))) return false;
-    contexts.add(JSON.stringify([party, norm(c.objective.value), norm(c.acceptance.value)]));
+    if (c) contexts.add(JSON.stringify([party, norm(c.objective.value), norm(c.acceptance.value)]));
   }
   return contexts.size <= 1;
 }
@@ -49,7 +53,7 @@ export function alignDeliveries(
     if (!consistent(all)) continue;
     for (const p of group.direct) {
       if (p.project) projects.add(p.project);
-      for (const client of [p.provider, p.recipient, p.context?.commissioner.value])
+      for (const client of [p.provider, p.recipient, p.context?.commissioner.value ?? p.commissioner])
         if (client) clients.add(client);
     }
     const contexts = group.direct.filter((p) => p.context);
