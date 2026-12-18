@@ -1,0 +1,92 @@
+/* ADR-006 A3.4 紧凑索引。行的颜色、字号和选中状态沿用 knowledge-studio.css。 */
+.kb-story-tree { padding: 8px 8px 12px; }
+.kb-story-subject + .kb-story-subject {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--kb-line-soft);
+}
+.kb-subject-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px 6px;
+}
+.kb-subject-heading::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--kb-accent);
+  opacity: .75;
+}
+.kb-subject-heading h3, .kb-objective-heading h4, .kb-story-name {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.kb-subject-heading h3 {
+  font: 700 13px/1.5 var(--kb-serif);
+  letter-spacing: .02em;
+}
+.kb-subject-tally, .kb-objective-tally, .kb-story-count {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.kb-subject-tally {
+  margin-left: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--kb-line-soft);
+  border-radius: 999px;
+  background: var(--kb-surface);
+  color: var(--kb-ink-2);
+  font-size: 10px;
+}
+.kb-story-objective {
+  margin: 4px 0 2px 12px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--kb-line);
+}
+.kb-objective-heading {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 2px;
+  padding: 2px 9px;
+  border: 1px solid var(--kb-indigo-soft);
+  border-radius: 999px;
+  background: var(--kb-indigo-soft);
+  color: var(--kb-indigo);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+.kb-objective-heading h4 { font-size: inherit; font-weight: 600; }
+.kb-objective-tally { font-weight: 400; }
+.kb-content .kb-story-tree .kb-tree-row { padding-left: 12px; scroll-margin-top: 112px; }
+.kb-content .kb-story-objective .kb-tree-row { padding-left: 10px; }
+.kb-story-tree .kb-tree-row::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.kb-tree-row[data-status="new"]::before { background: var(--kb-amber); }
+.kb-tree-row[data-status="active"]::before { background: var(--kb-sage); }
+.kb-story-count { margin-left: auto; color: var(--kb-ink-3); font-size: 10px; }
+
+@media (max-width: 860px) {
+  .kb-content .kb-story-tree .kb-tree-row,
+  .kb-content .kb-story-tree .kb-tree-row[data-status="stable"] {
+    min-height: 46px;
+    font-size: 15px;
+  }
+  .kb-story-tree .kb-story-name { white-space: normal; }
+  .kb-subject-heading h3 { font-size: 16px; }
+  .kb-objective-heading, .kb-story-count, .kb-subject-tally { font-size: 12px; }
+}

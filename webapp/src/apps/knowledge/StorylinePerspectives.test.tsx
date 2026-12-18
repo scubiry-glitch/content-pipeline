@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { knowledgeRequest } from './knowledgeApi';
 import { StorylineWorkspace } from './StorylineWorkspace';
+import { StorylineIndexTree } from './StorylineIndexTree';
 import { PerspectiveEvidence } from './StorylinePerspectives';
 
 vi.mock('./knowledgeApi', () => ({ knowledgeRequest: vi.fn() }));
@@ -63,6 +64,8 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
     const index = tree.root.findByProps({ className: 'kb-story-tree' });
     expect(index.findByType('h3').children).toEqual(['组织甲']);
     expect(index.findByType('h4').children).toEqual(['工程交付']);
+    expect(index.findByProps({ className: 'kb-subject-tally' }).children.join('')).toBe('1 线 · 12');
+    expect(index.findByProps({ className: 'kb-objective-tally' }).children.join('')).toBe('1 · 12');
     const row = index.findByProps({ 'data-story-key': 'x' });
     expect(row.props['aria-current']).toBe('true');
     expect(row.findByProps({ className: 'kb-story-count' }).children).toEqual(['12']);
@@ -108,5 +111,28 @@ it('跨会变化可以直达原话，关系保留原线跳转', () => {
   ).toBe(true);
   tree.root.findByType('button').props.onClick();
   expect(open).toHaveBeenCalledWith('before');
+  tree.unmount();
+});
+
+it('主体汇总直属线和目标组，目标标签只统计本组，稳定线仍可选中', () => {
+  const base = {
+    ...card, status: 'stable' as const, topicId: null, topicLabel: null, lastAt: null,
+    signal: { tier: 'high', score5: 4 }, content: { qualified: true, reasons: [] },
+  };
+  const onSelect = vi.fn();
+  const tree = create(
+    <StorylineIndexTree selectedKey="x" onSelect={onSelect} cards={[
+      base, { ...base, key: 'y', label: '工程材料', memberCount: 4, conceptGroup: '工程交付' },
+      { ...base, key: 'z', label: '本周安排', memberCount: 3, conceptGroup: null },
+    ]} />,
+  );
+  const root = tree.root;
+  expect(root.findByProps({ className: 'kb-subject-tally' }).children.join('')).toBe('3 线 · 19');
+  expect(root.findByProps({ className: 'kb-objective-tally' }).children.join('')).toBe('2 · 16');
+  const selected = root.findByProps({ 'aria-current': 'true' });
+  expect(selected.props['data-status']).toBe('stable');
+  expect(selected.props.title).toContain('路桥验收');
+  selected.props.onClick();
+  expect(onSelect).toHaveBeenCalledWith('x');
   tree.unmount();
 });
