@@ -631,6 +631,7 @@ function StorylineDetailContent() {
       .getStorylineDetail(id, storyCtx ?? undefined)
       .then((res) => {
         if (cancelled) return;
+        setRichDetail(null);
         setDetail(res.data);
         setMeta(res.meta);
         setModelStages(null);
@@ -710,7 +711,7 @@ function StorylineDetailContent() {
     }
   };
 
-  // AI 命名阶段：POST /stages（走 summary 任务配额与缓存；失败时保留确定性命名）
+  // 旧模型按时间组返回摘要，业务阶段标题由 evolution 提供。
   const handleNameStages = async () => {
     if (!storyCtx || !id || stagesBusy) return;
     setStagesBusy(true);
@@ -721,16 +722,16 @@ function StorylineDetailContent() {
         setModelStages(view.steps);
         setStagesNote(view.status === 'cached' ? '已生成（缓存）' : '已生成');
       } else if (view.status === 'disabled') {
-        setStagesNote('阶段命名未开启。');
+        setStagesNote('时间组摘要未开启。');
       } else if (view.status === 'failed') {
-        setStagesNote('阶段命名失败，已保留确定性命名。');
+        setStagesNote('时间组摘要失败，可继续查看原始时间线。');
       } else if (view.status === 'changed') {
         setStagesNote('生成期间本线成员发生变化，请重试。');
       } else {
-        setStagesNote('本线暂无可命名的时间阶段。');
+        setStagesNote('本线暂无可生成摘要的时间组。');
       }
     } catch (e: any) {
-      setStagesNote(`阶段命名失败：${e?.message ?? String(e)}`);
+      setStagesNote(`时间组摘要失败：${e?.message ?? String(e)}`);
     } finally {
       setStagesBusy(false);
     }

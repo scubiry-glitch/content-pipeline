@@ -4,6 +4,8 @@ import React, { Fragment, useMemo, useState } from 'react';
 import { DIAGNOSTIC_BY_KEY } from './graphModel';
 import { formatPivotCellLabel } from './pivotModel';
 import { CausalSpine } from './CausalSpine';
+import { SpineViews, type SpineMode } from './SpineViews';
+import { tidyStorylineMembers } from './storylineMembers';
 import { cleanDisplayTitle } from './evidenceNoise';
 import type { Detail as RichStorylineDetail } from './storiesApi';
 import {
@@ -13,7 +15,6 @@ import {
   parseDetailTab,
   sortStorylineMembersByTime,
   unifyCausalEdges,
-  unifyStages,
   type StorylineAnalysisSection,
   type StorylineCausalEdge,
   type StorylineConsensusItem,
@@ -38,7 +39,7 @@ export interface StorylineDetailViewProps {
   onNameStages?: () => void;
   stagesBusy?: boolean;
   stagesNote?: string | null;
-  modelStages?: { name: string; summary: string }[] | null;
+  modelStages?: { at?: string; name: string; summary: string }[] | null;
   summarySlot?: React.ReactNode;
   memberAdderSlot?: React.ReactNode;
   onRemoveMember?: (kind: 'document' | 'discussion' | 'meeting_question' | 'meeting_signal', id: string) => void;
@@ -125,7 +126,8 @@ export function StorylineDetailView({
     () => unifyCausalEdges(causalityEdges, richDetail?.causality?.edges),
     [causalityEdges, richDetail],
   );
-  const unifiedStages = useMemo(() => unifyStages(richDetail?.causality?.steps), [richDetail]);
+  const [mode, setMode] = useState<SpineMode>(activeTab === 'causality' ? 'causal' : 'timeline');
+  const shown = useMemo(() => tidyStorylineMembers(richDetail?.members ?? mergedMembers), [richDetail, mergedMembers]);
   // 只把 warn 级 flag 当异常；info/muted 级的颜色隐含即可
   const warnFlags = detail.flags.filter((f) => DIAGNOSTIC_BY_KEY[f]?.tone === 'warn');
   const otherFlags = detail.flags.filter((f) => DIAGNOSTIC_BY_KEY[f]?.tone !== 'warn');
@@ -435,22 +437,42 @@ export function StorylineDetailView({
         </div>
       )}
 
-      {/* 2. 时间线与因果（合并视图：速读条 + 脊线 + 脊线上的边长） */}
+      {/* 2. 业务阶段仅来自 evolution。旧接口只有时间组时仍可查看日期和时序边。 */}
       {activeGroup === 'timeline_causal' && (
-        <CausalSpine
-          detail={spineDetail}
-          edges={unifiedEdges}
-          stages={unifiedStages}
-          richDetail={richDetail}
-          onOpenNode={onOpenNode}
-          onOpenStoryline={onOpenStoryline}
-          onNameStages={onNameStages}
-          stagesBusy={stagesBusy}
-          stagesNote={stagesNote}
-          modelStages={modelStages}
-        />
+        <>
+          {richDetail?.causality?.evolution ? (
+            <SpineViews
+              key={detail.key}
+              initialAllTimeline
+              mode={mode}
+              onChange={setMode}
+              detail={{ label: detail.label, members: richDetail.members }}
+              displayMembers={shown}
+              edges={unifiedEdges}
+              stages={[]}
+              richDetail={richDetail}
+              onOpenNode={onOpenNode}
+              onOpenStoryline={onOpenStoryline}
+            />
+          ) : (
+            <CausalSpine detail={spineDetail} edges={unifiedEdges} stages={[]} richDetail={richDetail}
+              onOpenNode={onOpenNode} onOpenStoryline={onOpenStoryline} />
+          )}
+          {/* /stages 仍然按时间组生成摘要，不能按下标覆盖业务阶段。 */}
+          {onNameStages && (
+            <details style={{ marginTop: 12, fontSize: 13, color: 'var(--kb-ink-2)' }}>
+              <summary style={{ cursor: 'pointer' }}>按时间组查看摘要</summary>
+              <button type="button" disabled={stagesBusy} onClick={onNameStages}>
+                {stagesBusy ? '生成中…' : '生成时间组摘要'}
+              </button>
+              {stagesNote && <span role="status"> {stagesNote}</span>}
+              {modelStages?.map((item, i) => (
+                <p key={i}><strong>{item.at?.slice(0, 10)} {item.name}</strong> {item.summary}</p>
+              ))}
+            </details>
+          )}
+        </>
       )}
-
 
       {/* 3. 证据成员 */}
       {activeGroup === 'members' && (

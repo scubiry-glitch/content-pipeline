@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Settings2 } from 'lucide-react';
 import { nodeLink } from '../../shared/appLinks';
-import { PerspectiveEvidence, relationLabels } from './StorylinePerspectives';
+import { PerspectiveEvidence } from './StorylinePerspectives';
 import { savedMode, spineMode, SpineViews, type SpineMode } from './SpineViews';
 import { growthNames } from './graphApi';
 import { knowledgeApi, KnowledgeRequestError } from './knowledgeApi';
@@ -143,19 +143,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
   };
 
   const shown = useMemo(() => tidyStorylineMembers(members ?? []), [members]);
-  const edges = useMemo(() => {
-    const map = rich?.causality?.evolution;
-    if (!map) return unifyCausalEdges(causal, rich?.causality?.edges);
-    // 台账中的跨会引用从新指向旧。时间线反向显示为先前事件到后续变化。
-    return map.links.flatMap(link => {
-      if (!link.from) return [];
-      const reverse = link.cross || ['implements', 'resolves', 'abstracted_from'].includes(link.rel);
-      return [{
-        from: link.origin ?? (reverse ? link.to : link.from), to: link.destination ?? (reverse ? link.from : link.to),
-        relLabel: relationLabels[link.rel] ?? '关联', days: null, confidence: 'relation' as const,
-      }];
-    });
-  }, [causal, rich]);
+  const edges = useMemo(() => unifyCausalEdges(causal, rich?.causality?.edges), [causal, rich]);
   const evidenceUrl = (kind: StorylineMemberItem['kind'], id: string) =>
     withKnowledgeReturn(nodeLink(id, kind, scopeId), from);
   const openNode = (kind: string, id: string) => {

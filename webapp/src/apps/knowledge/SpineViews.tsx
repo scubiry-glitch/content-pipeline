@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, GitBranch, Rows3, X } from 'lucide-react';
 import { tidyStorylineMembers } from './storylineMembers';
 import type { Evolution } from './storiesApi';
+import { endpoints } from './evolutionPanorama';
+import { relationLabels } from './StorylinePerspectives';
 import { EvolutionMap } from './EvolutionMap';
 import { CausalSpine, type CausalSpineProps } from './CausalSpine';
 import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
@@ -26,11 +28,12 @@ export function savedMode(): SpineMode {
 }
 
 type Props = Omit<CausalSpineProps, 'mode' | 'selectedKey' | 'onSelectEvent'> & {
+  initialAllTimeline?: boolean;
   mode: SpineMode;
   onChange: (mode: SpineMode) => void;
 };
 
-export function SpineViews({ mode, onChange, ...spine }: Props) {
+export function SpineViews({ mode, onChange, initialAllTimeline = false, ...spine }: Props) {
   const [laneBy, setLaneBy] = useState<LaneDimension>(() => {
     try {
       const saved = localStorage.getItem('kb_lane_by');
@@ -41,11 +44,23 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
   });
   const [explicit, setExplicit] = useState(false);
   const [scene, setScene] = useState<'line' | 'phase' | 'local'>(mode === 'causal' ? 'line' : 'phase');
-  const [allTimeline, setAllTimeline] = useState(false);
+  const [allTimeline, setAllTimeline] = useState(initialAllTimeline);
   const [choice, choose] = useState<string | null>();
   const rich = spine.richDetail;
   const model = rich?.causality?.evolution;
   const phases = model?.phases ?? [];
+  // 阅读器与管理页使用相同的方向和原文关系。旧接口的时序边仅作兼容。
+  const edges = useMemo(() => {
+    if (!model) return spine.edges;
+    return model.links.flatMap(link => {
+      const { origin, destination } = endpoints(link);
+      if (!destination) return [];
+      return [{
+        from: origin, to: destination, relLabel: relationLabels[link.rel] ?? '关联',
+        days: null, confidence: 'relation' as const,
+      }];
+    });
+  }, [model, spine.edges]);
   const byId = useMemo(() => new Map(rich?.members.map((m) => [m.key, m])), [rich]);
   const keyOf = (id?: string) => {
     const m = id && byId.get(id);
@@ -209,8 +224,8 @@ export function SpineViews({ mode, onChange, ...spine }: Props) {
           displayMembers={members}
           edges={
             current && !all
-              ? spine.edges.filter((e) => current.ids.includes(e.from) && current.ids.includes(e.to))
-              : spine.edges
+              ? edges.filter((e) => current.ids.includes(e.from) && current.ids.includes(e.to))
+              : edges
           }
           stages={stages}
           phasePreview={

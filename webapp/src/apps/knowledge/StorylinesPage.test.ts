@@ -199,3 +199,44 @@ describe('A3.4 StorylineDetailView 组件渲染', () => {
     expect(html).toContain('二期协议草案');
   });
 });
+
+describe('管理详情与阅读器共用业务阶段', () => {
+  function renderTimeline(rich: RichDetail) {
+    return renderToStaticMarkup(React.createElement(MemoryRouter, null,
+      React.createElement(StorylineDetailView, {
+        detail: sampleDetail(), activeTab: 'timeline_causal', onSelectTab: () => {},
+        goal: null, causalityEdges: [], consensusItems: [], onSaveGoal: () => {},
+        richDetail: rich, onNameStages: () => {},
+        modelStages: [{ name: '旧时间组名称', summary: '旧摘要' }],
+      })));
+  }
+
+  it('46 个时间组按业务阶段归段，不把日期待补算作阶段，也不按序号覆盖业务名称', () => {
+    const rich = sampleRichDetail();
+    rich.causality.steps = Array.from({ length: 46 }, () => rich.causality.steps[0]);
+    rich.members = Array.from({length: 7}, (_,i) => ({
+      ...rich.members[0], id: 'm'+i, key: 'k'+i, title: '证据 '+i,
+      at: i===6 ? null : '2026-10-0'+(i+1)+'T12:00:00Z',
+    }));
+    rich.causality.evolution = {
+      links: [], phases: rich.members.map((m,i) => ({
+        id:'p'+i, name:'业务转折 '+i, start:m.at, end:m.at, lead:m.key, ids:[m.key],
+        highlights:[m.key], turns:[], model:false, decisions:0, commitments:0, risks:0,
+      })),
+    };
+    const html = renderTimeline(rich);
+    expect(html).toContain('6 个阶段');
+    expect(html.match(/data-stage="/g)).toHaveLength(6);
+    expect(html).not.toContain('46 个阶段');
+    expect(html).toContain('第 1 阶段 · 业务转折 0');
+    expect(html).not.toContain('第 1 阶段 · 旧时间组名称');
+    expect(html).toContain('未记录日期');
+  });
+
+  it('扩展数据仅含时间组时仍有时间线，不冒充业务阶段', () => {
+    const html = renderTimeline(sampleRichDetail());
+    expect(html).toContain('按时间演进');
+    expect(html).not.toContain('个阶段');
+    expect(html).not.toContain('data-stage=');
+  });
+});
