@@ -140,3 +140,40 @@ it('applies reservations to first and retrospective replay even with no delivery
     { meeting: '2', scope: 's' },
   ]);
 });
+
+it('counts independent meetings before admitting a new project or client, including after withdrawal', () => {
+  const history = docs.map((d) => ({
+    ...d,
+    title: '青山项目',
+    text: '合作方：北岭社。第' + d.id + '次对接。',
+  }));
+  const copy = { ...history[1], id: '3', text: history[1].text.replace('。', ' 。') };
+  const independent = { ...history[0], id: '4', text: '合作方：北岭社。今天确定交期。' };
+  const p = {
+    reservations: [],
+    families: new Map([
+      ['1', 'parent'],
+      ['2', 'parent'],
+    ]),
+  };
+  expect(run(p, [], [...history, copy])).toEqual([]);
+  expect(run({ reservations: [] }, [], [history[1], copy])).toEqual([]);
+  const tags = run(p, [], [...history, copy, independent]);
+  expect(tags.map((t) => t.kind).sort()).toEqual(['client', 'project']);
+  for (const tag of tags) expect(tag.meetings).toEqual(['1', '2', '3', '4']);
+  const directory = tags.map((t) => ({ id: t.kind, kind: t.kind, status: 'active', name: t.name }));
+  const automatic = directory.map((s) => ({ ...s, classificationOrigin: true }));
+  expect(run(p, automatic, [...history, copy])).toEqual([]);
+  expect(run(p, directory, [history[0]])).toHaveLength(2);
+  expect(
+    run({ ...p, deny: new Set(['4:project', '4:client']) }, automatic, [...history, copy, independent]),
+  ).toEqual([]);
+});
+
+it('does not count a manually locked meeting as a witness for a different project', () => {
+  const meetings = docs.map((m) => ({ ...m, title: '青山项目', text: '交付说明' + m.id }));
+  const p = { manualProjects: new Map([['1', 'other']]) };
+  expect(run(p, [], meetings)).toEqual([]);
+  const named = { ...existing, kind: 'project' as const, name: '青山项目' };
+  expect(run(p, [named], meetings)).toMatchObject([{ id: 's', meetings: ['2'] }]);
+});

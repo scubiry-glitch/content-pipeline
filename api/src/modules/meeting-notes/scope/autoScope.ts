@@ -1,3 +1,4 @@
+import { hasIndependentMeetings, meetingFamilies } from './scopeDiscovery.js';
 import { completeProjects, independentProjects, readProjectEvidence } from './projectProof.js';
 import { classificationIdentity } from './classificationIdentity.js';
 import type { semanticProject } from './projectSemantics.js';
@@ -252,15 +253,18 @@ export function planTags(
       )
         add('client', c, m.id, fields.clients.includes(c));
   }
+  const families = meetingFamilies(meetings, policy?.families ?? new Map());
   const base = [...groups.values()].flatMap(({ name, kind, ids }) => {
     if (!ids.size) return [];
     const matches = scopes.filter((s) => s.kind === kind && normalized(s.name) === normalized(name));
-    if (matches[0]?.deliveryOrigin) return [];
-    if (matches.length > 1 || (matches.length ? matches[0].status !== 'active' : ids.size < 2)) return [];
+    const target = matches[0];
+    if (matches.length > 1 || target?.deliveryOrigin || (target && target.status !== 'active')) return [];
+    // An automatically created directory entry cannot replace a withdrawn witness.
+    if ((!target || target.classificationOrigin) && !hasIndependentMeetings(ids, families)) return [];
     return [{ kind, name, id: matches[0]?.id as string | undefined, meetings: [...ids].sort() }];
   });
   if (!semantic && policy && deliveries)
-    return deliveryGrowth(meetings, scopes, deliveries, policy, base, agendas);
+    return deliveryGrowth(meetings, scopes, deliveries, policy, base, agendas, families);
   return base;
 }
 

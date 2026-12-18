@@ -9,7 +9,9 @@ const m = (id: string, title = '星港项目', text = '合作方：青屿社、�
   date: null,
 });
 it('有独立证据才新建，回标首场，项目唯一，相关方可多选', () => {
-  const ms = [m('a'), m('b')];
+  const copies = [m('a'), m('b')];
+  expect(planTags(copies, developSubjects('w', copies, []), [])).toEqual([]);
+  const ms = [copies[0], { ...copies[1], text: copies[1].text + '。今天确认了验收结果。' }];
   expect(planTags([ms[0], ms[0]], [], [])).toEqual([]);
   const tags = planTags(ms, developSubjects('w', ms, []), []);
   expect(tags).toHaveLength(3);

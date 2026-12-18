@@ -181,3 +181,31 @@ it('never credits late creation for an equal time, a missing time or an already 
     expect(r.first.matched.reviewed).toBe(0);
   }
 });
+
+it('grades the earliest copy in each family before consulting feedback or later versions', async () => {
+  const x = setup();
+  x.docs[1].family = 'x';
+  x.docs[1].when = '4';
+  x.docs.reverse();
+  const r = await feedbackFreeReport(x, async () => {
+    x.docs.reverse();
+    x.docs[0].when = '5';
+    return feedback();
+  });
+  expect(r.independent).toEqual({ total: 2, undated: 0, tied: 0 });
+  expect(r.first.earliest).toMatchObject({ covered: 1, project: { hit: 0 }, client: { novel: 1 } });
+  expect(r.back.earliest).toMatchObject({ covered: 1, project: { hit: 0 }, client: { hit: 1 } });
+  expect(r.back.afterVeto.families).toBe(2);
+});
+
+it('keeps missing times in the denominator and breaks ties independently of the result', async () => {
+  const x = setup();
+  x.docs[1].family = 'x';
+  x.docs[2].when = '';
+  const r = await feedbackFreeReport(x, async () => feedback());
+  expect(r.independent).toEqual({ total: 2, undated: 1, tied: 1 });
+  expect(r.first.earliest.covered).toBe(0);
+  expect(r.back.earliest.covered).toBe(0);
+  x.docs.reverse();
+  expect(await feedbackFreeReport(x, async () => feedback())).toEqual(r);
+});

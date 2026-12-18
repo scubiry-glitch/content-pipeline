@@ -61,6 +61,18 @@ export function meetingFamilies(docs: { id: string; text: string }[], same: Read
   return new Map(docs.map((m) => [m.id, root(m.id)]));
 }
 
+// Count witnesses, not copies. Keep all supported versions once the group qualifies.
+export function hasIndependentMeetings(ids: Iterable<string>, families: ReadonlyMap<string, string>) {
+  let first: string | undefined;
+  for (const id of ids) {
+    const family = families.get(id);
+    if (!family) continue;
+    if (first && first !== family) return true;
+    first = family;
+  }
+  return false;
+}
+
 export async function readScopeDiscovery(
   db: SuggestDb,
   ws: string,

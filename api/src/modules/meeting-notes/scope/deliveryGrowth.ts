@@ -7,7 +7,7 @@ import { meetingNames } from './subjectGrowth.js';
 import type { SuggestDb } from './suggestRepository.js';
 import { agendaProject } from './projectAgenda.js';
 import { loadSameMeetingMap } from '../dedupe/sameMeetingRepository.js';
-import { meetingFamilies, eligibleSubject } from './scopeDiscovery.js';
+import { hasIndependentMeetings, meetingFamilies, eligibleSubject } from './scopeDiscovery.js';
 
 type Kind = 'client' | 'project';
 export type DeliveryScope = {
@@ -107,9 +107,9 @@ export function deliveryGrowth(
   policy: DeliveryPolicy,
   base: GrowthTag[],
   agendas: Map<string, string[]>,
+  families = meetingFamilies(meetings, policy.families),
 ): GrowthTag[] {
   if (!policy.workspace || index.size < 2) return base;
-  const families = meetingFamilies(meetings, policy.families);
   const independent = (a: DeliveryProof, b: DeliveryProof) =>
     families.get(a.meeting) !== families.get(b.meeting) &&
     a.key !== b.key &&
@@ -441,7 +441,7 @@ export function deliveryGrowth(
   const merged = new Map(base.map((t) => [t.kind + ':' + norm(t.name), t]));
   for (const [key, t] of groups) {
     const ids = t.meetings.filter((m) => t.kind !== 'project' || !conflicts.has(m)).sort();
-    if (!ids.length || (t.deliveryOrigin && ids.length < 2)) continue;
+    if (!ids.length || (t.deliveryOrigin && !hasIndependentMeetings(ids, families))) continue;
     const prior = merged.get(key);
     merged.set(
       key,

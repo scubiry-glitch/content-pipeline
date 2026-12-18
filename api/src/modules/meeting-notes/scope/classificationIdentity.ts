@@ -32,6 +32,9 @@ export function classificationIdentity(scopes: Entry[], policy?: DeliveryPolicy)
     if (reservations.some((r) => !r.owner || r.owner !== owner || (r.role && r.role !== kind))) return;
     const id = named[0]?.id ?? owner;
     if (id && policy.deny.has(meeting + ':' + id)) return;
+    // A locked meeting cannot supply the second vote to create a competing project.
+    const lock = policy.manualProjects.get(meeting);
+    if (kind === 'project' && lock && lock !== id) return;
     if (named.length) {
       const existing = named[0];
       if (existing.kind !== kind || existing.status !== 'active' || (owner && existing.id !== owner)) return;
@@ -50,8 +53,6 @@ export function classificationIdentity(scopes: Entry[], policy?: DeliveryPolicy)
       claims.get(canonical)?.some((r) => r.owner !== owner || (r.role && r.role !== kind))
     )
       return;
-    const lock = policy.manualProjects.get(meeting);
-    if (kind === 'project' && lock && lock !== owner) return;
     return target;
   };
 }

@@ -6,15 +6,41 @@ type Feedback = Pick<Grade, 'refs' | 'deny'> & {
 };
 const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 
+// Fix one representative before reading results. A later upload may make
+// its own prediction, but cannot improve the score of the original upload.
+function firstVersions(docs: Iterable<Input['docs'][number]>) {
+  const groups = new Map<string, Input['docs']>();
+  for (const doc of docs) {
+    const family = doc.family || doc.id;
+    const members = groups.get(family) ?? [];
+    members.push(doc);
+    groups.set(family, members);
+  }
+  const ids = new Set<string>();
+  const independent = { total: groups.size, undated: 0, tied: 0 };
+  for (const members of groups.values()) {
+    if (members.some((m) => !m.when)) {
+      independent.undated++;
+      continue;
+    }
+    members.sort((a, b) => a.when.localeCompare(b.when) || a.id.localeCompare(b.id));
+    if (members[1]?.when === members[0].when) independent.tied++;
+    ids.add(members[0].id);
+  }
+  return { independent, ids };
+}
+
 // All meeting-level feedback is read after competing choices and late
 // catalog entries have been resolved. The post-hoc veto can only remove.
 export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>) {
-  const { workspace, docs, catalog } = x;
+  const { workspace, catalog } = x;
+  const docs = x.docs.map((d) => ({ ...d }));
   const blind = { workspace, docs, catalog, roots: new Set<string>(), refs: [], deny: new Set<string>() };
   const freeze = (pass: 'first' | 'back') =>
     freezeStack(blind, [{ name: pass, rows: x.base[pass] }], pass === 'first');
   const first = freeze('first'),
     back = freeze('back');
+  const { independent, ids } = firstVersions(first.docs.values());
   const { refs, deny, sources = [] } = await load();
   const grade = freezeStack({ ...blind, refs, deny }, [], false);
   const denied = (id: string, scope: string) => deny.has(id + ':' + scope);
@@ -83,9 +109,10 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
       raw: grade.score(pass.kept),
       rejected,
       afterVeto: grade.score(allowed),
+      earliest: grade.score(new Map([...allowed].filter(([id]) => ids.has(id)))),
       discovery,
       matched: { ...matched, meetings: meetings.size, families: families.size, subjects: subjects.size },
     };
   };
-  return { total: first.docs.size, first: score(first), back: score(back) };
+  return { total: first.docs.size, independent, first: score(first), back: score(back) };
 }
