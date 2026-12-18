@@ -94,6 +94,7 @@ export async function auditBusiness(
     | 'commission-contrast'
     | 'relation-history'
     | 'clarify'
+    | 'witness-transfer'
     | 'original-clients'
     | 'unseen'
     | 'feedback-free'
@@ -209,7 +210,7 @@ export async function auditBusiness(
   const banned = (s: { name: string; kind: string }) =>
     blocked.some((x) => x.role === s.kind && norm(x.name) === norm(s.name));
   for (const s of scopes) if (banned(s)) s.status = 'blocked';
-  const blind = methodsOnly === 'original-clients' || methodsOnly === 'unseen' || methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
+  const blind = methodsOnly === 'witness-transfer' || methodsOnly === 'original-clients' || methodsOnly === 'unseen' || methodsOnly === 'feedback-free' || methodsOnly === 'clarify';
   if (blind && !validation) throw Error('feedback-free replay requires validation');
   const loadFeedback = async () => readReplayFeedback(db, ws);
   const { refs, deny, hasEvents } = blind
@@ -255,7 +256,7 @@ export async function auditBusiness(
   const isolated: import('./meeting-stack.js').Proposal[] = [];
   const base: Record<'first' | 'back', import('./meeting-stack.js').Proposal[]> = { first: [], back: [] };
   let timing: import('./meeting-arrival.js').EvidenceClock | undefined;
-  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'original-clients', 'unseen', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
+  const memoryTrials = ['business-memory', 'memory-trial', 'memory-search', 'memory-budget', 'memory-prediction', 'relation-history', 'clarify', 'witness-transfer', 'original-clients', 'unseen', 'feedback-free', 'reference-sources', 'activity-replay', 'activity-memory', 'commission-contrast', 'open-recall'];
   const memoryMode = !!methodsOnly && memoryTrials.includes(methodsOnly);
   let memoryTriggers: Set<string> | undefined;
   if (
@@ -374,6 +375,18 @@ export async function auditBusiness(
         const { readSources } = await import('./meeting-reference-sources.js');
         return { ...await loadFeedback(), sources: await readSources(db, ws, ids) };
       };
+      if (methodsOnly === 'witness-transfer') {
+        const { transferReport } = await import('./meeting-witness-transfer.js');
+        const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
+        const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
+        const raw = await readIntakeSources(db, ws, ids);
+        const groups = await familiesForReplay(db, ws, all);
+        return transferReport({
+          ...args, runs: captured, triggers: memoryTriggers!,
+          docs: args.docs.map(d => ({ ...d, family: groups.get(d.id), text: raw.get(d.id)?.text ?? '' })),
+          facts: await readStageRelations(db, ws, ids), endpoints: await readStageEndpoints(db, ws, ids),
+        }, loadFeedback);
+      }
       if (methodsOnly === 'unseen' || methodsOnly === 'original-clients') {
         const { unseenReport } = await import('./meeting-unseen.js');
         const allFamilies = await familiesForReplay(db, ws, all);
