@@ -234,3 +234,50 @@ it('遇到另一个带括号的账号后不沿用前一发言人，保留经过�
   expect(sent.quotes.filter((q: any) => q.target).map((q: any) => q.text)).toEqual(['我扫了码，打不开。']);
   expect(result.leads).toMatchObject([{ role: '参与扫码测试' }]);
 });
+
+it('长会保留点名后的短回答，按点名证据排序，首轮不引入档案', async () => {
+  const text =
+    '说话人1(00:00:01): 小林，核对过吗？\n说话人2(00:00:02): 差三笔。\n' +
+    '说话人2(00:00:03): 好的。\n'.repeat(4) +
+    '说话人2(00:00:05): 我负责跟张明他们复核数据。\n'.repeat(16);
+  const f = setup(text);
+  f.query
+    .mockResolvedValueOnce({ rows: [{ raw_label: '说话人2', content: text }] })
+    .mockResolvedValueOnce({ rows: [{ id: 'audit' }] })
+    .mockResolvedValueOnce({
+      rows: [
+        { id: 'b', canonical_name: '张明', aliases: [] },
+        { id: 'a', canonical_name: '林明', aliases: ['小林'] },
+      ],
+    });
+  await f.run({ ...input, sourceVersion: sourceHash(text) });
+  const data = JSON.parse(f.propose.mock.calls[0][1]);
+  expect(data.quotes.some((q: any) => q.text.includes('差三笔'))).toBe(true);
+  expect(data.people[0].name).toBe('林明');
+});
+it('同场其他已确认编号提供署名对照，第三轮可核对来源', async () => {
+  const text = '说话人1(00:00:01): 我刚上传了东区数据。\n说话人2(00:00:02): 东区数据我上传了。';
+  const f = setup(text);
+  f.query.mockResolvedValueOnce({ rows: [{ raw_label: '说话人2', content: text, speakers: { 说话人1: 'a' } }] });
+  await f.run({ ...input, sourceVersion: sourceHash(text) });
+  expect(JSON.parse(f.propose.mock.calls[0][1]).quotes[0].confirmedSpeaker).toBe(0);
+  expect(f.audit.mock.calls[0][0].proposals[0].quotes[0].confirmedName).toBe('林明');
+});
+it('本人将自己的结果与候选作比较时拦截同一人推断', async () => {
+  const text = '说话人1(00:00:01): 请小林测试。\n说话人2(00:00:02): 我进来跟小林的一模一样。';
+  expect((await setup(text).run({ ...input, sourceVersion: sourceHash(text) })).items).toEqual([]);
+});
+it('跨房间检索远处同一任务，不能沿用编号或当前标签的身份', async () => {
+  const text =
+    '甲室(00:00:01): 我上传了东区对账单。\n' +
+    '主持(00:00:02): 好的。\n'.repeat(6) +
+    '乙室(00:00:09): 东区对账单我重传了。';
+  const f = setup(text, '乙室');
+  f.query.mockResolvedValueOnce({
+    rows: [{ raw_label: '乙室', content: text, speakers: { 甲室: 'a', 乙室: 'a' } }],
+  });
+  await f.run({ ...input, sourceVersion: sourceHash(text) });
+  const data = JSON.parse(f.propose.mock.calls[0][1]);
+  expect(data.quotes.find((q: any) => q.target).confirmedSpeaker).toBe(-1);
+  expect(data.quotes.find((q: any) => q.speaker === '甲室')?.confirmedSpeaker).toBe(0);
+});

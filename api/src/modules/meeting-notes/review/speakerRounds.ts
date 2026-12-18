@@ -81,6 +81,8 @@ export function checkMentions(turns: { text: string; line: number }[], alternati
           const before = turn.text.slice(0, pos).trimEnd();
           const after = turn.text.slice(pos + name.length).trimStart();
           const conflict =
+            (/我[^，。！？]{0,12}(跟|和)$/.test(before) &&
+              /^的?(一模一样|一样[。！？，]|不同|不一样)/.test(after)) ||
             /^(他们|她们|那边|那组|那组人|的团队)/.test(after) ||
             (/(我跟|我和|我们跟|我们和|告诉|我让|我请|我找|交给|麻烦)$/.test(before) &&
               !/^(一样的名字|同名)/.test(after));
