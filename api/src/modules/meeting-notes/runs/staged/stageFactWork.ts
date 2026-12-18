@@ -32,7 +32,7 @@ function participation({ cue, matter }: FactActivity): SignedClaim {
 }
 const offset = z.number().int().min(0).max(300);
 const position = z.tuple([offset, offset]);
-type Identity = { workspace: string; meeting: string; runId: string };
+type Identity = { workspace: string; meeting: string; runId: string; promptVersion?: string };
 const snapshot = z
   .array(
     z
@@ -54,6 +54,43 @@ type Triple = Pick<StageRelation, 'subject' | 'predicate' | 'object' | 'quote' |
 const sentences = new Intl.Segmenter('zh', { granularity: 'sentence' });
 const phrase = (s: string) => s.trim().replace(/[。！？.!?]+$/u, '');
 const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+
+// The model supplies the role and all literal spans. Recover the surrounding
+// sentence only to check the excerpt, never to add parties or complete a claim.
+export function factSentence(text: string, quote: string, version?: string) {
+  if (
+    !text ||
+    !quote ||
+    quote.length < 6 ||
+    quote.length > 300 ||
+    text.includes('<!--') ||
+    text.includes('-->') ||
+    text.indexOf(quote) < 0 ||
+    text.indexOf(quote) !== text.lastIndexOf(quote)
+  )
+    return;
+  const sentence = [...sentences.segment(text)].find((s) => s.segment.includes(quote))?.segment.trim();
+  if (!sentence) return;
+  const whole = phrase(sentence) === phrase(quote);
+  if (version !== 'stage3@v11') return whole ? sentence : undefined;
+  if (sentence.length > 300 || quote.length > 80) return;
+  if (
+    !whole &&
+    !phrase(sentence)
+      .split(/[，,；;]/u)
+      .some((c) => c.trim() === phrase(quote))
+  )
+    return;
+  // A positive clause alone may describe a condition, reported speech or a
+  // withdrawn plan. Keep the same vetoes on a full quotation and a short one.
+  if (
+    /如果|假如|一旦|除非|若|才会|前提|取决于|据说|消息称|转述|待定|可能|否认|不|未|没有|并非|取消|作废|撤回|撤销|暂停|终止|退出|更正|改由|仅供参考|[?？“”「」"]/u.test(
+      sentence,
+    )
+  )
+    return;
+  return sentence;
+}
 
 // All roles belong to one delivery. For parallel orders, locate the verb
 // within the clause naming the parties. Keep v8's unique sentence spans.
@@ -114,17 +151,9 @@ function signer(ctx: Identity, stage: Stage0Result) {
       return;
     const [turn] = f.turns;
     const { subject, predicate, object, quote } = f;
-    if (!Number.isInteger(turn) || turn < 1 || !quote || quote.length < 6 || quote.length > 300) return;
+    if (!Number.isInteger(turn) || turn < 1 || !quote) return;
     const text = stage.turns[turn - 1]?.text;
-    if (
-      !text ||
-      text.includes('<!--') ||
-      text.includes('-->') ||
-      text.indexOf(quote) < 0 ||
-      text.indexOf(quote) !== text.lastIndexOf(quote)
-    )
-      return;
-    if (![...sentences.segment(text)].some((s) => phrase(s.segment) === phrase(quote))) return;
+    if (!factSentence(text, quote, ctx.promptVersion)) return;
     const value = quote.normalize('NFKC').toLowerCase();
     if (
       !subject ||
@@ -165,6 +194,7 @@ function signer(ctx: Identity, stage: Stage0Result) {
         ctx.workspace,
         ctx.meeting,
         ctx.runId,
+        ...(ctx.promptVersion === 'stage3@v11' ? [ctx.promptVersion] : []),
         source,
         'role' in work ? work.role : roles.map((k) => parties[k] ?? null),
         cue,
@@ -179,14 +209,24 @@ function signer(ctx: Identity, stage: Stage0Result) {
   };
 }
 export function snapshotFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fact[]) {
+  return captureFactWork(ctx, stage, facts).factWork;
+}
+
+// Counts describe parsed claims, not model accuracy. Do not log the texts
+// that failed grounding, or turn an empty snapshot into a missing run.
+export function captureFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fact[]) {
   const sign = signer(ctx, stage);
+  const counts = { claims: 0, quoted: 0, grounded: 0, retained: 0 };
   // A second summary of the same source item cannot reverse the parties
   // or reassign its project. Keep distinct items in the sentence independent.
   const groups = new Map<string, Stored[]>();
   for (const f of facts) {
-    if (f.activity && f.subject.refId?.startsWith('P:')) continue;
     const claim = f.work ?? (f.activity && participation(f.activity));
-    if (!f.quote || !claim) continue;
+    if (!claim) continue;
+    counts.claims++;
+    if (!f.quote) continue;
+    counts.quoted++;
+    if (f.activity && f.subject.refId?.startsWith('P:')) continue;
     const row = sign(claim, {
       subject: f.subject.name,
       predicate: f.predicate,
@@ -195,6 +235,7 @@ export function snapshotFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fa
       turns: f.anchorTurns,
     });
     if (!row) continue;
+    counts.grounded++;
     const turn = f.anchorTurns[0];
     const begin = stage.turns[turn - 1].text.indexOf(f.quote);
     const key = row.role ? row.hash : JSON.stringify([turn, ...row.item.map((i) => i + begin)]);
@@ -203,12 +244,18 @@ export function snapshotFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fa
     groups.set(key, group);
   }
   const out = [...groups.values()].flatMap((rows) => {
-    const claims = roles.map((k) => new Set(rows.flatMap((r) => (r[k] ? [r[k].join(':')] : []))));
+    // The group already fixes the absolute item start in its turn. Compare
+    // parties relative to that item even when excerpts begin at different offsets.
+    const claims = roles.map((k) =>
+      new Set(rows.flatMap((r) => (r[k] ? [r[k].map((i) => i - r.item[0]).join(':')] : []))),
+    );
     if (claims.some((s) => s.size > 1)) return [];
     const spans = claims.flatMap((s) => [...s]);
     return new Set(spans).size === spans.length ? rows : [];
   });
-  return out.length <= 64 ? out : [];
+  const factWork = out.length <= 64 ? out : [];
+  counts.retained = factWork.length;
+  return { factWork, factWorkCounts: counts };
 }
 
 export function restoreFactWork(

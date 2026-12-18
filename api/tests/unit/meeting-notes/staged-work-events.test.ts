@@ -22,7 +22,7 @@ type Statement = {
   quote: string;
   work?: unknown;
 };
-function replay(id: string, turns: string[], xs: Statement[]) {
+function replay(id: string, turns: string[], xs: Statement[], promptVersion?: string) {
   const text = turns.join('\n\n'),
     stage = buildStage0({ content: text });
   const facts = xs.map((f) => ({ ...f, subject: { name: f.subject }, anchorTurns: [f.turn] }));
@@ -30,7 +30,7 @@ function replay(id: string, turns: string[], xs: Statement[]) {
     stage0: stage,
     skeletonIds: {},
   });
-  const ctx = { workspace, meeting: id, runId: 'r' + id };
+  const ctx = { workspace, meeting: id, runId: 'r' + id, promptVersion };
   const work = snapshotFactWork(ctx, stage, output.facts);
   const run = { ...ctx, work, at: id + '1', snapshot: null, first: true, last: true };
   const records = xs.map((f, i) => ({
@@ -68,6 +68,12 @@ it('preserves one complete event even if the grammatical subject is the receivin
   expect(r.restore().size).toBe(0);
 });
 it('never combines independent fragments across contradictory or overlapping assignments', () => {
+  const full = { ...row, quote: '经现场查验，' + quote };
+  const short = { ...row, quote: quote.slice(0, -1), subject: work.recipient };
+  const mixed = (other: Statement) => replay('1', [full.quote], [full, other], 'stage3@v11');
+  expect(mixed(short).work).toHaveLength(2);
+  const reversed = { ...work, provider: work.recipient, recipient: work.provider };
+  expect(mixed({ ...short, work: reversed }).work).toEqual([]);
   for (const patch of [
     { subject: '无关单位' },
     { work: { ...work, provider: work.recipient } },

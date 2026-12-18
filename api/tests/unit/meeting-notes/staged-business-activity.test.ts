@@ -274,3 +274,37 @@ it('does not choose a branch or override an explicit entity from name alone', ()
   ])
     expect(tags(rows, policy, [target])).toEqual([]);
 });
+
+it('keeps an anchored clause as participation through both arrival and backfill', () => {
+  const rows = ['1', '2'].map((id) => {
+    const e = event(id);
+    const quote = e.fact.quote.slice(0, -1);
+    const text = '会议期间，' + quote + '，流程已记录。';
+    const stage0 = buildStage0({ content: text });
+    const { output } = parseStage3Output(
+      JSON.stringify({
+        facts: [
+          {
+            subject: { name },
+            predicate: '确认',
+            object: e.fact.object,
+            quote,
+            anchorTurns: [1],
+            activity: { cue: '确认', matter: e.fact.object },
+          },
+        ],
+      }),
+      ['knowledge'],
+      { stage0, skeletonIds: {} },
+    );
+    e.run.promptVersion = 'stage3@v11';
+    e.run.work = snapshotFactWork(e.run, stage0, output.facts);
+    e.doc.text = e.meeting.text = text;
+    e.fact.quote = quote;
+    return e;
+  });
+  for (const first of [true, false]) {
+    expect(index(rows, first).get('1')).toMatchObject({ proofs: [], participants: [{ name }] });
+  }
+  expect(tags(rows)).toMatchObject([{ kind: 'client', name, meetings: ['1', '2'] }]);
+});

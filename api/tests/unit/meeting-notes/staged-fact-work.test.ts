@@ -205,3 +205,54 @@ it('replays the first chronologically eligible discovery and backfills the earli
   expect(rows.first).toEqual([{ meeting: '2', kind: 'client', name: '辰光工坊' }]);
   expect(rows.back.map((r) => r.meeting)).toEqual(['1', '2']);
 });
+
+it('uses a short, complete clause in a longer sentence only with the new contract and independent support', () => {
+  const rows = ['1', '2'].map((id) => {
+    const e = event(id);
+    const run = { ...e.run, promptVersion: 'stage3@v11' };
+    const text =
+      '本次工作包括' + '现场布置及技术核验、'.repeat(9) + '设备清点，' + e.fact.quote + '，资料已经归档。';
+    const stage = buildStage0({ content: text });
+    expect(snapshotFactWork(e.identity, stage, e.output.facts)).toEqual([]);
+    run.work = snapshotFactWork(run, stage, e.output.facts);
+    expect(run.work).toHaveLength(1);
+    expect(JSON.stringify(run.work)).not.toContain(e.fact.quote);
+    return { ...e, run, doc: { ...e.doc, text }, meeting: { ...e.meeting, text } };
+  });
+  expect(replay(rows).get('1')?.proofs?.[0]).toMatchObject({
+    provider: '辰光工坊',
+    quote: rows[0].fact.quote,
+  });
+  expect(tags(rows.slice(0, 1))).toEqual([]);
+  expect(tags(rows)).toMatchObject([{ kind: 'client', meetings: ['1', '2'] }]);
+  rows[0].run.promptVersion = 'stage3@v10';
+  expect(replay(rows).has('1')).toBe(false);
+  rows[0].run.promptVersion = 'stage3@v11';
+  rows[0].doc.text = rows[0].doc.text.replace('设备清点', '人员清点');
+  expect(replay(rows).has('1')).toBe(false);
+});
+
+it('rejects ambiguity, hidden, hypothetical, quoted and revoked work without clipping context', () => {
+  const e = event('1');
+  const q = e.fact.quote;
+  const ctx = { ...e.identity, promptVersion: 'stage3@v11' };
+  for (const content of [
+    '如果审批通过，' + q + '。',
+    '消息称，' + q + '，尚未确认。',
+    '上次是' + q + '，需要归档。',
+    '此前说过，' + q + '，后来取消了。',
+    '会上举例，' + q + '。',
+    q + '，' + q + '。',
+    '<!--开始，' + q + '，结束-->',
+    '背景'.repeat(155) + '，' + q + '。',
+  ])
+    expect(snapshotFactWork(ctx, buildStage0({ content }), e.output.facts)).toEqual([]);
+  const content = '<!--\n\n会上，' + q + '。\n\n-->';
+  const stage = buildStage0({ content });
+  const turn = stage.turns.find((t) => t.text.includes(q))!.n;
+  e.output.facts[0].anchorTurns = [turn];
+  const run = { ...e.run, ...ctx, work: snapshotFactWork(ctx, stage, e.output.facts) };
+  expect(
+    replay([{ ...e, run, fact: { ...e.fact, turns: [turn] }, doc: { ...e.doc, text: content } }]).size,
+  ).toBe(0);
+});

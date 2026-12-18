@@ -43,7 +43,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
  r.metadata->'stageActionVersions' AS "actionVersions", r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
  r.metadata#>>'{staged,stage3,promptVersion}' AS "promptVersion",
- CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9','stage3@v10')
+ CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9','stage3@v10','stage3@v11')
  THEN r.metadata#>'{staged,stage3,factWork}' END AS work,
  (a.metadata#>>'{analysis,_generated,runId}'=r.id::text
  AND r.metadata#>>'{staged,stage5,analysis}'='written'
@@ -137,9 +137,9 @@ export function deliveryScopes(
     const mandates: LocatedDelivery[] = [];
     // Unlike a directly anchored mandate, a Stage 3 claim needs an independent meeting
     // with the same role. Keep it out of the single-meeting projects and clients.
-    const facts = run.runId
+    const restored = run.runId
       ? restoreFactWork(
-          { workspace: ws, meeting: d.id, runId: run.runId },
+          { workspace: ws, meeting: d.id, runId: run.runId, promptVersion: run.promptVersion },
           stage,
           run.work,
           relations,
@@ -147,6 +147,8 @@ export function deliveryScopes(
           run.at,
         )
       : [];
+    const visible = restored.length ? new Set(visibleActivityTurns(d.text, stage.turns).map(t => t.n)) : undefined;
+    const facts = restored.filter(f => visible?.has(f.turn) && locate(f.quote, [f.turn])?.turn === f.turn);
     for (const m of restoreMandates({ workspace: ws, meeting: d.id }, stage, run.snapshot, nodes)) {
       const node = nodes.find((n) => n.key === m.key);
       const action = node?.quote;
@@ -217,10 +219,9 @@ export function deliveryScopes(
     }
     // Participation has no direction. Never let it corroborate a transfer.
     const participants: Participation[] = [];
-    if (run.promptVersion === 'stage3@v10' && facts.some(f => f.participant)) {
-      const visible = new Set(visibleActivityTurns(d.text, stage.turns).map(t => t.n));
+    if (run.promptVersion === 'stage3@v10' || run.promptVersion === 'stage3@v11') {
       for (const f of facts) {
-        if (!f.participant || !visible.has(f.turn) || locate(f.quote, [f.turn])?.turn !== f.turn) continue;
+        if (!f.participant) continue;
         participants.push({
           workspace: ws, meeting: d.id, at: run.at, key: f.key, quote: f.quote,
           name: f.participant, matter: f.deliverable,

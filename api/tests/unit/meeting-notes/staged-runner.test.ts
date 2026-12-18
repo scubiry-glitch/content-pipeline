@@ -266,7 +266,7 @@ describe('runStagedMode · Stage 0', () => {
     const query = vi.fn(async (sql: string, params: any[] = []) => {
       sqls.push({ sql, params });
       if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql)) {
-        return { rows: [{ id: M, title: '周会', content: '张三：我们决定先做华东试点。\n李四：我不同意，渠道没准备好。\n张三：辰光工坊已交付灯光图纸。', metadata: {}, workspace_id: 'ws-1' }] };
+        return { rows: [{ id: M, title: '周会', content: '张三：我们决定先做华东试点。\n李四：我不同意，渠道没准备好。\n张三：会上核对后，辰光工坊已交付灯光图纸，资料齐全。', metadata: {}, workspace_id: 'ws-1' }] };
       }
       if (/INSERT INTO mn_tensions/.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
       if (/INSERT INTO mn_relations/.test(sql)) return { rows: [{ id: 'rel' }], rowCount: 1 };
@@ -307,6 +307,9 @@ describe('runStagedMode · Stage 0', () => {
       expect(rel).toHaveLength(1);
       const metas = sqls.filter((x) => /UPDATE mn_runs/i.test(x.sql) && /staged/.test(x.sql)).map((x) => JSON.parse(x.params[1]));
       expect(metas.find((m) => m.stage3)!.stage3).toMatchObject({ promptVersion: STAGE3_PROMPT_VERSION, groups: 4, relations: 1 });
+      expect(metas.find((m) => m.stage3)!.stage3.factWorkCounts).toEqual({
+        claims: 1, quoted: 1, grounded: 1, retained: 1,
+      });
       const work = metas.find((m) => m.stage3)!.stage3.factWork;
       expect(work).toMatchObject([{ provider: [0, 4], hash: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
       expect(JSON.stringify(work)).not.toContain('辰光');
