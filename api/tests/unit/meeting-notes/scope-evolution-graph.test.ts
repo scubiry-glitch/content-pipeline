@@ -1,3 +1,4 @@
+import { feedbackFreeReport } from '../../../scripts/knowledge/meeting-feedback-free.js';
 import { it, expect, vi } from 'vitest';
 import {
   evolutionGraph,
@@ -265,4 +266,139 @@ it('requires independent earlier and available project proposals at first pass a
   expect(r.back.transfer.all.gain.covered).toBe(0);
   expect(r.back.transfer.all.competing).toBe(1);
   expect(evolutionStudy({ ...trial, base: { first: [], back: [] } }).first.transfer.all.gain.covered).toBe(0);
+});
+
+it('checks each evolution quote inside one original visible speech segment', () => {
+  function paths(body: string, turns: number[]) {
+    const x = batch();
+    x.docs = [docs[0], { ...docs[1], text: body }];
+    x.edges = [{ ...edges[0], turns }];
+    return evolutionGraph(x, false);
+  }
+  const speech = '🟢 说话人1 [00:00:01] ';
+  const header = 'Get达人\n\n📑 智能总结\n\n' + text[1] + '\n\n原文\n\n';
+  expect(paths('说明\n\n<!--\n\n' + text[1] + '\n\n-->', [3])).toEqual([]);
+  expect(paths('说明\n\n<!--' + text[1], [2])).toEqual([]);
+  expect(paths('保留代理制\n\n并指定首批城市', [1, 2])).toEqual([]);
+  expect(paths(header + speech + '讨论预算', [3])).toEqual([]);
+  expect(paths(header + speech + text[1], [5])).toHaveLength(1);
+  expect(paths(header + speech + text[1], [3, 5])).toEqual([]);
+  expect(paths(text[1] + '。\n\n' + text[1] + '！', [1, 2])).toEqual([]);
+  expect(paths('<!--内部提示-->\n\n' + text[1], [2])).toHaveLength(1);
+});
+
+function followups() {
+  const input = batch();
+  input.nodes = [...input.nodes, { ...nodes[0], key: 'mn.decision:other' }];
+  input.edges = [
+    { ...edges[0] },
+    { ...edges[1], to: nodes[0].key },
+    { ...edge(3, 'reaffirms'), to: 'mn.decision:other' },
+  ];
+  const base = [
+    { meeting: '0', scope: 'p' },
+    { meeting: '1', scope: 'p' },
+    { meeting: '3', scope: 'q' },
+  ];
+  const runs = docs.map((d) => ({
+    workspace,
+    meeting: d.id,
+    runId: d.id,
+    at: d.when,
+    first: true,
+    last: true,
+  }));
+  const evidence = {
+    texts: new Map(docs.map((d) => [d.id, { ...d }])),
+    runs,
+    facts: [],
+    endpoints: [],
+    evolution: { nodes: input.nodes, edges: input.edges, days: new Map(docs.map((d) => [d.id, d.day])) },
+  };
+  const replay = (deny: string[] = []) =>
+    feedbackFreeReport(
+      { workspace, docs: input.docs, catalog: grade.catalog, base: { first: base, back: base } },
+      async () => ({ refs, deny: new Set(deny) }),
+      evidence,
+    );
+  return { input, replay, runs, evidence, base };
+}
+
+it('contrasts two followups to an identical decision with unrelated decisions from that very meeting', async () => {
+  const { replay, input, runs } = followups();
+  const r = await replay();
+  expect(r.back.earliest.covered).toBe(3);
+  expect(r.back.followups).toMatchObject({
+    direct: { targets: 1, project: { different: 1 } },
+    same: { targets: 1, project: { different: 1 } },
+    other: { targets: 1, project: { hit: 1 } },
+    both: 1,
+    paired: { neither: 1 },
+  });
+  expect(r.first.followups?.same.targets).toBe(1);
+  expect(r.first.followups?.other.targets).toBe(0);
+  expect((await replay(['2:p'])).back.followups?.same.project.veto).toBe(1);
+  runs[1].at = '3';
+  expect((await replay()).first.followups?.same.targets).toBe(0);
+  input.edges[1].at = '4';
+  expect((await replay()).first.followups?.direct.targets).toBe(0);
+  input.edges.push({ ...input.edges[2], id: 'e4', to: nodes[0].key });
+  expect((await replay()).back.followups).toMatchObject({
+    same: { project: { competing: 1 } },
+    other: { targets: 0 },
+  });
+});
+
+it('can compare two reports on a commitment without using a duplicate upload as a witness', async () => {
+  const { replay, input } = followups();
+  input.nodes[0] = { ...nodes[0], key: 'mn.commitment:x' };
+  for (const e of input.edges.slice(0, 2)) {
+    e.from = 'mn.meeting:' + e.meeting;
+    e.to = input.nodes[0].key;
+    e.rel = e.meeting === '1' ? 'progresses' : 'completes';
+  }
+  expect((await replay()).back.followups).toMatchObject({ same: { targets: 1 }, other: { targets: 0 } });
+  input.docs = input.docs.map((d) => ({ ...d, family: d.id === '1' ? '0' : d.id }));
+  expect((await replay()).back.followups?.same.targets).toBe(0);
+});
+
+it('excludes a copied followup even when it also reports on a different old item', async () => {
+  const { replay, input, evidence } = followups();
+  evidence.texts.get('3')!.text += '。' + text[2];
+  input.edges.push({ ...input.edges[2], id: 'e4', to: nodes[0].key, quote: text[2] });
+  expect((await replay()).back.followups).toMatchObject({ same: { targets: 1 }, other: { targets: 0 } });
+});
+
+it('accepts a later-updated direct relation only through the matching first analysis snapshot', async () => {
+  const { replay, input, evidence } = followups();
+  const edge = input.edges[1];
+  edge.at = '8';
+  const saved = {
+    ...edge,
+    created: '3',
+    sourceCreated: '3',
+    targetCreated: '1',
+    firstAt: '3',
+    prior: '0',
+    stored: true,
+    matched: true,
+    assigned: false,
+    sameRun: true,
+  };
+  Object.assign(evidence.evolution, { versions: [saved] });
+  expect((await replay()).first.followups?.same.targets).toBe(1);
+  saved.matched = false;
+  expect((await replay()).first.followups?.same.targets).toBe(0);
+  expect((await replay()).back.followups?.same.targets).toBe(1);
+});
+
+it('counts independent old items separately from reciprocal followup meetings', async () => {
+  const { replay, input, base } = followups();
+  input.edges[2].to = nodes[0].key;
+  // One uncovered target and two peers point at one decision.
+  expect((await replay()).back.followups?.origins).toEqual({ decisions: 1, commitments: 0, pairs: 2 });
+  base.splice(1, 1);
+  const r = (await replay()).back.followups!;
+  expect(r.same.targets).toBe(2);
+  expect(r.origins).toEqual({ decisions: 1, commitments: 0, pairs: 3 });
 });

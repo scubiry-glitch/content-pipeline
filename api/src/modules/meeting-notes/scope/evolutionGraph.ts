@@ -1,6 +1,7 @@
 import { L2_RULES } from '../runs/staged/prompts/align.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
 import { quoteMatches } from '../runs/staged/stage4.js';
+import { speechParts, visibleActivityTurns } from './activityTurns.js';
 import { meetingFamilies } from './scopeDiscovery.js';
 
 type Doc = { workspace: string; id: string; family?: string; day: string; when: string; text: string };
@@ -68,7 +69,7 @@ export function verifiedEvolution(input: EvolutionInput) {
     if (nodes.has(n.key)) throw Error('ambiguous node');
     nodes.set(n.key, n);
   }
-  const turns = new Map<string, string[]>();
+  const turns = new Map<string, Map<number, string[]>>();
   const links = new Map<string, Edge[]>();
   const ordered: Edge[] = [];
   for (const e of input.edges) {
@@ -91,20 +92,18 @@ export function verifiedEvolution(input: EvolutionInput) {
     if (!old || !validDay(d.day) || !validDay(old.day)) continue;
     if (local ? old.id !== d.id : family.get(old.id) === family.get(d.id) || old.day >= d.day) continue;
     if (!e.quote || !e.turns?.length) continue;
-    if (!turns.has(d.id))
-      turns.set(
-        d.id,
-        buildStage0({ content: d.text }).turns.map((t) => t.text.replace(/<!--[\s\S]*?-->/g, ' ')),
-      );
+    // Keep Stage numbering even when the transcript contains comments or
+    // summary paragraphs. A quote must fit in one speaker's own words.
+    if (!turns.has(d.id)) {
+      const visible = visibleActivityTurns(d.text, buildStage0({ content: d.text }).turns);
+      turns.set(d.id, new Map(visible.map((t) => [t.n, speechParts(t)])));
+    }
     const body = turns.get(d.id)!;
-    if (
-      e.turns.some((i) => !Number.isInteger(i) || i < 1 || i > body.length) ||
-      !quoteMatches(
-        e.quote,
-        [...new Set(e.turns)].sort((a, b) => a - b).map((i) => body[i - 1]),
-      )
-    )
-      continue;
+    if (!Array.isArray(e.turns) || !e.turns.every((i) => body.has(i))) continue;
+    const matches = [...new Set(e.turns)]
+      .flatMap((i) => body.get(i)!)
+      .filter((part) => quoteMatches(e.quote, [part]));
+    if (matches.length !== 1) continue;
     if (!local) ordered.push(e);
     links.set(e.from, [...(links.get(e.from) ?? []), e]);
   }

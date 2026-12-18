@@ -36,6 +36,7 @@ export type GapEvidence = Partial<
   intake?: Parameters<typeof prepareOpportunity>[3];
   attendees?: Awaited<ReturnType<typeof readAttendees>>;
   teams?: Teams;
+  evolution?: import('./meeting-followup-scope.js').FollowupEvidence;
   topics?: ReadonlyMap<string, TopicSource>;
   registry?: PartyRegistry;
   texts: ReadonlyMap<string, { text: string }>;

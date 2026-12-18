@@ -1,3 +1,4 @@
+import { prepareFollowups } from './meeting-followup-scope.js';
 import { prepareGaps, type GapEvidence } from './meeting-project-gaps.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 type Grade = Parameters<typeof freezeStack>[0];
@@ -43,6 +44,7 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
     back = freeze('back');
   const { independent, ids } = firstVersions(first.docs.values());
   const gaps = evidence && prepareGaps(workspace, first.docs, ids, catalog, evidence, independent.undated);
+  const followups = evidence && prepareFollowups(workspace, ids, evidence, first, back);
   const { refs, deny, sources = [] } = await load();
   const grade = freezeStack({ ...blind, refs, deny }, [], false);
   const denied = (id: string, scope: string) => deny.has(id + ':' + scope);
@@ -106,7 +108,9 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
       if (safe.length < picks.length) rejected.meetings++;
       if (safe.length) allowed.set(meeting, safe);
     }
+    const links = pass === first ? followups?.first : followups?.back;
     return {
+      ...(links && { followups: links(grade.refs, deny) }),
       ...(gaps && { gaps: gaps(pass === first, allowed, grade.refs, deny, sources, pass.kept) }),
       raw: grade.score(pass.kept),
       rejected,

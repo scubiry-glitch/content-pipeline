@@ -465,7 +465,13 @@ export async function auditBusiness(
       const texts = await readIntakeSources(db, ws, ids);
       const actions = await readSeriesActivity(db, ws, ids);
       const people = await readAssignmentPeople(db, ws, actions);
+      const { readEvolution } = await import('./meeting-evolution.js');
+      const { readTimelineDates } = await import('../../src/modules/meeting-notes/scope/projectTimeline.js');
+      const { readRelationVersions } = await import('../../src/modules/meeting-notes/runs/staged/relationVersion.js');
+      const { days } = await readTimelineDates(db, ws, ids);
+      const versions = await readRelationVersions(db, ws, ids);
       return feedbackFreeReport(args, load, {
+        evolution: { days, versions, ...await readEvolution(db, ws, ids) },
         intake: { triggers: memoryTriggers!, titles: initialTitles },
         attendees: await readAttendees(db, ws, ids, true),
         teams: teamAssignments({
