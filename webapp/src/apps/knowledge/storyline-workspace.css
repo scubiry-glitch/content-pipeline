@@ -1,6 +1,6 @@
 .kb-story-browser {
   display: grid;
-  grid-template-columns: clamp(262px, 23vw, 320px) minmax(0, 1fr);
+  grid-template-columns: clamp(218px, 21vw, 310px) minmax(0, 1fr);
   align-items: start;
   gap: clamp(14px, 1.6vw, 26px);
   color: var(--kb-ink);
@@ -346,29 +346,7 @@
   .kb-story-picker { min-height: 44px; }
 }
 .kb-story-index-head small { display: block; margin-top: 6px; }
-.kb-story-index-head small, .kb-line-evidence, .kb-discovery-row small { font-size: 12px; color: var(--kb-ink-2); }
-.kb-content .kb-story-tree .kb-discovery-row {
-  display: grid;
-  gap: 3px;
-  text-align: left;
-  padding: 9px 8px;
-  width: 100%;
-  font-size: 13px;
-  scroll-margin-top: 96px;
-}
-.kb-discovery-row small {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px;
-  font-weight: 400;
-  flex-wrap: wrap;
-}
-.kb-discovery-row time { white-space: nowrap; }
-.kb-story-index-head + .kb-story-tree {
-  padding-top: 6px;
-}
-.kb-story-tree .kb-discovery-row::before { display: none; }
+.kb-story-index-head small, .kb-line-evidence { font-size: 12px; color: var(--kb-ink-2); }
 .kb-line-evidence summary { cursor: pointer; margin-top: 5px; }
 .kb-related-line { display: flex; align-items: baseline; gap: 8px; }
 .kb-related-line button {

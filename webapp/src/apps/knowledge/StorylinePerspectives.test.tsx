@@ -31,6 +31,7 @@ const card = {
   status: 'active',
   memberCount: 12,
   subjectNames: ['组织甲'],
+  conceptGroup: '工程交付',
   perspective,
 };
 it('同一条索引线跨视角保持选择；数据请求保留范围，线索不混入发现', async () => {
@@ -51,13 +52,25 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
   const choose = async (value: string) => {
     await act(async () => picker().props.onChange({ target: { value } }));
     expect(picker().props.value).toBe(value);
+    expectTree();
     const url = new URL(String(mock.mock.calls.at(-1)![0]), 'http://local');
     expect(url.pathname).toContain('/storylines/perspectives');
     const query = Object.fromEntries(url.searchParams);
     expect(query).toMatchObject({ scopeId: 's', first: 'x' });
     return query;
   };
+  function expectTree() {
+    const index = tree.root.findByProps({ className: 'kb-story-tree' });
+    expect(index.findByType('h3').children).toEqual(['组织甲']);
+    expect(index.findByType('h4').children).toEqual(['工程交付']);
+    const row = index.findByProps({ 'data-story-key': 'x' });
+    expect(row.props['aria-current']).toBe('true');
+    expect(row.findByProps({ className: 'kb-story-count' }).children).toEqual(['12']);
+    expect(row.findAllByType('small')).toHaveLength(0);
+  }
   expect(picker().props.value).toBe('index');
+  expectTree();
+  expect(tree.root.findByProps({ className: 'kb-story-index-title' }).findByType('strong').children).toEqual(['故事线']);
   expect(picker().findAllByType('option').map(o => o.props.value)).toEqual([
     'index', 'discovery', 'change', 'recurring', 'leads',
   ]);

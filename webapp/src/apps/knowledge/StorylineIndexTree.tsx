@@ -1,25 +1,22 @@
 import { buildStorylineIndex, type StorylineIndexEntry } from './storylinesModel';
+import type { Card } from './storiesApi';
 import { growthNames, type Growth } from './graphApi';
 
 export interface StorylineIndexTreeProps {
-  cards: readonly {
-    key: string;
-    label: string;
-    subjectNames: string[];
-    memberCount: number;
-    status: string;
-    conceptGroup?: string | null;
-  }[];
+  cards: readonly Card[];
+  describe?: (card: Card) => string | undefined;
   selectedKey: string;
   onSelect: (key: string) => void;
 }
 
 /** 一个索引展示主体、目标组和故事线。数字只表示该行的证据数量。 */
-export function StorylineIndexTree({ cards, selectedKey, onSelect }: StorylineIndexTreeProps) {
+export function StorylineIndexTree({ cards, selectedKey, onSelect, describe }: StorylineIndexTreeProps) {
   const groups = buildStorylineIndex(cards);
+  const hints = describe && new Map(cards.map(card => [card.key, describe(card)]));
   const row = (entry: StorylineIndexEntry) => {
     const status = entry.status === 'dirty' ? '归属待核' : growthNames[entry.status as Growth] ?? entry.status;
-    const label = `${entry.label} · ${status} · ${entry.memberCount} 份证据`;
+    const hint = hints?.get(entry.key);
+    const label = `${entry.label} · ${status} · ${entry.memberCount} 份证据` + (hint ? ` · ${hint}` : '');
     return (
       <button
         key={entry.key}

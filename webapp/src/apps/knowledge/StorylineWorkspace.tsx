@@ -11,7 +11,7 @@ import { useIsMobile } from '../../shared/useIsMobile';
 import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import type { StoryContext } from './storiesApi';
 import { useStorylineIndex } from './useStorylineIndex';
-import { DiscoveryList, StorylinePicker } from './StorylinePerspectives';
+import { perspectiveSummary, StorylinePicker } from './StorylinePerspectives';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { StorylineReader } from './StorylineReader';
 import './storyline-workspace.css';
@@ -198,10 +198,15 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                   </>
                 )
               )}
-              {cards.length && (page.lens === 'discovery' || page.lens === 'leads') ? (
-                <DiscoveryList cards={cards} selected={selectedKey} onSelect={selectLine} />
-              ) : cards.length ? (
-                <StorylineIndexTree cards={cards} selectedKey={selectedKey ?? ''} onSelect={selectLine} />
+              {cards.length ? (
+                <StorylineIndexTree
+                  cards={cards}
+                  selectedKey={selectedKey ?? ''}
+                  onSelect={selectLine}
+                  describe={page.lens === 'discovery' || page.lens === 'leads'
+                    ? card => card.perspective && perspectiveSummary(card.perspective)
+                    : undefined}
+                />
               ) : (
                 <p className="kb-story-message" role="status">
                   {query || context.source ? '没有匹配的故事线，试试其他关键词或清除筛选。' : page.lens === 'index' ? '暂无索引。可从发现中确认长期目标。' : page.lens === 'discovery' ? '当前范围暂无这类发现。' : page.lens === 'leads' ? '暂无待核线索。' : '当前范围暂无故事线。'}

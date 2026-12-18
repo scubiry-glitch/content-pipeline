@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { meetingTranscriptTurnLink } from '../../shared/appLinks';
-import type { Basis, Card, Lens, Perspective } from './storiesApi';
+import type { Basis, Lens, Perspective } from './storiesApi';
 
 const choices = [
   ['index', '索引'], ['discovery', '全部发现'], ['change', '跨会变化'],
@@ -52,7 +52,7 @@ export function StorylinePicker({ lens, basis, counts }: {
 
   return (
     <label className="kb-story-picker">
-      <strong aria-hidden="true">{choices.find(([key]) => key === current)?.[1]}</strong>
+      <strong aria-hidden="true">{current === 'index' ? '故事线' : choices.find(([key]) => key === current)?.[1]}</strong>
       <ChevronDown size={16} aria-hidden="true" />
       <select aria-label="故事线视角" value={current} onChange={(e) => choose(e.target.value)}>
         {choices.map(([key, label]) => (
@@ -70,41 +70,9 @@ function why(view: Perspective) {
   if (view.quality === 'recurring') return view.workMeetings + ' 场独立会议有相关决定或承诺';
   return '待核线索';
 }
-export function DiscoveryList({
-  cards,
-  selected,
-  onSelect,
-}: {
-  cards: Card[];
-  selected: string | null;
-  onSelect: (key: string) => void;
-}) {
-  return (
-    <div className="kb-story-tree">
-      {cards.map((card) => {
-        const v = card.perspective!;
-        return (
-          <button
-            key={card.key}
-            type="button"
-            className="kb-tree-row kb-discovery-row"
-            data-story-key={card.key}
-            aria-current={selected === card.key ? 'true' : undefined}
-            onClick={() => onSelect(card.key)}
-          >
-            <span className="kb-story-name">{card.label}</span>
-            <small>
-              <span>
-                {v.quality === 'recurring' ? `持续讨论 · ${v.workMeetings} 场` : why(v)}
-                {v.indexed ? ' · 已入索引' : ''}
-              </span>
-              {v.lastChange && <time dateTime={v.lastChange}>{v.lastChange.slice(0, 10)}</time>}
-            </small>
-          </button>
-        );
-      })}
-    </div>
-  );
+
+export function perspectiveSummary(view: Perspective) {
+  return [why(view), view.indexed && '已入索引', view.lastChange?.slice(0, 10)].filter(Boolean).join(' · ');
 }
 
 export function PerspectiveEvidence({
