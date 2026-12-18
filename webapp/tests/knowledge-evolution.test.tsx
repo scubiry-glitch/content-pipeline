@@ -30,9 +30,7 @@ const phases = Array.from({ length: 8 }, (_, i) => {
     model: false,
   };
 });
-const links = [
-  { from: 'e50', to: 'e0', turn: 7, meetingId: 'm', rel: 'supersedes', at: '2026-01-06', cross: true },
-];
+const links = [{ from: 'e50', to: 'e0', turn: 7, meetingId: 'm', rel: 'supersedes', at: '2026-01-06', cross: true }];
 it('首屏直接显示转折及上下游，关系可溯源，搜索覆盖全部事件', () => {
   const open = vi.fn(),
     select = vi.fn();
@@ -135,10 +133,13 @@ it('跨阶段后，三种视图保留同一阶段和原始事件，时间组不�
   const tree = create(show('causal'));
   const phase = () => tree.root.findByProps({ 'aria-label': '选择业务阶段' }).props.value;
   expect(phase()).toBe('all');
-  expect(tree.root.findAll((n) => n.props['data-point'])).toHaveLength(393);
+  expect(tree.root.findAll((n) => n.props['data-point'])).toHaveLength(2);
+  expect(tree.root.findByProps({ 'aria-label': '未关联事件 391' }).props['aria-expanded']).toBe(false);
   act(() => tree.root.findByProps({ 'aria-label': '聚焦阶段 02' }).props.onClick());
   expect(phase()).toBe('e50');
-  expect(tree.root.findAll((n) => n.props['data-point'])).toHaveLength(51);
+  expect(tree.root.findAll((n) => n.props['data-point'])).toHaveLength(2);
+  expect(tree.root.findByProps({ 'aria-label': '未关联事件 49' })).toBeTruthy();
+  expect(tree.root.findByProps({ 'data-point': 'e0' }).props['data-external']).toBe(true);
   act(() =>
     tree.root
       .findAllByType('button')
@@ -150,9 +151,9 @@ it('跨阶段后，三种视图保留同一阶段和原始事件，时间组不�
     act(() => tree.update(show(mode)));
     expect(phase()).toBe('e0');
     if (mode !== 'causal')
-      expect(
-        tree.root.findByProps({ className: 'kb-spine-selection' }).findAllByType('button')[0].props.title,
-      ).toBe('事件 0');
+      expect(tree.root.findByProps({ className: 'kb-spine-selection' }).findAllByType('button')[0].props.title).toBe(
+        '事件 0',
+      );
   }
   act(() => tree.unmount());
 });
@@ -230,9 +231,7 @@ it('全部阶段按业务分节，跨段同名不合并，未标日期不算阶�
   expect(select().props.value).toBe('all');
   act(() => tree.update(show('causal')));
   expect(select().props.value).toBe('e50');
-  expect(
-    tree.root.findByProps({ 'data-point': 'e50' }).findAll((n) => n.props.className === 'ep-halo'),
-  ).toHaveLength(1);
+  expect(tree.root.findByProps({ 'data-point': 'e50' }).props['aria-pressed']).toBe(true);
   act(() => tree.update(show('timeline')));
   expect(select().props.value).toBe('all');
   act(() => select().props.onChange({ target: { value: 'e0' } }));
@@ -303,16 +302,20 @@ it('全线和阶段全景保留全部事件、直接边、独立汇报、跨段�
   expect(all.nodes.filter((n) => n.event)).toHaveLength(393);
   expect(new Set(all.nodes.map((n) => n.key)).size).toBe(394);
   expect(all.edges).toHaveLength(3);
-  expect(all.edges.every((e) => e.from.x < e.to.x)).toBe(true);
+  expect(all.edges.map((e) => [e.from.key, e.to.event?.key])).toEqual([
+    ['e0', 'e50'],
+    ['e50', undefined],
+    ['e50', 'e51'],
+  ]);
   const local = buildPanorama(members, model, phases[1]);
   expect(local.nodes.filter((n) => n.event && !n.external)).toHaveLength(50);
   expect(local.nodes.filter((n) => n.external).map((n) => n.key)).toEqual(['e0']);
   expect(local.edges).toHaveLength(3);
-  expect(local.nodes.every((n) => Number.isFinite(n.x + n.y))).toBe(true);
-  expect(new Set(local.nodes.map((n) => n.x + ',' + n.y)).size).toBe(local.nodes.length);
+  expect(new Set(local.nodes.map((n) => n.key)).size).toBe(local.nodes.length);
+  expect(local.isolated).toHaveLength(48);
 });
 
-it('从全线查看局部后返回原范围，纯未关联事件也能在一屏铺开', async () => {
+it('从全线查看局部后返回原范围，纯未关联事件可逐条查阅', async () => {
   const { SpineViews } = await import('../src/apps/knowledge/SpineViews');
   const { buildPanorama } = await import('../src/apps/knowledge/evolutionPanorama');
   const model = { phases, links, focus: 'e50' };
@@ -343,6 +346,169 @@ it('从全线查看局部后返回原范围，纯未关联事件也能在一屏�
     phases: [{ ...phases[0], ids: members.map((m) => m.key) }],
     links: [],
   });
-  expect(isolated.width).toBeGreaterThanOrEqual(isolated.height);
+  expect(isolated.isolated).toHaveLength(393);
   expect(isolated.edges).toHaveLength(0);
+});
+
+it('全景按有据主链和上下支线阅读，保留汇报原话、其他独立关系及折叠事件', () => {
+  const branch = (from: string | undefined, to: string, rel: string, turn: number) => ({
+    ...links[0],
+    from,
+    to,
+    rel,
+    turn,
+    cross: false,
+  });
+  const model = {
+    phases,
+    focus: 'e50',
+    spine: ['e0', 'e50', 'e100'],
+    links: [
+      ...links,
+      { ...links[0], from: 'e100', to: 'e50', rel: 'based_on', turn: 8 },
+      branch('e51', 'e50', 'underpins', 9),
+      branch('e52', 'e50', 'implements', 10),
+      branch(undefined, 'e50', 'progresses', 11),
+      branch('e58', 'e59', 'blocks', 12),
+      branch('e54', 'e50', 'implements', 13),
+    ],
+  };
+  const select = vi.fn();
+  const show = (key: string) => (
+    <MemoryRouter>
+      <EvolutionMap
+        members={members}
+        evolution={model}
+        selectedKey={'meeting_signal:' + key}
+        scene="line"
+        onSelect={select}
+      />
+    </MemoryRouter>
+  );
+  const tree = create(show('50'));
+  const click = (name: string) => act(() => tree.root.findByProps({ 'aria-label': name }).props.onClick());
+  const main = () => tree.root.findAll((n) => n.props['data-slot'] === 'main').map((n) => n.props['data-point']);
+  expect(main()).toEqual(['e0', 'e50', 'e100']);
+  expect(tree.root.findByProps({ 'data-point': 'e51' }).props['data-slot']).toBe('top');
+  expect(tree.root.findByProps({ 'data-point': 'e52' }).props['data-slot']).toBe('bottom');
+  expect(tree.root.findByProps({ className: 'ep-overview' }).findAllByType('circle')).toHaveLength(0);
+  click('展开下方支线 2');
+  expect(tree.root.findAllByType('a').some((a) => a.props.href.includes('turn=11'))).toBe(true);
+  expect(main()).toEqual(['e0', 'e50', 'e100']);
+  act(() => tree.root.findByProps({ 'data-point': 'e54' }).props.onClick());
+  expect(select).toHaveBeenCalledWith('meeting_signal:54');
+  expect(tree.root.findAllByType('a').some((a) => a.props.href.includes('turn=12'))).toBe(true);
+  act(() => tree.update(show('392')));
+  expect(tree.root.findByProps({ 'data-point': 'e392' }).props['aria-pressed']).toBe(true);
+  expect(main()).toEqual(['e0', 'e50', 'e100']);
+  act(() => tree.unmount());
+});
+
+it('缺证据不接续主链，环路、平行边和跨段引用不丢失也不重复展示', async () => {
+  const { buildPanorama } = await import('../src/apps/knowledge/evolutionPanorama');
+  const model = {
+    phases,
+    spine: ['e0', 'e50', 'e100', 'e150'],
+    links: [
+      ...links,
+      { ...links[0], rel: 'based_on', turn: 9 },
+      { ...links[0], from: 'e0', to: 'e50', turn: 10 },
+      { ...links[0], from: 'e100', to: 'e50', turn: 0 },
+      { ...links[0], from: 'e150', to: 'e100', turn: 11 },
+      { ...links[0], from: 'e151', to: 'e150', turn: 12 },
+    ],
+  };
+  const map = buildPanorama(members, model);
+  expect(map.columns.map((c) => c.point.key)).toEqual(['e0', 'e50']);
+  const shown = [
+    ...map.columns.flatMap((c) => [...c.top, ...c.bottom, ...(c.next ? [c.next] : [])]),
+    ...map.remaining.flat(),
+  ];
+  expect(shown).toHaveLength(5);
+  expect(new Set(shown)).toEqual(new Set(map.edges));
+  expect(map.remaining.map((g) => g.length).sort()).toEqual([2, 2]);
+  const phase = buildPanorama(members, model, phases[2]);
+  expect(phase.edges.map((e) => e.link.turn)).toEqual([11]);
+  expect(phase.nodes.some((n) => n.key === 'e151')).toBe(false);
+});
+
+it('缩放增加可读支线，分歧放上方且保留原始方向，复位仍能定位隐藏事件', () => {
+  const model = {
+    phases,
+    focus: 'e50',
+    spine: ['e0', 'e50'],
+    links: [
+      ...links,
+      { ...links[0], from: 'e50', to: 'e51', cross: false, rel: 'contested_by' },
+      ...[52, 53, 54].map((i) => ({ ...links[0], from: 'e' + i, to: 'e50', turn: i, rel: 'implements', cross: false })),
+    ],
+  };
+  const show = (id: string) => (
+    <MemoryRouter>
+      <EvolutionMap
+        members={members}
+        evolution={model}
+        scene="line"
+        selectedKey={'meeting_signal:' + id}
+        onSelect={vi.fn()}
+      />
+    </MemoryRouter>
+  );
+  let tree: ReturnType<typeof create>;
+  act(() => {
+    tree = create(show('50'));
+  });
+  const click = (name: string) => act(() => tree.root.findByProps({ 'aria-label': name }).props.onClick());
+  const bottom = () => tree.root.findAll((n) => n.props['data-slot'] === 'bottom').map((n) => n.props['data-point']);
+  expect(tree.root.findByProps({ 'data-point': 'e51' }).props['data-slot']).toBe('top');
+  expect(tree.root.findAllByType('a').some((n) => n.props['data-reverse'])).toBe(true);
+  expect(bottom()).toEqual(['e52']);
+  click('放大');
+  expect(bottom()).toEqual(['e52', 'e53']);
+  click('复位');
+  expect(bottom()).toEqual(['e52']);
+  act(() => tree.update(show('54')));
+  expect(bottom()).toEqual(['e54']);
+  act(() => tree.unmount());
+});
+
+it('模拟 393 件事件、156 条关系和 181 件未关联，折叠不丢证据且搜索命中深层组', async () => {
+  const { buildPanorama } = await import('../src/apps/knowledge/evolutionPanorama');
+  const sample = { ...links[0], cross: false, rel: 'underpins' };
+  const fixture = Array.from({ length: 156 }, (_, i) => ({
+    ...sample,
+    turn: i + 1,
+    from: 'e' + (i < 56 ? i * 2 : i + 55),
+    to: 'e' + (i < 56 ? i * 2 + 1 : i + 56),
+  }));
+  const model = { phases, links: fixture, focus: 'e0' };
+  const map = buildPanorama(members, model);
+  expect(map.isolated).toHaveLength(181);
+  expect(map.remaining).toHaveLength(55);
+  const tree = create(
+    <MemoryRouter>
+      <EvolutionMap
+        members={members}
+        evolution={model}
+        scene="line"
+        selectedKey="meeting_signal:99"
+        onSelect={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  expect(tree.root.findByProps({ 'data-point': 'e99' }).props['aria-pressed']).toBe(true);
+  expect(tree.root.findAll((n) => n.props['data-point']).length).toBeLessThan(10);
+  const clickText = (text: string) =>
+    act(() =>
+      tree.root
+        .findAllByType('button')
+        .find((b) => b.children.join('').includes(text))!
+        .props.onClick(),
+    );
+  clickText('展开其余');
+  clickText('本组另');
+  expect(tree.root.findAllByType('a').filter((n) => n.props.className === 'ep-across')).toHaveLength(156);
+  clickText('未关联事件');
+  expect(tree.root.findAll((n) => n.props['data-point'] === 'e212')).toHaveLength(1);
+  act(() => tree.unmount());
 });

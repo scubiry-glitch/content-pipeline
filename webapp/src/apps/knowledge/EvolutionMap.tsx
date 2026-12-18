@@ -136,7 +136,7 @@ export function EvolutionMap({
           type="button"
           aria-label="缩小"
           disabled={zoom <= (overview ? 100 : 75)}
-          onClick={() => scale(overview ? zoom / 2 : zoom - 25)}
+          onClick={() => scale(zoom - 25)}
         >
           <Minus size={14} />
         </button>
@@ -146,8 +146,8 @@ export function EvolutionMap({
         <button
           type="button"
           aria-label="放大"
-          disabled={zoom >= (overview ? 800 : 200)}
-          onClick={() => scale(overview ? zoom * 2 : zoom + 25)}
+          disabled={zoom >= 200}
+          onClick={() => scale(zoom + 25)}
         >
           <Plus size={14} />
         </button>
