@@ -43,7 +43,12 @@ export function classificationIdentity(scopes: Entry[], policy?: DeliveryPolicy)
     if (!owner) return { name };
     const target = owners.get(owner);
     // The future registration can veto an excluded witness, never supply an ID.
-    if (policy.cutoff && !target && kind === 'client' && reservations.every((r) => r.future && !r.alias))
+    if (
+      policy.cutoff &&
+      !target &&
+      (kind === 'client' || (!lock && reservations.every((r) => r.role === kind))) &&
+      reservations.every((r) => r.future && !r.alias && !r.person)
+    )
       return { name };
     if (!allowAlias || policy.cutoff || reservations.some((r) => !r.alias || r.role !== kind)) return;
     if (!target || target.status !== 'active' || target.kind !== kind || target.deliveryOrigin) return;

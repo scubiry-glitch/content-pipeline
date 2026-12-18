@@ -177,3 +177,110 @@ it('does not count a manually locked meeting as a witness for a different projec
   const named = { ...existing, kind: 'project' as const, name: '青山项目' };
   expect(run(p, [named], meetings)).toMatchObject([{ id: 's', meetings: ['2'] }]);
 });
+
+const projectName = '青山项目';
+const lateProject = { ...existing, kind: 'project' as const, name: projectName, createdAt: '30' };
+const lateClaim = { name: projectName, role: 'project', owner: 's', registeredAt: '31' };
+function projectReplay(
+  p: Partial<DeliveryPolicy> = {},
+  catalog: Catalog = [lateProject],
+  stage: 'fields' | 'activity' | 'standalone' | 'late' = 'fields',
+) {
+  const input = docs.map((d, i) => ({
+    ...d,
+    title: stage === 'fields' ? projectName : d.title,
+    text: projectName + (i ? '落实设备验收。' : '完成线路安装。'),
+  }));
+  const output: NonNullable<Parameters<typeof arrivalCatalog>[9]> = { first: [], back: [] };
+  const delivery =
+    stage !== 'fields'
+      ? new Map(
+          input.map((m, i) => [
+            m.id,
+            {
+              clients: [],
+              projects: [],
+              proofs: stage === 'activity' ? [] : undefined,
+              participants: [
+                {
+                  workspace: 'w',
+                  meeting: m.id,
+                  key: 'fact' + i,
+                  at: stage === 'late' && !i ? '23' : m.id + '1',
+                  quote: m.text,
+                  kind: 'project' as const,
+                  name: projectName,
+                  entity: 'e',
+                  matter: i ? '设备验收' : '线路安装',
+                },
+              ],
+            },
+          ]),
+        )
+      : undefined;
+  arrivalCatalog(
+    'w',
+    input,
+    catalog,
+    [],
+    new Map(),
+    p.deny ?? policy.deny,
+    [],
+    () => false,
+    { first: new Set(), back: new Set() },
+    output,
+    {
+      finished: new Map([
+        ['1', '12'],
+        ['2', '22'],
+      ]),
+      namesAt: new Map(),
+      agendas: [],
+      deliveryPolicy: { ...policy, reservations: [lateClaim], ...p },
+      firstDelivery: delivery,
+      backDelivery: delivery,
+    },
+  );
+  return output;
+}
+it.each(['fields', 'activity', 'standalone'] as const)(
+  'discovers the same project before later registration and resolves it only on backfill (Stage %s)',
+  (stage) => {
+    const absent = projectReplay({ reservations: [] }, [], stage);
+    expect(absent.first).toEqual([{ meeting: '2', kind: 'project', name: projectName }]);
+    const later = projectReplay({}, [lateProject], stage);
+    expect(later.first).toEqual(absent.first);
+    expect(later.back).toEqual([
+      { meeting: '1', scope: 's' },
+      { meeting: '2', scope: 's' },
+    ]);
+    if (stage === 'standalone') expect(projectReplay({}, [lateProject], 'late').first).toEqual([]);
+    for (const p of [
+      { deny: new Set(['1:s']) },
+      { manualProjects: new Map([['1', 's']]) },
+      {
+        families: new Map([
+          ['1', 'same'],
+          ['2', 'same'],
+        ]),
+      },
+      { reservations: [lateClaim, { ...lateClaim, owner: 'other' }] },
+      { reservations: [lateClaim, { ...lateClaim, owner: null, person: true }] },
+      ...[
+        { alias: true },
+        { role: 'client' },
+        { role: undefined },
+        { registeredAt: '20' },
+        { registeredAt: undefined },
+      ].map((change) => ({ reservations: [{ ...lateClaim, ...change }] })),
+    ])
+      expect(projectReplay(p, [lateProject], stage).first).toEqual([]);
+    for (const change of [
+      { createdAt: '20' },
+      { createdAt: undefined },
+      { status: 'archived' },
+      { name: '改名项目' },
+    ])
+      expect(projectReplay({}, [{ ...lateProject, ...change }], stage).first).toEqual([]);
+  },
+);

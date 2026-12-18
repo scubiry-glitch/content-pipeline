@@ -167,7 +167,10 @@ export function arrivalCatalog(
       if (!x.owner || !x.registeredAt || x.registeredAt <= when) return x;
       const s = catalog.find((s) => s.id === x.owner);
       if (
-        s?.kind !== 'client' ||
+        !s ||
+        x.alias || x.person ||
+        (s.kind === 'project' && (x.role !== 'project' || s.commissionKey)) ||
+        (x.role && x.role !== s.kind) ||
         s.name !== x.name ||
         s.status !== 'active' ||
         !s.createdAt ||
@@ -182,17 +185,18 @@ export function arrivalCatalog(
             prefix.flatMap((m) => {
               const row = clock?.firstDelivery?.get(m.id);
               if (!row) return [];
-              if (row.owners?.length || row.series?.length || row.company?.length) {
+              if (row.owners?.length || row.series?.length || row.company?.length || row.participants?.length) {
+                const participants = (row.participants ?? []).filter((p) => p.at && p.at <= at);
                 const company = (row.company ?? []).filter((p) => p.at && p.at <= at);
                 const owners = (row.owners ?? []).filter((p) => p.at && p.at <= at);
                 const series = (row.series ?? []).filter((p) => p.at && p.at <= at);
                 if (row.proofs?.every((p) => p.at && p.at <= at))
-                  return [[m.id, { ...row, owners, series, company }] as const];
-                return owners.length || series.length || company.length
+                  return [[m.id, { ...row, owners, series, company, participants }] as const];
+                return owners.length || series.length || company.length || participants.length
                   ? [
                       [
                         m.id,
-                        { clients: [] as string[], projects: [] as string[], owners, series, company },
+                        { clients: [] as string[], projects: [] as string[], owners, series, company, participants },
                       ] as const,
                     ]
                   : [];

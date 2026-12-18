@@ -1,3 +1,4 @@
+import { classificationIdentity } from './classificationIdentity.js';
 import { pairedParticipants } from './pairedParticipants.js';
 import { commissionProjects } from './commissionProject.js';
 import { focusedCompanies } from './companyEvidence.js';
@@ -197,6 +198,7 @@ export function deliveryGrowth(
     const names = blocked.get(a.meeting);
     if (a.kind === 'project' && names && names !== 'all') names.add(norm(a.name));
   }
+  const resolve = policy.cutoff && classificationIdentity(scopes, policy);
   const allowed = (meeting: string, role: Role | 'owner', name: string, entity?: string) => {
     const n = norm(name),
       kind = kindOf(role);
@@ -215,12 +217,16 @@ export function deliveryGrowth(
         scopes.some((x) => x !== s && (x.entityId === entity || x.ownerEntity === entity)))
     )
       return false;
-    if (
+    // Project activity and explicit fields must agree on late registrations,
+    // including conflicting claimants and the veto of either witness.
+    if (!s && kind === 'project' && resolve) {
+      if (!resolve(kind, name, meeting)) return false;
+    } else if (
       policy.reservations.some((x) => {
         if (norm(x.name) !== n) return false;
         // A later exact registration cannot prevent earlier discovery. It can
         // still veto either witness, but never supply a positive identity.
-        if (!s && entity && x.future && x.owner) return policy.deny.has(meeting + ':' + x.owner);
+        if (!s && entity && policy.cutoff && kind === 'client' && x.future && x.owner) return policy.deny.has(meeting + ':' + x.owner);
         return !s || x.owner !== s.id;
       })
     )
