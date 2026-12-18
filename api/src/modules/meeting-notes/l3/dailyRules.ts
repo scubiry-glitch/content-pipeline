@@ -19,6 +19,7 @@
 // 承诺 state=slipped、问题 status=chronic 由 DERIVED_RULES 写回缓存列，并标记相关 scope dirty。
 
 import type { DatabaseAdapter, EventBusAdapter } from '../types.js';
+import { refreshHandovers } from './handover.js';
 import { emitRelationChanged } from './propagation.js';
 import { decayStorylineHealth } from '../../content-library/index.js';
 
@@ -236,6 +237,10 @@ export async function runDailyRules(
     }
   }
 
+  if(!opts.only) {
+    try { await refreshHandovers(deps.db); }
+    catch(e) { rep.errors.push('handover: '+(e as Error).message); }
+  }
   if (want('endangered')) {
     try {
       const rows = await decayStorylineHealth(

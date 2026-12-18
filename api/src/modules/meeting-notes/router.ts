@@ -2324,77 +2324,6 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
     });
 
     /**
-     * R4 · 改动二（项目轴 5th tab "责任盘点"）：跨模块聚合
-     * - mn_commitments 按 owner_person_id GROUP BY，得 (人 × 兑现率)
-     * - ceo_attention_alloc 按 user_id GROUP BY 周，得每人本周注意力分配
-     * 两者按 person_id / user_id JOIN（user_id 与 person_id 都是 text/uuid 互兼容）
-     */
-    fastify.get('/scopes/:id/responsibility', { preHandler: authenticate }, async (request) => {
-      const { id } = request.params as { id: string };
-      const db = engine.deps.db;
-      // 兼容 library scope（id 不是 UUID 时，commit 不按 scope 过滤）
-      const isUuid = UUID_RE.test(id);
-      const commitR = await db.query(
-        isUuid
-          ? `SELECT c.person_id, mp.canonical_name AS person_name,
-                    COUNT(*)::int AS total,
-                    SUM(CASE WHEN c.state = 'done' THEN 1 ELSE 0 END)::int AS done,
-                    SUM(CASE WHEN c.state = 'slipped' THEN 1 ELSE 0 END)::int AS slipped,
-                    SUM(CASE WHEN c.state IN ('on_track','at_risk') THEN 1 ELSE 0 END)::int AS open
-               FROM mn_commitments c
-               LEFT JOIN mn_people mp ON mp.id = c.person_id
-               LEFT JOIN mn_scope_members msm ON msm.meeting_id = c.meeting_id
-              WHERE msm.scope_id = $1::uuid AND c.person_id IS NOT NULL
-              GROUP BY c.person_id, mp.canonical_name
-              ORDER BY total DESC LIMIT 50`
-          : `SELECT c.person_id, mp.canonical_name AS person_name,
-                    COUNT(*)::int AS total,
-                    SUM(CASE WHEN c.state = 'done' THEN 1 ELSE 0 END)::int AS done,
-                    SUM(CASE WHEN c.state = 'slipped' THEN 1 ELSE 0 END)::int AS slipped,
-                    SUM(CASE WHEN c.state IN ('on_track','at_risk') THEN 1 ELSE 0 END)::int AS open
-               FROM mn_commitments c
-               LEFT JOIN mn_people mp ON mp.id = c.person_id
-              WHERE c.person_id IS NOT NULL
-              GROUP BY c.person_id, mp.canonical_name
-              ORDER BY total DESC LIMIT 50`,
-        isUuid ? [id] : [],
-      ).catch(() => ({ rows: [] }));
-      const attentionR = await db.query(
-        isUuid
-          ? `SELECT user_id, SUM(hours)::numeric(8,2) AS hours_4w
-               FROM ceo_attention_alloc
-              WHERE scope_id = $1::uuid
-                AND week_start >= CURRENT_DATE - INTERVAL '28 days'
-              GROUP BY user_id
-              ORDER BY hours_4w DESC LIMIT 50`
-          : `SELECT user_id, SUM(hours)::numeric(8,2) AS hours_4w
-               FROM ceo_attention_alloc
-              WHERE week_start >= CURRENT_DATE - INTERVAL '28 days'
-              GROUP BY user_id
-              ORDER BY hours_4w DESC LIMIT 50`,
-        isUuid ? [id] : [],
-      ).catch(() => ({ rows: [] }));
-
-      const items = commitR.rows.map((c: any) => {
-        const total = Number(c.total) || 0;
-        const done = Number(c.done) || 0;
-        const fulfillRate = total === 0 ? null : Number((done / total).toFixed(3));
-        const att = attentionR.rows.find((a: any) => String(a.user_id) === String(c.person_id));
-        return {
-          personId: c.person_id,
-          personName: c.person_name,
-          total,
-          done,
-          slipped: Number(c.slipped) || 0,
-          open: Number(c.open) || 0,
-          fulfillRate,
-          attentionHours4w: att ? Number(att.hours_4w) : null,
-        };
-      });
-      return { items, computedAt: new Date().toISOString() };
-    });
-
-    /**
      * POST /people/:id/merge · 合并两个人物（F11.1）
      * Body: { fromId, dryRun? }
      *
@@ -3195,40 +3124,6 @@ export function createRouter(engine: MeetingNotesEngine): FastifyPluginAsync {
         [uuid],
       );
       return { items: r.rows };
-    });
-
-    // Phase 15.9 · AxisPeople · Commitments (mn_commitments)
-    fastify.get('/scopes/:id/commitments', { preHandler: authenticate }, async (request) => {
-      const { id } = request.params as { id: string };
-      try {
-        const uuid = await resolveScopeUuid(engine.deps.db, id);
-        if (!uuid) return { items: [] };
-        const q = request.query as { personId?: string; state?: string };
-        const conds: string[] = [
-          `c.meeting_id IN (SELECT meeting_id::uuid FROM mn_scope_members WHERE scope_id = $1)`,
-          `c.node_status = 'active'`,
-        ];
-        const args: unknown[] = [uuid];
-        if (q.personId) { conds.push(`c.person_id = $${args.length + 1}`); args.push(q.personId); }
-        if (q.state)    { conds.push(`c.state = $${args.length + 1}`);     args.push(q.state); }
-        const r = await engine.deps.db.query(
-          `SELECT c.id, c.meeting_id, c.person_id, c.text, c.due_at,
-                c.state, c.progress, c.evidence_refs, c.created_at, c.updated_at,
-                p.canonical_name AS person_name
-           FROM mn_commitments c
-           LEFT JOIN mn_people p ON p.id = c.person_id
-          WHERE ${conds.join(' AND ')}
-          ORDER BY c.created_at DESC`,
-          args,
-        );
-        return { items: r.rows };
-      } catch (error) {
-        if (isConnectionError(error)) {
-          request.log.warn({ scopeId: id, err: error }, 'commitments degraded: database unavailable');
-          return { items: [] };
-        }
-        throw error;
-      }
     });
 
     // Provenance chain · 从一个 decision 往回追 N 层 based_on_ids

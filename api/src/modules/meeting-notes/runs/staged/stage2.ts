@@ -326,11 +326,20 @@ export function parseAlignment(
       attrs: normAttrs(rel, it?.attrs),
       confidence,
       createdBy: 'llm',
-      status: statusFor(rel, confidence, thresholds),
+      status: cand.kind === 'commitment' && (!quote || cand.ambiguous || (cand.projectConflict && cand.previousAction !== rel) ||
+        (['done','cancelled','canceled'].includes(String(cand.extra.state)) && cand.previousAction !== rel))
+        ? 'proposed' : statusFor(rel, confidence, thresholds),
       runId: ctx.runId ?? null,
       promptVersion: ALIGN_PROMPT_VERSION,
     });
   });
+
+  // 同一场互斥的终态没有先后依据，不能依赖插入顺序。
+  for (const e of edges) {
+    if (e.dstType !== 'mn.commitment' || !['completes','cancels'].includes(e.rel)) continue;
+    if (edges.some(other => other.dstId === e.dstId && other.rel === (e.rel === 'completes' ? 'cancels' : 'completes')))
+      e.status = 'proposed';
+  }
 
   // A reference cannot support a new business relationship. A replacement is not an open conflict.
   const claims = Array.isArray(parsed.logic) ? parsed.logic.filter((item: any) => !edges.some(e =>

@@ -7,7 +7,7 @@
 
 import { LOGIC_INSTRUCTION } from '../stageLogic.js';
 
-export const ALIGN_PROMPT_VERSION = 'stage2@v2';
+export const ALIGN_PROMPT_VERSION = 'stage2@v3';
 
 /** ADR §4.4 L2 关系：src / dst 允许的节点类别（'meeting' 表示本场会议本身，用 "M"） */
 export const L2_RULES: Record<string, { src: string[]; dst: string[]; hint: string }> = {
@@ -53,7 +53,8 @@ ${rules}
 3. quote 必须是对应 turn 里的原话逐字片段（≤80字），不要改写。
 4. confidence 表示你对这条关系成立的把握。完成 / 取消 / 推翻 / 证实 / 证伪这类结论性关系，只有本场发言说得很明确时才给高分。
 5. 只判断给出的候选，不要编造新的 H 标签；没有关系就输出 {"relations": []}。不要为了凑数输出关系。
-6. 不要输出任何状态、计数或趋势，这些由系统根据关系自动计算。${LOGIC_INSTRUCTION}`;
+6. 即使本场没有新承诺，也逐项核对旧承诺的交付物、委托方、批次和验收范围。可同时汇报多项，分批验收只更新对应部分。需要能从引文和上下文唯一确定对应交付。同项目、同名、同一汇报人不足以认定履约。提议移交不能当作已移交，普通汇报不能重开已结束事项。
+7. 不要输出任何状态、计数或趋势，这些由系统根据关系自动计算。${LOGIC_INSTRUCTION}`;
 }
 
 const SRC_PREFIX: Record<string, string> = { decision: 'D', commitment: 'C', assumption: 'A', question: 'Q' };

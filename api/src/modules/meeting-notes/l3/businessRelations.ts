@@ -53,6 +53,11 @@ export async function readBusinessRelations(
   const byKey = new Map(points.map((f) => [f.kind + ':' + f.id, f]));
   const rows = await db.query(
     `SELECT r.src_type,r.src_id,r.dst_type,r.dst_id,r.layer,r.rel,r.status,r.meeting_id,
+ (r.status='active' AND r.src_type='mn.meeting' AND r.dst_type='mn.commitment' AND EXISTS(
+  SELECT FROM mn_scope_members x JOIN mn_scopes s ON s.workspace_id=$1 AND s.id=x.scope_id
+  JOIN mn_commitments c ON c.workspace_id=$1 AND c.id=r.dst_id
+  WHERE x.workspace_id=$1 AND x.meeting_id IN (r.src_id,c.meeting_id) AND s.kind='project'
+    AND s.status='active' AND x.bound_at>r.created_at)) AS predates_project,
  r.evidence->0->>'turn' AS turn
  FROM mn_relations r WHERE r.workspace_id=$1 AND r.layer IN ('L1','L2')
  AND r.status IN ('active','proposed') AND r.src_type LIKE 'mn.%' AND r.dst_type LIKE 'mn.%'
@@ -65,7 +70,7 @@ export async function readBusinessRelations(
   const docs = await db.query(
     `SELECT m.id,m.meeting_date,ARRAY(
  SELECT s.id FROM mn_scope_members x JOIN mn_scopes s ON s.workspace_id=$1 AND s.id=x.scope_id
- WHERE x.workspace_id=$1 AND x.meeting_id::text=m.id AND s.kind='project') AS projects
+ WHERE x.workspace_id=$1 AND x.meeting_id::text=m.id AND s.kind='project' AND s.status='active') AS projects
  FROM v_mn_meeting m JOIN assets a ON a.workspace_id=$1 AND m.id=a.id
  WHERE m.workspace_id=$1 AND m.id=ANY($2::text[]) AND m.meeting_date IS NOT NULL AND ${visibleAsset('a')}
  AND ($3::uuid IS NULL OR EXISTS(SELECT FROM mn_scope_members x WHERE x.workspace_id=$1 AND x.scope_id=$3 AND x.meeting_id::text=m.id))`,
@@ -92,7 +97,13 @@ export async function readBusinessRelations(
       cross = r.layer === 'L2';
     if (!b || from === to || !valid(r.rel, cross, src, dst)) continue;
     const meetingId = src === 'meeting' ? r.src_id : a?.meetingId;
-    if (!meetingId || (r.meeting_id && r.meeting_id !== meetingId) || !compatible(meetingId, b, a)) continue;
+    if (!meetingId || (r.meeting_id && r.meeting_id !== meetingId)) continue;
+    if (!compatible(meetingId, b, a)) {
+      // A later project binding cannot erase verified history in the workspace.
+      // In a filtered view both meetings must still belong to the selected scope.
+      const source = meetings.get(meetingId), target = meetings.get(b.meetingId);
+      if (scope || !r.predates_project || !source || !target || !!source.project === !!target.project) continue;
+    }
     const at = meetings.get(meetingId)!.at;
     if (cross ? meetingId === b.meetingId || at <= meetings.get(b.meetingId)!.at : meetingId !== b.meetingId)
       continue;

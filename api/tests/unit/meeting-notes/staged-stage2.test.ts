@@ -5,7 +5,7 @@
  * - 解析：只接受 ADR §4.4 的 L2 关系，且 src / dst 类型符合目录；必须引用本场 turn（越界丢弃）；
  *   引文对不上原文时置空；置信度夹到 0–1；重复边去重
  * - 状态：低风险直接 active；高风险低于门槛（默认 0.8，可配置）→ proposed；中风险门槛默认 0.6
- * - 写入：标签映射回 UUID，走 replaceRelationsForSource(layer=L2, stage2@v2)；只写边，不改节点状态
+ * - 写入：标签映射回 UUID，走 replaceRelationsForSource(layer=L2, stage2@v3)；只写边，不改节点状态
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
@@ -104,7 +104,7 @@ describe('prompt', () => {
       expect(s).toContain(rel);
     }
     expect(s).toMatch(/anchorTurns/);
-    expect(ALIGN_PROMPT_VERSION).toBe('stage2@v2');
+    expect(ALIGN_PROMPT_VERSION).toBe('stage2@v3');
   });
 
   it('用户 prompt：本场节点用 localId、候选用 H 标签 + 日期 + 状态，不含 UUID；附证据 turn', () => {
@@ -230,7 +230,7 @@ describe('runStage2', () => {
     expect(calls).toEqual([]);
   });
 
-  it('LLM 判定 → L2 边写入 mn_relations（stage2@v2、meeting_date、workspace）；不更新任何节点表', async () => {
+  it('LLM 判定 → L2 边写入 mn_relations（stage2@v3、meeting_date、workspace）；不更新任何节点表', async () => {
     const { db, calls } = stage2Db();
     const llm = {
       completeWithSystem: vi.fn().mockResolvedValue(JSON.stringify({
@@ -270,4 +270,39 @@ describe('runStage2', () => {
     expect(out2.stats.edges).toBe(1);
     expect(out2.errors).toEqual([]);
   });
+});
+
+it('缺失原话、同场冲突、已结束事项不自动变更', () => {
+  const row = { src: 'M', dst: 'H01', anchorTurns: [1], confidence: 0.98, rel: 'completes' };
+  const run = (relations: unknown[], closed = false) => {
+    const c = ctx({ candidates: [...candidates] });
+    if (closed) c.candidates[0] = { ...c.candidates[0], extra: { state: 'done' } };
+    return parseAlignment(JSON.stringify({ relations }), c).edges.map((e) => e.status);
+  };
+  expect(run([row])).toEqual(['proposed']);
+  const quoted = { ...row, quote: '老周已经签完了' };
+  expect(run([quoted, { ...quoted, rel: 'cancels' }])).toEqual(['proposed', 'proposed']);
+  expect(run([{ ...quoted, rel: 'progresses' }], true)).toEqual(['proposed']);
+});
+
+it('近似交付和项目边界冲突待核，原会相同终态重投维持生效', () => {
+  const check = (patch: Partial<(typeof candidates)[number]>) =>
+    parseAlignment(
+      JSON.stringify({
+        relations: [
+          {
+            src: 'M',
+            dst: 'H01',
+            anchorTurns: [1],
+            confidence: 0.99,
+            rel: 'completes',
+            quote: '老周已经签完了',
+          },
+        ],
+      }),
+      ctx({ candidates: [{ ...candidates[0], ...patch }] }),
+    ).edges[0].status;
+  expect(check({ ambiguous: true })).toBe('proposed');
+  expect(check({ projectConflict: true })).toBe('proposed');
+  expect(check({ extra: { state: 'done' }, previousAction: 'completes' })).toBe('active');
 });

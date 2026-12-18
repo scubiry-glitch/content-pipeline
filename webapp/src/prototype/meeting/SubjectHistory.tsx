@@ -1,3 +1,4 @@
+import { LedgerHistory } from '../../shared/LedgerHistory';
 import { useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { meetingNotesApi as api } from '../../api/meetingNotes';
@@ -44,6 +45,8 @@ export function Subject({ id, kind }: { id: string; kind: SubjectKind }) {
                   {e.projectFrom?.slice(0, 10)} 起）
                 </div>
               )}
+              {e.related?.map(item=><LedgerHistory key={item.kind+item.id} kind={item.kind} id={item.id}
+                scopeId={kind==='project'?id:null} label={'核对当前事项 · '+item.text}/>)}
               {e.roles.map((r) => (
                 <span key={r.label}> · 角色推断：{r.label}</span>
               ))}

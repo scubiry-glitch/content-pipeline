@@ -18,7 +18,7 @@ export async function history(db: SuggestDb, ws: string, id: string, kind: keyof
   if (!subject) throw new ReviewError(404, 'NOT_FOUND');
   const result = await db.query(
     `WITH parties AS (${orgsSql}), notes AS (
- SELECT d.meeting_id,n.id,n.version,n.item_id,n.item_kind,n.source,n.created_at,n.request,c.name commissioner,e.name executor
+ SELECT d.meeting_id,n.id,n.version,n.item_id,n.item_kind,d.scope_id,n.source,n.created_at,n.request,c.name commissioner,e.name executor
  FROM (${latestNotes}) n JOIN (${effectiveDecisions}) d ON n.decision_id=d.id AND d.effective
  JOIN (${ledgerSql}) l ON l.id=n.item_id AND l.kind=n.item_kind AND l.meeting_id=d.meeting_id
  LEFT JOIN parties c ON c.id::text=n.request->>'commissionerId'
@@ -26,7 +26,17 @@ export async function history(db: SuggestDb, ws: string, id: string, kind: keyof
  WHERE n.request->>'action'='save' AND n.created_at<=$3
  AND coalesce((n.request->>'validFrom')::timestamptz,'-infinity')<=$3
  AND coalesce((n.request->>'validUntil')::timestamptz,'infinity')>$3)
- SELECT v.id AS "meetingId",v.title,coalesce(v.meeting_date,a.created_at) AS "observedAt",
+ SELECT v.id AS "meetingId",v.title,
+ ARRAY(SELECT jsonb_build_object('id',l.id,'kind',l.kind,'text',l.text)
+ FROM (${ledgerSql}) l WHERE l.meeting_id::text=v.id AND (
+   ($4='person' AND l.kind='commitment' AND EXISTS(
+    SELECT FROM mn_commitments c WHERE c.workspace_id=$1 AND c.id=l.id AND c.person_id=$2 AND c.updated_at<=$3))
+   OR ($4='project' AND l.kind='decision' AND EXISTS(
+    SELECT FROM mn_decisions d WHERE d.workspace_id=$1 AND d.id=l.id AND d.scope_id=$2 AND d.updated_at<=$3))
+   OR EXISTS(SELECT FROM notes n WHERE n.meeting_id::text=v.id AND n.item_id=l.id AND n.item_kind=l.kind AND
+     (($4='organization' AND $2::uuid::text IN (n.request->>'commissionerId',n.request->>'executorId'))
+     OR ($4='project' AND n.scope_id=$2))))
+ ORDER BY l.kind,l.id) AS related,coalesce(v.meeting_date,a.created_at) AS "observedAt",
  s.id AS "projectId",s.name AS project,b.bound_at AS "projectFrom",
  CASE WHEN b.bound_by IS NOT NULL THEN 'confirmed' WHEN b.scope_id IS NOT NULL THEN 'inferred' END AS "projectState",
  EXISTS(SELECT FROM mn_meeting_participants p WHERE p.meeting_id=v.id AND p.confirmed_person_id=$2 AND p.status='confirmed'
@@ -43,14 +53,17 @@ export async function history(db: SuggestDb, ws: string, id: string, kind: keyof
  ($4='project' AND s.id=$2) OR
  ($4='organization' AND EXISTS (SELECT FROM notes n WHERE n.meeting_id::text=v.id AND $2::uuid::text IN (n.request->>'commissionerId',n.request->>'executorId'))) OR
  ($4='person' AND (EXISTS (SELECT FROM mn_meeting_participants p WHERE p.meeting_id=v.id AND p.confirmed_person_id=$2)
- OR EXISTS (SELECT FROM mn_role_trajectory_points r WHERE r.meeting_id::text=v.id AND r.person_id=$2))))
+ OR EXISTS (SELECT FROM mn_role_trajectory_points r WHERE r.meeting_id::text=v.id AND r.person_id=$2)
+ OR EXISTS (SELECT FROM mn_commitments c WHERE c.workspace_id=$1 AND c.meeting_id::text=v.id
+    AND c.person_id=$2 AND c.updated_at<=$3 AND c.node_status='active' AND c.retracted_at IS NULL
+    AND c.confidentiality IN ('public','internal')))))
  ORDER BY "observedAt" DESC,v.id`,
     [ws, id, asOf, kind],
   );
   const events = result.rows
     .filter((r) =>
       kind === 'person'
-        ? r.participant || r.roles.length
+        ? r.participant || r.roles.length || r.related.length
         : kind === 'project'
           ? r.projectId === id
           : r.notes.length,

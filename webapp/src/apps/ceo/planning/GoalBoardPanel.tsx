@@ -1,3 +1,4 @@
+import { LedgerHistory } from '../../../shared/LedgerHistory';
 import { planningEvidenceLink } from './planningEvidenceLink';
 // webapp/src/apps/ceo/planning/GoalBoardPanel.tsx
 // A5.2 CEO 规划台内嵌：目标看板 + 全局聚合（未解高张力、待核查事实）
@@ -142,10 +143,10 @@ export function GoalBoardPanel({
                       {g.goal ? `${g.goalConfirmed ? '✓ 已确认目标：' : '草稿目标：'}${g.goal}` : '尚未设定目标'}
                     </div>
                     {g.reference?.ledgerIds.filter(id => id.startsWith('commitment:')).map((id, i) => (
-                      <Link key={id} style={{ color: '#d9b88e', marginRight: 8 }}
+                      <span key={id}><Link style={{ color: '#d9b88e', marginRight: 8 }}
                         to={planningEvidenceLink(g.lineKey, scopeId, { ...g.reference!, ledgerIds: [id] })}>
                         承诺 {i + 1}
-                      </Link>
+                      </Link><LedgerHistory kind="commitment" id={id.slice(11)} scopeId={scopeId} version={g.reference?.version} label="核对依据"/></span>
                     ))}
                     {g.riskAlerts.length > 0 && (
                       <div style={{ marginTop: 6, color: '#fcd34d' }}>风险：{g.riskAlerts.join(' · ')}</div>

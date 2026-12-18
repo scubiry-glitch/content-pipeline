@@ -1,3 +1,4 @@
+import { meetingFamilies } from './scopeDiscovery.js';
 import { randomUUID } from 'node:crypto';
 import { visibleAsset, visibleMeeting } from './visibility.js';
 import { decideScope, ReviewError } from './decision.js';
@@ -157,14 +158,52 @@ export async function refreshCandidates(
 const visibleCandidate = `e.workspace_id=$1 AND c.workspace_id=$1 AND e.kind='scope'
   AND NOT EXISTS (SELECT FROM unnest(c.evidence) src(mid) WHERE NOT ${visibleMeeting('src.mid')})`;
 
-export function listCandidates(db: DatabaseAdapter, ws: string) {
-  return db.query(
-    `SELECT c.entry_id AS id,e.name,c.kind,c.parent_id AS "parentId",
+export async function listCandidates(db: DatabaseAdapter, ws: string) {
+  const result = await db.query(
+    `SELECT c.entry_id AS id,e.name,c.kind,c.parent_id AS "parentId", c.evidence,
     ARRAY(SELECT coalesce(v.title,v.id) FROM v_mn_meeting v WHERE v.workspace_id=$1 AND v.id=ANY(c.evidence::text[])) AS meetings
     FROM mn_scope_candidate_reviews c JOIN kernel_registry_entries e ON e.id=c.entry_id
     WHERE ${visibleCandidate} AND c.decision IS NULL AND e.state='candidate' ORDER BY cardinality(c.evidence) DESC,e.name`,
     [ws],
   );
+  if (!result.rows.length) return result;
+  const ids = [...new Set(result.rows.flatMap((c) => c.evidence as string[]))];
+  const docs = await db.query(
+    `SELECT a.id,md5(nullif(regexp_replace(a.content,'[[:space:]]+','','g'),'')) AS fingerprint
+    FROM assets a WHERE a.workspace_id=$1 AND a.id=ANY($2::text[]) AND ${visibleAsset('a')}`,
+    [ws, ids],
+  );
+  const same = new Map<string, string>();
+  if ((await db.query("SELECT to_regclass('mn_meeting_same_as') AS present")).rows[0]?.present) {
+    const aliases = await db.query(
+      `SELECT m.meeting_id,m.canonical_meeting_id FROM mn_meeting_same_as m
+      WHERE m.workspace_id=$1 AND m.meeting_id=ANY($2::text[]) AND ${visibleMeeting('m.canonical_meeting_id')}`,
+      [ws, ids],
+    );
+    for (const row of aliases.rows) same.set(row.meeting_id, row.canonical_meeting_id);
+  }
+  const families = meetingFamilies(
+    docs.rows.map((d) => ({ id: d.id, text: d.fingerprint ?? '' })),
+    same,
+  );
+  const choices = new Map(
+    (await snapshots(db, ws, undefined, '', ids)).map((row) => [row.meetingId, reviewOf(row)]),
+  );
+  return {
+    rows: result.rows.flatMap(({ evidence, ...candidate }) => {
+      const keys: string[] = Array.from(new Set<string>(evidence));
+      if (keys.some((k) => !choices.has(k) || !families.has(k))) return [];
+      const sources = new Set(keys.map((k) => families.get(k))).size;
+      const eligible = keys.filter((k) => {
+        const review = choices.get(k)!;
+        return (
+          !(candidate.kind === 'project' && review.bindings.some((b) => b.kind === 'project')) &&
+          review.allowedActions.some((a) => a.kind === candidate.kind && a.action === 'assign')
+        );
+      }).length;
+      return [{ ...candidate, preview: { sources, eligible, skipped: keys.length - eligible } }];
+    }),
+  };
 }
 
 export const verdict = z.object({

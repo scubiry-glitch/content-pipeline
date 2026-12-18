@@ -374,6 +374,8 @@ export const meetingNotesApi = {
       '/scope-inbox?' + new URLSearchParams({ filter, q, offset: String(offset) }),
       signal,
     ),
+  handover: (id:string, body:{action:'transfer';meetingId:string;from:string;to:string;effective:string}|{action:'withdraw';eventId:string}, key:string) =>
+    jpost<ResponseView<{id:string}>>('/commitments/'+encodeURIComponent(id)+'/handover',body,key),
   scopeFollowUp: (id: string, signal: AbortSignal, scopeId?: string | null, commitmentId?: string) => {
     const query = new URLSearchParams();
     if (scopeId) query.set('scopeId', scopeId);
@@ -395,7 +397,7 @@ export const meetingNotesApi = {
       >
     >('/meetings/' + id + '/scope-decisions', d, key),
   archiveStatus: () => jget<MeetingArchiveStatus>('/archive/status'),
-  scopeCandidates: (signal: AbortSignal) => jget<{ items: {id: string; name: string; kind: 'project'|'client'; parentId: string|null; meetings: string[]}[] }>('/scope-candidates', signal),
+  scopeCandidates: (signal: AbortSignal) => jget<{ items: {id: string; name: string; kind: 'project'|'client'; parentId: string|null; meetings: string[];preview?:{sources:number;eligible:number;skipped:number}}[] }>('/scope-candidates', signal),
   decideCandidate: (id: string, action: string, scopeId?: string) =>
     jpost<{ok:true;bound?:number;skipped?:number}>(`/scope-candidates/${id}/decide`, {action, scopeId}),
   /** 手动重算新分组候选：抽取受每日上限约束，没新会议时只重新聚合；模型中断时带 error，已抽取的仍有效 */
@@ -1301,7 +1303,7 @@ export const meetingNotesApi = {
   // Phase 15.9 · AxisPeople Commitments
   listScopeCommitments: (scopeId: string, q: { personId?: string; state?: string } = {}) => {
     const qs = new URLSearchParams(q as any).toString();
-    return jget<{ items: Array<{ id: string; meeting_id: string; person_id: string | null; person_name?: string | null; text: string; due_at?: string | null; state: string; progress: number; created_at: string }> }>(
+    return jget<{ items: Array<{ id: string; meeting_id: string; person_id: string | null; person_name?: string | null; text: string; due_at?: string | null; state: string; progress: number; progress_ratio?: number; created_at: string }> }>(
       `/scopes/${scopeId}/commitments${qs ? '?' + qs : ''}`,
     );
   },

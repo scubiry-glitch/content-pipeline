@@ -1,3 +1,4 @@
+import { LedgerHistory, changes } from '../../shared/LedgerHistory';
 import { Subject } from './SubjectHistory';
 import { useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
@@ -184,6 +185,78 @@ function Editor({
   );
 }
 
+function Transfer({
+  id,
+  from,
+  meeting,
+  people,
+  refresh,
+}: {
+  id: string;
+  from: string;
+  meeting: string;
+  people: FollowData['people'];
+  refresh: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, warn] = useState('');
+  const choices = people.filter((p) => p.id !== from);
+  if (!choices.length) return null;
+  return (
+    <details>
+      <summary>记录已确认的移交</summary>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const fields = new FormData(e.currentTarget);
+          const to = String(fields.get('owner'));
+          const effective = new Date(String(fields.get('time'))).toISOString();
+          setBusy(true);
+          try {
+            await api.handover(
+              id,
+              { action: 'transfer', from, to, meetingId: meeting, effective },
+              crypto.randomUUID(),
+            );
+            window.dispatchEvent(new Event('mn-scope-changed'));
+            refresh();
+          } catch {
+            warn('请重新读取，核对负责人、移交时间和权限。');
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          接手人{' '}
+          <select name="owner" required defaultValue="">
+            <option value="">选择已确认的参会人</option>
+            {choices.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          生效时间（本地） <input type="datetime-local" name="time" required />
+        </label>
+        <button disabled={busy || !!error} type="submit">
+          确认移交
+        </button>
+        {error && (
+          <span role="alert">
+            {error}
+            <button type="button" onClick={refresh}>
+              重新读取
+            </button>
+          </span>
+        )}
+      </form>
+    </details>
+  );
+}
+
 function FollowRead({ id }: { id: string }) {
   const [revision, reload] = useState(0);
   const [subject, choose] = useState<{ id: string; kind: SubjectKind }>();
@@ -250,7 +323,19 @@ function FollowRead({ id }: { id: string }) {
           {preview === d.id && <Preview id={d.id} />}
         </section>
       ))}
-      <h4>账本事项</h4>
+      {!!data.reports?.length && <>
+        <h4>本场涉及的历史事项</h4>
+        <p>已更新 {new Set(data.reports.filter(r=>r.status==='active'&&r.kind==='commitment').map(r=>r.id)).size} 项承诺 · 本场记录 {data.items.filter(i=>i.kind==='commitment').length} 项承诺</p>
+        {data.reports.map((r,index)=><section key={r.kind+r.id+r.rel+index}>
+          <strong>{r.status==='active'?'已生效':'待核验'} · {changes[r.rel]??r.rel}</strong> {r.text}
+          {' '}<Link to={meetingTranscriptTurnLink(id,r.turn??undefined)}>本场依据</Link>
+          {' · '}<Link to={meetingTranscriptTurnLink(r.meetingId,r.anchors?.[0])}>原会</Link>
+          <LedgerHistory kind={r.kind} id={r.id}/>
+          {data.writable&&r.personId&&r.turn&&r.rel==='progresses'&&r.status==='active'
+            && !['done','cancelled'].includes(r.state)&&<Transfer id={r.id} from={r.personId} meeting={id} people={data.people} refresh={refresh}/>}
+        </section>)}
+      </>}
+      <h4>本场账本事项</h4>
       {!data.items.length && '暂无可见承诺或决策'}
       {data.items.map((item) => (
         <section key={item.kind + item.id}>

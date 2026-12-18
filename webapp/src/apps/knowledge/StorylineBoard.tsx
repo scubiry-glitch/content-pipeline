@@ -1,3 +1,4 @@
+import { LedgerHistory } from '../../shared/LedgerHistory';
 import {DecisionLinks,RoleHistory} from './StorylineHistory';
 import {BusinessBrief,type Brief} from './BusinessBrief';
 import { IssueReview, type IssueBasis } from './IssueReview';
@@ -107,6 +108,7 @@ function Row({ fact }: { fact: Evidence }) {
       {fact.due && <span> · 截止 {fact.due.slice(0, 10)}</span>}
       {fact.at && <small> {fact.at.slice(0, 10)}</small>}
       {fact.meetingId && <Link to={meetingTranscriptTurnLink(fact.meetingId, fact.anchors?.[0])}> 原文</Link>}
+      <LedgerHistory kind={fact.kind} id={fact.id}/>
     </li>
   );
 }
@@ -365,7 +367,9 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
               <p role="status">当前范围内无法定位该子议题。</p>
             )}
           {!page && params.has('version') && !current.data.items.some((i) => i.lineId === first) && (
-            <p role="status">当前范围内无法查看该规划引用。</p>
+            <div role="status">当前范围内无法查看该规划引用。
+              {params.get('ledger')?.startsWith('commitment:')&&<LedgerHistory kind="commitment" id={params.get('ledger')!.slice(11)} scopeId={scopeId} label="直接核对原承诺"/>}
+            </div>
           )}
           {!!current.data.choices?.length&&<p role="status">旧链接对应多条故事线，请重选。{current.data.choices.map(c=><button key={c.lineId} onClick={()=>change('line',c.lineId)}>{c.label}</button>)}</p>}
           <button onClick={()=>{setResult(undefined);setRetry(n=>n+1)}}>重新读取故事线</button>

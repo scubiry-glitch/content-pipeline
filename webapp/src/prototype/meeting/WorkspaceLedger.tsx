@@ -1,3 +1,4 @@
+import { LedgerHistory } from '../../shared/LedgerHistory';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { commitmentOverdueDays, localDay, useLocalDay } from '../../apps/meeting/calendarDay';
@@ -114,6 +115,7 @@ export function WorkspaceLedger({ kind }: { kind: Kind }) {
         return <article key={row.id} style={{ display: 'flex', gap: 12, padding: '15px 0', alignItems: 'center', borderTop: '1px solid var(--line-2)' }}>
           <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: 15, lineHeight: 1.6 }}>
             {row.title || row.text || '未命名' + label}
+            {['commitments','decisions','assumptions'].includes(kind)&&<LedgerHistory kind={kind.slice(0,-1)} id={row.id}/>}
             {note && <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 4 }}>{note}</div>}
           </div>
           {meeting && <Link to={meetingDetailLink(meeting)} style={{ color: 'var(--teal)', fontSize: 13 }}>来源会议</Link>}

@@ -23,7 +23,7 @@ export async function readLogicClues(
  WHERE r.workspace_id=$1 AND r.module='mn' AND r.state='succeeded' AND r.scope_kind='meeting'
  AND r.scope_id::text=ANY($2::text[]) AND r.finished_at>=a.created_at AND ${visibleAsset('a')}
  ORDER BY r.scope_id,r.finished_at DESC,r.id DESC)
- SELECT meeting,s->'logic' AS logic FROM latest WHERE s->>'promptVersion'='stage2@v2'
+ SELECT meeting,s->'logic' AS logic FROM latest WHERE s->>'promptVersion' IN ('stage2@v2','stage2@v3')
  AND NOT (s?'error') AND s->'errors'='[]'::jsonb AND s->>'skipped' IS NULL
  AND jsonb_typeof(s->'logic')='array' AND s->'logic'<>'[]'::jsonb`,
     [ws, ids],

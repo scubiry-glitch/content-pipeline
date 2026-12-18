@@ -24,12 +24,11 @@ import {
   readWorkspacePushSettings,
 } from '../../modules/ceo/index.js';
 import {
-  readL3View,
+  registerLedgerHistory, readL3View,
   getMeetingTopicBriefs,
   getScopeTopicBriefs,
   getPersonDossier,
-  listPeopleV1,
-  listRelationsForReview,
+  listPeopleV1, listRelationsForReview,
   confirmRelation,
   rejectRelation,
   listUnresolvedMentions,
@@ -84,6 +83,7 @@ export function createV1Routes(deps: V1RoutesDeps = {}) {
     });
     registerDailyFocusReport(fastify, readScopedPlan);
     registerDailyPush(fastify, db, readScopedPlan);
+    registerLedgerHistory(fastify);
 
     // 1. 会议列表
     fastify.get('/meetings', async (request) => {

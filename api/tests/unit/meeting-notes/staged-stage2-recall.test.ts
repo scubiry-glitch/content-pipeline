@@ -342,3 +342,57 @@ describe('recallCandidates', () => {
     expect(unused).not.toHaveBeenCalled();
   });
 });
+
+it('无 Scope、无新节点的纯汇报仍用本场发言找回原承诺，原话不进入向量输入', () => {
+  const a = buildRecallAnchor({
+    meetingId: M,
+    workspaceId: WS,
+    meetingDate: DATE,
+    scopeIds: [],
+    resolved: {
+      skeleton: {
+        decisions: [],
+        commitments: [],
+        assumptions: [],
+        openQuestions: [],
+        risks: [],
+        claims: [],
+        relations: [],
+      },
+    } as never,
+    stage0: { speakers: [], entities: [], turns: [{ text: '南区验收报告已经提交' }] } as never,
+  });
+  expect(a.texts).toEqual([]);
+  const found = selectCandidates(
+    a,
+    [cand({ text: '提交南区验收报告' }), cand({ id: 'b', text: '采购设备' })],
+    DEFAULT_RECALL_OPTIONS,
+  );
+  expect(found.map((x) => x.id)).toEqual(['c-x']);
+});
+
+it('混合例会也召回旧承诺，预算外存在相同交付时标记歧义', () => {
+  const a = buildRecallAnchor({
+    meetingId: M,
+    workspaceId: WS,
+    meetingDate: DATE,
+    scopeIds: [],
+    resolved: {
+      skeleton: {
+        decisions: [],
+        commitments: [{ text: '明天准备发票' }],
+        assumptions: [],
+        openQuestions: [],
+        risks: [],
+        claims: [],
+      },
+    } as never,
+    stage0: { speakers: [], entities: [], turns: [{ text: '验收报告已经提交' }] } as never,
+  });
+  const rows = selectCandidates(
+    a,
+    ['a', 'b'].map((id) => cand({ id, text: '验收报告已经提交' })),
+    { ...DEFAULT_RECALL_OPTIONS, perKind: 1 },
+  );
+  expect(rows).toMatchObject([{ ambiguous: true }]);
+});

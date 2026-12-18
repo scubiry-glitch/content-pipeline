@@ -4,14 +4,14 @@ import { visibleAsset, visibleSources } from './visibility.js';
 
 // One statement gives counters and page a common MVCC snapshot. Never select stored
 // explanation text into a response: it can contain names or old storyline labels.
-export async function snapshots(db: SuggestDb, ws: string, id?: string, q = ''): Promise<Snapshot[]> {
+export async function snapshots(db: SuggestDb, ws: string, id?: string, q = '', ids?:string[]): Promise<Snapshot[]> {
   const result = await db.query(
     `
  WITH visible AS MATERIALIZED (
  SELECT v.id, v.title, v.meeting_date,a.created_at,md5(coalesce(a.content,'')) AS revision
  FROM v_mn_meeting v JOIN assets a ON a.id=v.id AND a.workspace_id=$1
  WHERE v.workspace_id=$1 AND ${visibleAsset('a')}
- AND ($2::text IS NULL OR v.id=$2) AND strpos(lower(coalesce(v.title,'')),lower($3))>0
+ AND ($4::text[] IS NULL OR v.id=ANY($4)) AND ($2::text IS NULL OR v.id=$2) AND strpos(lower(coalesce(v.title,'')),lower($3))>0
  )
  SELECT v.id AS "meetingId",coalesce(v.title,'') AS title,
  to_char(v.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD') AS "meetingDate", v.revision,
@@ -39,7 +39,7 @@ export async function snapshots(db: SuggestDb, ws: string, id?: string, q = ''):
  FROM visible v LEFT JOIN LATERAL (SELECT id,state FROM mn_runs WHERE workspace_id=$1 AND module='mn'
  AND scope_kind='meeting' AND scope_id::text=v.id ORDER BY created_at DESC,id DESC LIMIT 1) r ON true
  ORDER BY v.created_at DESC,v.id DESC`,
-    [ws, id ?? null, q],
+    [ws, id ?? null, q, ids??null],
   );
   return result.rows;
 }

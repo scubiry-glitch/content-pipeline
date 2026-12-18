@@ -1,3 +1,4 @@
+import { LedgerHistory } from '../../shared/LedgerHistory';
 // AxisProjects.tsx — 项目轴
 // 原型来源：/tmp/mn-proto/dimensions-projects.jsx DimensionProjects
 // 决策溯源 · 未决问题 · 风险跟进 · 责任盘点 · 对外影响
@@ -155,7 +156,7 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
         if (cancelled) return;
         const items = r?.items ?? [];
         const mapped = items.map((d) => ({
-          id: d.id.slice(0, 6),
+          id: d.id,
           // at 由截断 UUID 改为会议日期（有意义、可读）；标题/链接单独走 meetingTitle/meetingId
           at: d.meeting_at?.slice(0, 10) ?? '',
           title: d.title,
@@ -211,7 +212,7 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
               </div>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <MonoMeta>{d.id}</MonoMeta>
+                  <MonoMeta>{d.id.slice(0,6)}</MonoMeta>
                   <MonoMeta style={{ color: 'var(--ink)' }}>{d.at}</MonoMeta>
                   {d.current && <Chip tone="accent">现行</Chip>}
                   {d.superseded && <Chip tone="ghost">已被替代 · {(d as { supersededBy?: string }).supersededBy}</Chip>}
@@ -222,6 +223,7 @@ function ProvenanceChain({ scopeId }: { scopeId: string }) {
                 }}>
                   {d.title}
                 </div>
+                {!isMock && <LedgerHistory id={d.id} kind="decision" scopeId={scopeId}/>}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
                   <Avatar p={p} size={20} radius={4} />
                   <span style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{p.name} · 提出</span>
@@ -640,7 +642,7 @@ export function AxisProjects() {
 /** 责任盘点：mn_commitments × ceo_attention_alloc 跨模块聚合 */
 function ResponsibilityTab({ scopeId }: { scopeId: string }) {
   const isMobile = useIsMobile();
-  const [data, setData] = useState<{ items: any[]; computedAt: string } | null>(null);
+  const [data, setData] = useState<{ items: any[]; computedAt: string; unowned?:number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -657,6 +659,7 @@ function ResponsibilityTab({ scopeId }: { scopeId: string }) {
         <h2 style={{ margin: 0, fontFamily: 'var(--serif)', fontSize: 22, fontWeight: 600 }}>责任盘点</h2>
         <span style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--ink-3)' }}>
           按负责人查看承诺和过去四周的投入时间
+          {!!data?.unowned && <Link to={'/meeting/axes/people?'+new URLSearchParams({scopeId,tab:'commitments',ownerId:'unassigned'})}> · 负责人待确认 {data.unowned} 项</Link>}
         </span>
       </div>
       {loading && <div style={{ color: 'var(--ink-3)' }}>加载中…</div>}
@@ -689,7 +692,7 @@ function ResponsibilityTab({ scopeId }: { scopeId: string }) {
                     : 'oklch(0.45 0.16 25)';
                   return (
                     <tr key={it.personId} style={{ borderTop: '1px solid var(--line-2)' }}>
-                      <td style={{ padding: '6px 10px', color: 'var(--ink-2)' }}>{it.personName || it.personId.slice(0, 8)}</td>
+                      <td style={{ padding: '6px 10px', color: 'var(--ink-2)' }}><Link to={'/meeting/axes/people?'+new URLSearchParams({scopeId,tab:'commitments',ownerId:it.personId})}>{it.personName || it.personId.slice(0, 8)}</Link></td>
                       <td style={{ padding: '6px 10px', textAlign: 'right', fontFamily: 'var(--mono)' }}>{it.total}</td>
                       <td style={{ padding: '6px 10px', textAlign: 'right', fontFamily: 'var(--mono)', color: 'oklch(0.40 0.10 160)' }}>{it.done}</td>
                       <td style={{ padding: '6px 10px', textAlign: 'right', fontFamily: 'var(--mono)', color: 'oklch(0.45 0.16 25)' }}>{it.slipped}</td>

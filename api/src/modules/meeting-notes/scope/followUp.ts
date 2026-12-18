@@ -1,5 +1,6 @@
 import type { SuggestDb } from './suggestRepository.js';
 import { effectiveDecisions, meetingItems, orgsSql } from './followFacts.js';
+import { reportedItems } from '../l3/continuity.js';
 import { snapshots } from './reviewRead.js';
 import { ReviewError } from './decision.js';
 
@@ -49,6 +50,7 @@ export async function followUp(
   ).rows.filter((n) => items.some((i) => i.kind === n.request.itemKind && i.id === n.request.itemId));
   return {
     items,
+    reports:await reportedItems(db,ws,id,scope),
     decisions,
     notes,
     people,
@@ -58,7 +60,7 @@ export async function followUp(
   };
 }
 
-async function links(db: SuggestDb, ws: string, scope: string | null, items: { kind: string; id: string }[]) {
+export async function links(db: SuggestDb, ws: string, scope: string | null, items: { kind: string; id: string }[]) {
   let references = null;
   if (items.length) {
     await db.query('SAVEPOINT ledger_links');

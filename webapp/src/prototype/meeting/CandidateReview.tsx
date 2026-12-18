@@ -76,6 +76,8 @@ export function CandidateReview({
                   </header>
                   <details className="review-evidence">
                     <summary>{c.meetings.length} 场证据会议</summary>
+                    {c.preview&&<p>去重后 {c.preview.sources} 份来源 · 新建时预计可关联 {c.preview.eligible} 场，跳过 {c.preview.skipped} 场
+                      {c.preview.sources<2?'。来源可能重复，请先核对独立依据。':'。请核对业务边界，重复提及不能证明独立立项。'}</p>}
                     <ul>{c.meetings.map((m, i) => <li key={i}>{m}</li>)}</ul>
                   </details>
                   <label className="review-target">上级或别名所属分组

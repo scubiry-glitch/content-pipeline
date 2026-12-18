@@ -162,7 +162,19 @@ export function rewriteInsertWithIdentity(
     const preserve = new Set((opts.preserveColumns ?? []).map((c) => c.toLowerCase()));
     const sets = ['anchor_turns', ...cols]
       .filter((c) => !preserve.has(c.toLowerCase()))
-      .map((c) => `${c} = EXCLUDED.${c}`);
+      .map((c) => {
+        if (m[2] === 'mn_commitments') {
+          // Re-extracting the source must not reset effective terms or a reviewed transfer.
+          if (['progress', 'state', 'due_at'].includes(c))
+            return `${c} = CASE WHEN mn_commitments.execution_origin IS NULL THEN EXCLUDED.${c} ELSE mn_commitments.${c} END`;
+          if (c === 'person_id') return `person_id = CASE WHEN EXISTS (
+            SELECT FROM mn_relations r WHERE r.workspace_id=mn_commitments.workspace_id
+              AND r.dst_id=mn_commitments.id AND r.dst_type='mn.commitment' AND r.src_type='human.handover'
+              AND r.status='active' AND r.rel='handover' AND r.created_by='human'
+          ) THEN mn_commitments.person_id ELSE EXCLUDED.person_id END`;
+        }
+        return `${c} = EXCLUDED.${c}`;
+      });
     sets.push(`node_status = 'active'`, 'retracted_at = NULL', 'updated_at = NOW()');
     out = `${out.replace(/[\s;]+$/, '')}\n ON CONFLICT (id) DO UPDATE SET ${sets.join(', ')}`;
   }

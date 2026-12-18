@@ -1,3 +1,4 @@
+import { LocatedLedger } from '../../shared/LedgerHistory';
 // _axisShared.tsx — DimShell + ScopePill / RunBadge / CrossAxisLink (原型级交互)
 // 原型来源：
 //   - DimShell：dimensions-people.jsx
@@ -682,6 +683,7 @@ export function DimShell({
         width: '100%', minWidth: 0,
       }} key={scope.effectiveScopeId + ':' + tab}>
         {scope.failed && !scope.unavailable && <div role="alert" style={{ margin: 16, fontSize: 13 }}>部分范围读取失败。 <button onClick={scope.retry}>重试</button></div>}
+        {!mock&&!scope.unavailable&&!scope.loading&&!scope.failed&&ledger&&<LocatedLedger tab={tab} scopeId={scope.effectiveScopeId||undefined}/>}
         {content}
       </div>
     </div>

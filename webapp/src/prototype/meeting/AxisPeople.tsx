@@ -1,3 +1,4 @@
+import { LedgerHistory } from '../../shared/LedgerHistory';
 // 人物轴
 import { useState, useEffect, Fragment } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -133,6 +134,8 @@ function SilenceFinding({ p, topic, note }: { p: ReturnType<typeof P>; topic: st
 type CommitmentRow = Omit<typeof COMMITMENTS[number], 'who'> & { who: string | null };
 
 function PCommitments({ scopeId }: { scopeId: string }) {
+  const [filter]=useSearchParams();
+  const owner=filter.get('ownerId');
   const forceMock = useForceMock();
   const isMobile = useIsMobile();
   const [items, setItems] = useState<CommitmentRow[]>([]);
@@ -167,7 +170,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
             what: c.text,
             due: c.due_at ? localDay(c.due_at) : '',
             state: stateMap[c.state] ?? 'unknown',
-            progress: Math.min(1, Number(c.progress ?? 0) / 100),
+            progress: Math.min(1, Number(c.progress_ratio ?? Number(c.progress ?? 0) / 100)),
           };
         });
         setItems(mapped); setPersonNames(names); setIsMock(false); setLoading(false);
@@ -212,7 +215,8 @@ function PCommitments({ scopeId }: { scopeId: string }) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          {byPerson.map(({ p, stats, items }) => (
+          {owner && <Link to={'/meeting/axes/people?'+new URLSearchParams({tab:'commitments',scopeId})}>查看全部负责人</Link>}
+          {byPerson.filter(row=>!owner||row.p.id===owner).map(({ p, stats, items }) => (
             <section key={p.id} aria-label={p.name} style={{ background: 'var(--paper-2)', border: '1px solid var(--line-2)', borderRadius: 8, padding: '16px 18px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
                 <Avatar p={p} size={36} radius={7} />
@@ -247,6 +251,7 @@ function PCommitments({ scopeId }: { scopeId: string }) {
                       borderTop: i === 0 ? 'none' : '1px solid var(--line-2)',
                     }}>
                       <div style={{ fontSize: 13, fontFamily: 'var(--serif)', color: 'var(--ink)' }}>{c.what}</div>
+                      {!isMock&&<LedgerHistory kind="commitment" id={c.id} scopeId={scopeId}/>}
                       <div>
                         <div style={{ height: 3, background: 'var(--line-2)', borderRadius: 2 }}>
                           <div style={{ width: `${c.progress * 100}%`, height: '100%', background: s.fg, borderRadius: 2 }} />

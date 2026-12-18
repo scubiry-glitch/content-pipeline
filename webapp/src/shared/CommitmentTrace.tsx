@@ -1,3 +1,4 @@
+import { LedgerHistory } from './LedgerHistory';
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { meetingNotesApi as api } from '../api/meetingNotes';
@@ -39,6 +40,7 @@ export function LedgerTrace({
           .join(' · ')}
       </small>
       <Link to={meetingTranscriptTurnLink(meetingId, item.anchors?.[0])}>来源会议原文</Link>
+      <LedgerHistory kind={item.kind} id={item.id} scopeId={scopeId}/>
       {!links
         ? '故事线暂不可用'
         : links.length

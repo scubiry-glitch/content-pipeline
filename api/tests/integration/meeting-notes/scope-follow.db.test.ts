@@ -160,6 +160,9 @@ it('人物、项目与组织仅按明确身份读取，实际账本按 ID 回链
   expect(result.decisions[0]).toMatchObject({ id: decision, effective: true });
   expect(result.items).toMatchObject([{ id: itemId, anchors: [7], owner: '甲厂项目' }]);
   expect(result.references).toEqual([]);
+  expect((await get(subject(person,'person'))).events.find((e:{meetingId:string})=>e.meetingId===a).related)
+    .toEqual([{id:itemId,kind:'commitment',text:'交付'}]);
+  expect((await get(subject(p,'project'))).events.find((e:{meetingId:string})=>e.meetingId===a).related).toEqual([]);
   expect((await get(subject(person, 'person'))).events).toContainEqual(
     expect.objectContaining({ meetingId: a, roles: [{ label: 'proposer', state: 'inferred' }] }),
   );
@@ -282,8 +285,12 @@ it('新分组审核不覆盖已有项目，按会议同步处理待审建议，�
       [ws, id, [source, d]],
     );
   }
+  await sql("UPDATE assets SET content='同一份会议转写' WHERE id=ANY($1::text[])",[[e,d]]);
   const options = await app.inject('/scope-candidates');
   expect(options.json().items.map((i: any) => i.id)).toEqual([first]);
+  expect(options.json().items[0].preview).toMatchObject({sources:1,eligible:1,skipped:1});
+  expect(options.json().items[0]).not.toHaveProperty('evidence');
+  expect((await app.inject('/scope-candidates')).json()).toEqual(options.json());
   const accept = (id: string) =>
     app.inject({ method: 'POST', url: '/scope-candidates/' + id + '/decide', payload: { action: 'create' } });
   expect((await accept(hidden)).statusCode).toBe(409);

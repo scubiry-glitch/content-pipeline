@@ -1,6 +1,7 @@
 import { ReviewError } from '../scope/decision.js';
 import { reviewWritesEnabled } from '../../../config/scopeReview.js';
 import { registerBindings } from './scopeBindings.js';
+import { registerCommitmentAxes } from './continuity.js';
 import { registerFollowRoutes } from './scopeFollow.js';
 import { registerReviewRoutes } from './scopeReview.js';
 // api/src/modules/meeting-notes/routes/scopes.ts
@@ -56,6 +57,7 @@ function fail(reply: FastifyReply, e: unknown) {
 export function registerScopesRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx): void {
   registerReviewRoutes(fastify, { engine });
   registerFollowRoutes(fastify, { engine });
+  registerCommitmentAxes(fastify, { engine });
   registerBindings(fastify, { engine });
   const db = engine.deps.db;
   const transaction = db.withWorkspace ?? withWorkspaceTx;

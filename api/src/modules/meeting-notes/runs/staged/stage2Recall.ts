@@ -4,7 +4,7 @@
 //   - 同一 workspace（必须满足）
 //   - 所属会议 meeting_date < 本场日期，且在时间窗内（默认 180 天）；不含本场
 //   - node_status = 'active'（G0.3 软删除的不召回）
-//   - 未关闭：未完成的承诺、当前有效的决策、未验证的假设、未关闭的问题、已有判断、待验证的反事实
+//   - 已关闭承诺只按文本召回供核对。其余召回当前有效的决策、未验证的假设、未关闭的问题、已有判断、待验证的反事实
 // 打分（代码）：
 //   - 入选信号（至少命中一项）：人物重叠（person_id 或未解析原名）、主体重叠（about 边或文本提到
 //     本场注册表主体）、文本相似度（bigram Dice）、embedding 余弦相似度（双方都有向量时）
@@ -20,6 +20,7 @@ import { normalizeName } from '../../parse/nameNormalize.js';
 import type { ResolveResult } from './stage15.js';
 import type { Stage0Result } from './stage0.js';
 
+import { visibleAsset } from '../../scope/visibility.js';
 export const RECALL_KINDS = ['commitment', 'decision', 'assumption', 'question', 'judgment', 'counterfactual'] as const;
 export type RecallKind = typeof RECALL_KINDS[number];
 
@@ -80,6 +81,8 @@ export interface RecallAnchor {
   scopeIds: string[];
   /** 本场骨架节点文本 */
   texts: string[];
+  /** 纯汇报不一定产生新节点。只在本地检索发言，不把原话并入向量请求。 */
+  reports?: string[];
   /** 与 texts 对应的向量（可选） */
   embeddings?: number[][];
 }
@@ -92,7 +95,7 @@ export function buildRecallAnchor(args: {
   meetingDate: string;
   scopeIds: string[];
   resolved: Pick<ResolveResult, 'skeleton'>;
-  stage0: Pick<Stage0Result, 'speakers' | 'entities'>;
+  stage0: Pick<Stage0Result, 'speakers' | 'entities'> & { turns?: {text:string}[] };
 }): RecallAnchor {
   const sk = args.resolved.skeleton;
   const personIds: string[] = [];
@@ -138,6 +141,9 @@ export function buildRecallAnchor(args: {
     entityNames: uniq(entityNames),
     scopeIds: uniq(args.scopeIds),
     texts: uniq(texts),
+    reports: uniq((args.stage0.turns ?? [])
+      .flatMap(turn => turn.text.split(/[。！？\n]/)).map(t => t.trim().slice(0, 200))
+      .filter(t => t.length >= 4)).slice(0, 160),
   };
 }
 
@@ -158,6 +164,9 @@ export interface RecallCandidate {
   scopeIds: string[];
   embedding?: number[] | null;
   /** 判定时有用的附加字段（state / due_at / evidence_grade …） */
+  ambiguous?: boolean;
+  projectConflict?: boolean;
+  previousAction?: string;
   extra: Record<string, unknown>;
 }
 
@@ -221,7 +230,9 @@ export function scoreCandidate(anchor: RecallAnchor, c: RecallCandidate, opts: R
   }
 
   let textSim = 0;
-  for (const t of anchor.texts) {
+  const localTexts = c.kind === 'commitment' && anchor.reports?.length
+    ? [...anchor.texts, ...anchor.reports] : anchor.texts;
+  for (const t of localTexts) {
     const s = textSimilarity(c.text, t);
     if (s > textSim) textSim = s;
     if (textSim >= 1) break;
@@ -236,7 +247,8 @@ export function scoreCandidate(anchor: RecallAnchor, c: RecallCandidate, opts: R
     score += W.embedding * Math.max(0, embedSim);
   }
 
-  const eligible = reasons.length > 0;
+  const closed = c.kind === 'commitment' && ['done','cancelled','canceled'].includes(String(c.extra.state));
+  const eligible = reasons.length > 0 && (!closed || reasons.includes('text'));
 
   const scopes = new Set(anchor.scopeIds);
   if (c.scopeIds.some((s) => scopes.has(s))) {
@@ -289,6 +301,9 @@ export function selectCandidates(anchor: RecallAnchor, pool: RecallCandidate[], 
 
   return picked.map((x, i) => {
     const { embedding: _e, ...rest } = x.c;
+    // The prompt budget must not make two possible deliveries appear unique.
+    if (x.c.kind === 'commitment' && dedup.some(({c}) => c.kind === x.c.kind && c.id !== x.c.id &&
+      textSimilarity(x.c.text,c.text) >= DUP_TEXT_SIM)) rest.ambiguous = true;
     return { ...rest, label: `H${String(i + 1).padStart(2, '0')}`, score: x.s.score, reasons: x.s.reasons };
   });
 }
@@ -312,7 +327,7 @@ export const KIND_SPECS: Readonly<Record<RecallKind, Readonly<KindSpec>>> = {
   commitment: {
     table: 'mn_commitments', nodeType: NODE_SPECS.commitments.nodeType,
     text: 'n.text', meetingId: 'n.meeting_id', person: 'n.person_id', raw: 'n.raw_name', scope: null, embedding: false,
-    open: `COALESCE(n.state, '') NOT IN ('done', 'cancelled', 'canceled')`,
+    open: `n.retracted_at IS NULL AND n.confidentiality IN ('public','internal')`,
     extra: `jsonb_build_object('state', n.state, 'dueAt', n.due_at, 'progress', n.progress)`,
   },
   decision: {
@@ -360,11 +375,25 @@ export function buildPoolSql(kind: RecallKind): string {
        ${s.scope ? `${s.scope}::text` : 'NULL::text'} AS node_scope_id,
        ${s.embedding ? 'n.embedding::text' : 'NULL::text'} AS embedding,
        ${s.extra} AS extra,
-       ARRAY(SELECT DISTINCT sm.scope_id::text FROM mn_scope_members sm WHERE sm.meeting_id::text = m.id) AS scope_ids,
+       ${kind === 'commitment' ? `EXISTS (
+         SELECT 1 FROM mn_scope_members b JOIN mn_scopes p ON p.workspace_id=n.workspace_id AND p.id=b.scope_id
+         WHERE b.workspace_id=n.workspace_id AND b.meeting_id::text IN (m.id,$4::text)
+         AND p.kind='project' AND p.status='active'
+         HAVING count(DISTINCT p.id)>1 OR count(DISTINCT b.meeting_id)=1
+       ) AS project_conflict,
+       (SELECT r.rel FROM mn_relations r WHERE r.workspace_id=n.workspace_id AND r.dst_type='mn.commitment'
+         AND r.dst_id=n.id AND r.src_type='mn.meeting' AND r.src_id::text=$4 AND r.status='active'
+         AND r.rel IN ('completes','cancels','progresses')
+         AND NOT EXISTS(SELECT FROM mn_scope_members b JOIN mn_scopes p ON p.workspace_id=n.workspace_id AND p.id=b.scope_id
+           WHERE b.workspace_id=n.workspace_id AND b.meeting_id::text IN (m.id,$4::text) AND p.kind='project' AND p.status='active'
+           GROUP BY b.workspace_id HAVING count(DISTINCT p.id)>1 OR (count(DISTINCT b.meeting_id)=1 AND min(b.bound_at)<=r.created_at))
+         ORDER BY r.created_at DESC,r.id LIMIT 1) AS previous_action,` : ''}
+       ARRAY(SELECT DISTINCT sm.scope_id::text FROM mn_scope_members sm WHERE sm.workspace_id=n.workspace_id AND sm.meeting_id::text = m.id) AS scope_ids,
        ARRAY(SELECT DISTINCT r.dst_id::text FROM mn_relations r
-              WHERE r.src_id = n.id AND r.rel = 'about' AND r.status = 'active') AS entity_ids
+              WHERE r.workspace_id=n.workspace_id AND r.src_id = n.id AND r.rel = 'about' AND r.status = 'active') AS entity_ids
   FROM ${s.table} n
-  JOIN v_mn_meeting m ON m.id = (${s.meetingId})::text
+  JOIN v_mn_meeting m ON m.workspace_id=n.workspace_id AND m.id = (${s.meetingId})::text
+  JOIN assets a ON a.workspace_id=$1 AND a.id=m.id AND ${visibleAsset('a')}
  WHERE n.workspace_id = $1::uuid
    AND m.meeting_date < $2::timestamptz
    AND m.meeting_date >= $2::timestamptz - make_interval(days => $3::int)
@@ -372,7 +401,7 @@ export function buildPoolSql(kind: RecallKind): string {
    AND COALESCE(n.node_status, 'active') = 'active'
    AND ${s.open}
    AND length(COALESCE(${s.text}, '')) > 0
- ORDER BY m.meeting_date DESC
+ ORDER BY ${s.table === 'mn_commitments' ? "n.state IN ('done','cancelled','canceled')," : ''} m.meeting_date DESC, n.id
  LIMIT $5`;
 }
 
@@ -421,6 +450,8 @@ export async function loadRecallPool(
           entityIds: uniq(strArr(row.entity_ids)),
           scopeIds: uniq([...strArr(row.scope_ids), ...(row.node_scope_id ? [String(row.node_scope_id)] : [])]),
           embedding: parseVector(row.embedding),
+          ...(row.project_conflict ? {projectConflict:true} : {}),
+          ...(row.previous_action ? {previousAction:row.previous_action} : {}),
           extra: row.extra && typeof row.extra === 'object' ? row.extra : {},
         });
       }
@@ -456,7 +487,7 @@ export async function recallCandidates(
   args: {
     meetingId: string;
     resolved: Pick<ResolveResult, 'skeleton'>;
-    stage0: Pick<Stage0Result, 'speakers' | 'entities'>;
+    stage0: Pick<Stage0Result, 'speakers' | 'entities'> & { turns?: {text:string}[] };
     options?: Partial<RecallOptions>;
   },
 ): Promise<RecallResult> {
@@ -474,8 +505,8 @@ export async function recallCandidates(
   if (meetingDate && workspaceId) {
     try {
       const sc = await deps.db.query(
-        `SELECT DISTINCT scope_id FROM mn_scope_members WHERE meeting_id = $1::uuid`,
-        [args.meetingId],
+        `SELECT DISTINCT scope_id FROM mn_scope_members WHERE meeting_id = $1::uuid AND workspace_id=$2`,
+        [args.meetingId, workspaceId],
       );
       scopeIds = (sc.rows ?? []).map((r: any) => String(r.scope_id)).filter(Boolean);
     } catch (e) {

@@ -43,3 +43,45 @@ it('按需加载，保留承诺和线版本，预览空结果不会触发保存'
   expect(mocks.clarifyScope).not.toHaveBeenCalled();
   await act(async () => root.unmount());
 });
+
+it('纯汇报列出旧承诺，两场依据分开，待核或只读时不能移交', async () => {
+  mocks.scopeFollowUp.mockResolvedValue({
+    data: {
+      decisions: [],
+      items: [],
+      people: [{ id: 'b', name: '乙' }],
+      projects: [],
+      organizations: [],
+      notes: [],
+      writable: false,
+      reports: [
+        {
+          id: 'c',
+          kind: 'commitment',
+          meetingId: 'first',
+          turn: 4,
+          text: '北区报告',
+          status: 'proposed',
+          rel: 'progresses',
+          personId: 'a',
+        },
+      ],
+    },
+  });
+  let root: ReturnType<typeof create>;
+  await act(async () => {
+    root = create(
+      <MemoryRouter>
+        <ScopeFollow id="report" />
+      </MemoryRouter>,
+    );
+  });
+  await act(async () => {
+    root.root.findByType('button').props.onClick();
+  });
+  const out = JSON.stringify(root!.toJSON());
+  expect(out).toContain('北区报告');
+  expect(out).toContain('待核验');
+  expect(out).toContain('first');
+  expect(out).not.toContain('确认移交');
+});

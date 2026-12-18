@@ -40,6 +40,8 @@ export async function installReplaySchema(db: Pool) {
     CREATE TABLE mn_tensions(LIKE fixture_node INCLUDING ALL,topic text,summary text);`);
   for (const file of [
     '040-relations',
+    '064-commitment-origin',
+    '064-commitment-origin',
     '027-scope-one-per-kind',
     '049-scope-client-multi-bind',
     '050-scope-suggestions',

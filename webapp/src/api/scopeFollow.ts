@@ -24,6 +24,7 @@ export type Clarification = { itemKind: LedgerItem['kind']; itemId: string; vers
 );
 export type FollowData = {
   items: LedgerItem[];
+  reports?: {anchors?:number[];kind:string;id:string;meetingId:string;text:string;rel:string;status:string;turn:number|null;personId:string|null;state:string}[];
   people: Choice[];
   projects: Choice[];
   organizations: Choice[];
@@ -63,6 +64,7 @@ export type History = Choice & {
     projectState: string | null;
     state: string;
     roles: { label: string }[];
+    related?:{id:string;kind:string;text:string}[];
     notes: {
       id: string;
       anchors: number[];

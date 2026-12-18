@@ -10,6 +10,7 @@
 //  - 计数类列沿用 G0.2 的会议集合（metadata.*_meeting_ids + *_legacy_count 下限），把边上的会议并进去；
 //    还没有集合的历史行首次刷新时把旧计数冻结成 *_legacy_count（G3.3），计数不会变小
 
+import { commitmentReplay } from './commitmentReplay.js';
 import type { DatabaseAdapter } from '../types.js';
 
 export interface NodeRef { type: string; id: string }
@@ -21,56 +22,10 @@ export const REVIEW_HEAT_BOOST = (() => {
 })();
 
 export const DERIVED_RULES: Record<string, { table: string; rels: string[]; sql: string }> = {
-  // ── 承诺：最近一条 progresses / completes / cancels；G3.3：active slipped 规则标记 → slipped ──
   'mn.commitment': {
     table: 'mn_commitments',
     rels: ['progresses', 'completes', 'cancels', 'slipped'],
-    sql: `
-WITH ev AS (
-  SELECT DISTINCT ON (r.dst_id) r.dst_id, r.rel, r.attrs
-    FROM mn_relations r
-   WHERE r.dst_type = 'mn.commitment' AND r.dst_id = ANY($1::uuid[])
-     AND r.status = 'active' AND r.rel IN ('progresses','completes','cancels')
-   ORDER BY r.dst_id, r.meeting_date DESC NULLS LAST, r.created_at DESC
-), sl AS (
-  SELECT DISTINCT r.dst_id
-    FROM mn_relations r
-   WHERE r.rel = 'slipped' AND r.status = 'active'
-     AND r.dst_type = 'mn.commitment' AND r.dst_id = ANY($1::uuid[])
-), tgt0 AS (
-  SELECT c.id, ev.rel, ev.attrs, ev.dst_id AS ev_id, c.source, (sl.dst_id IS NOT NULL) AS slipped,
-         EXISTS (SELECT 1 FROM mn_relations x
-                 WHERE x.dst_type = 'mn.commitment' AND x.dst_id = c.id AND x.rel IN ('progresses','completes','cancels','slipped')
-                   AND x.status IN ('rejected','retracted')) AS had_inactive
-    FROM mn_commitments c
-    LEFT JOIN ev ON ev.dst_id = c.id
-    LEFT JOIN sl ON sl.dst_id = c.id
-   WHERE c.id = ANY($1::uuid[]) AND c.node_status = 'active'
-), tgt AS (
-  SELECT * FROM tgt0 WHERE ev_id IS NOT NULL OR source = 'staged' OR had_inactive OR slipped
-)
-UPDATE mn_commitments c
-   SET state = CASE tgt.rel
-                 WHEN 'completes' THEN 'done'
-                 WHEN 'cancels'   THEN 'cancelled'
-                 ELSE CASE WHEN tgt.slipped THEN 'slipped'
-                           WHEN c.state IN ('done','cancelled') THEN 'on_track'
-                           WHEN c.state = 'slipped' AND (c.source = 'staged' OR tgt.had_inactive) THEN 'on_track'
-                           ELSE c.state END
-               END,
-       progress = CASE tgt.rel
-                    WHEN 'completes'  THEN 1
-                    WHEN 'cancels'    THEN c.progress
-                    WHEN 'progresses' THEN COALESCE(
-                      CASE WHEN (tgt.attrs->>'progress') ~ '^[0-9.]+$' THEN (tgt.attrs->>'progress')::numeric END,
-                      c.progress)
-                    ELSE CASE WHEN c.state IN ('done','cancelled') THEN 0 ELSE c.progress END
-                  END,
-       due_at = CASE WHEN tgt.rel = 'progresses' THEN COALESCE(mn_try_timestamptz(tgt.attrs->>'new_due'), c.due_at)
-                     ELSE c.due_at END,
-       updated_at = NOW()
-  FROM tgt
- WHERE c.id = tgt.id`,
+    sql: commitmentReplay,
   },
 
   // ── 决策：supersedes（新 → 旧）决定 is_current / superseded_by_id；based_on（新 → 旧）决定 based_on_ids ──

@@ -1,3 +1,4 @@
+import { LedgerHistory } from '../../shared/LedgerHistory';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, MockBadge, MonoMeta } from './_atoms';
@@ -143,6 +144,7 @@ export function AssumptionLedger({ scopeId }: { scopeId: string }) {
             <article key={a.id} className="mn-assumption-row">
               <div className="mn-assumption-title">
                 {a.text}
+                {!isMock&&<LedgerHistory kind="assumption" id={a.id} scopeId={scopeId}/>}
                 <div>
                   <MonoMeta>{a.id.slice(0, 8).toUpperCase()}</MonoMeta>
                   {a.underpins.length > 0 && <span>支撑决策 {a.underpins.join('、')}</span>}
