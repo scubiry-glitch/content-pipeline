@@ -270,6 +270,11 @@ export async function listMeetingParticipantReview(
   for (const row of r.rows ?? []) {
     const status: ParticipantStatus = row.status ?? 'pending';
     const candidates = ranked.get(row.id) ?? [];
+    for (const candidate of candidates) {
+      if (candidate.attendanceOnly) candidate.attendanceRecorded = r.rows.some(att =>
+        att.source_id === row.id && att.confirmed_person_id === candidate.person.id &&
+        att.evidence?.personId === candidate.person.id && att.evidence?.sourceHash === source?.hash);
+    }
     items.push({
       participantId: String(row.id),
       rawLabel: String(row.raw_label),
@@ -345,7 +350,9 @@ async function confirmInWorkspace(deps: ParticipantDeps, meetingId: string, part
   const current = await deps.db.query(
     `SELECT mp.id::text AS id, mp.raw_label, mp.normalized_label, mp.status,
             (mp.metadata ? 'observedHash') AS source_observation,
-            mp.metadata->'identityEvidence' AS prior_evidence, a.content, a.workspace_id::text AS meeting_workspace, p.id::text AS person_id, p.canonical_name, p.workspace_id::text AS workspace_id,
+            mp.metadata->'identityEvidence' AS prior_evidence, a.content,
+            COALESCE(substring(a.title from '^([0-9]{4}-[0-9]{2}-[0-9]{2})'),
+              left(a.metadata->>'meeting_date',10), left(a.metadata->>'occurred_at',10)) AS meeting_date, a.workspace_id::text AS meeting_workspace, p.id::text AS person_id, p.canonical_name, p.workspace_id::text AS workspace_id,
             p.metadata->>'person_kind' AS person_kind, p.org AS person_org, p.role AS person_role
        FROM mn_meeting_participants mp
        JOIN assets a ON a.id = mp.meeting_id AND ($4::uuid IS NULL OR a.workspace_id = $4::uuid)
@@ -375,7 +382,7 @@ async function confirmInWorkspace(deps: ParticipantDeps, meetingId: string, part
   if (options.attendanceOnly) {
     if (row.status !== 'pending') throw Object.assign(new Error('该标签已处理，请刷新'), { code: 'PARTICIPANT_CHANGED' });
     const id = await confirmAttendance(deps.db, meetingWorkspaceId, meetingId, participantId, row.raw_label,
-      { id: targetPersonId, name: row.canonical_name }, source);
+      { id: targetPersonId, name: row.canonical_name }, source, row.meeting_date);
     return { participantId: id, meetingId, target: { id: targetPersonId, canonicalName: row.canonical_name },
       reassigned: [], affectedTensionCount: 0 };
   }

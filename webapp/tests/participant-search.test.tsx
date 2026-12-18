@@ -155,3 +155,31 @@ it('切换推荐只改变选择，取消确认不会绑定或合并', async () =
     vi.unstubAllGlobals();
   }
 });
+
+it('疑似换人时只登记出席，保留原声道', async () => {
+  const { click } = panel([], [{
+    person: { id: 'other', canonicalName: '陈兰', aliases: [], role: null, org: null, personKind: 'person' },
+    attendanceOnly: true, score: 0.5, reasons: ['前后称呼冲突'],
+  }]);
+  vi.stubGlobal('confirm', () => true);
+  try {
+    await click('确认');
+    expect(JSON.stringify(view.toJSON())).not.toContain('确认是此人');
+    await click('仅登记参会');
+    expect(api.bindParticipant).toHaveBeenCalledWith('m', expect.objectContaining({
+      attendanceOnly: true, participantId: 'p', targetPersonId: 'other',
+    }));
+    expect(api.mergePeople).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('出席已登记时允许核对依据，不重复确认或归属整段发言', async () => {
+  const { click } = panel([], [{
+    person: { id: 'other', canonicalName: '陈兰', aliases: [], role: null, org: null, personKind: 'person' },
+    attendanceOnly: true, attendanceRecorded: true, score: 0.5, reasons: ['前后称呼冲突'],
+  }]);
+  await click('确认');
+  const buttons = view.root.findByType('dialog').findAllByType('button');
+  expect(buttons.some(b => b.children.join('') === '已登记参会' && b.props.disabled)).toBe(true);
+  expect(buttons.some(b => b.children.join('') === '确认是此人')).toBe(false);
+});

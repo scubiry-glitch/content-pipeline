@@ -5,10 +5,10 @@ import { captureBindingEvidence, type readIdentitySource } from './identitySourc
 
 /** An attendance confirmation gets a named roster row. The recording channel stays open for segment review. */
 export async function confirmAttendance(db: DatabaseAdapter, workspaceId: string, meetingId: string, participantId: string,
-  label: string, person: { id: string; name: string }, source: ReturnType<typeof readIdentitySource>) {
+  label: string, person: { id: string; name: string }, source: ReturnType<typeof readIdentitySource>, date: string | null = null) {
   const key = legacyNormalizeName(person.name);
   if (key === legacyNormalizeName(label)) throw Object.assign(new Error('该标签已是本人姓名'), { code: 'USE_NAMED_BINDING' });
-  const candidates = await rankMeetingCandidates(db, workspaceId, { id: meetingId, title: '', date: null, doc: source },
+  const candidates = await rankMeetingCandidates(db, workspaceId, { id: meetingId, title: '', date, doc: source },
     [{ id: participantId, raw_label: label, normalized_label: legacyNormalizeName(label) }]);
   const candidate = candidates.get(participantId)?.find(c => c.person.id === person.id);
   const lines = candidate?.sources.find(s => s.meetingId === meetingId)?.excerpts.map(e => e.line) ?? [];

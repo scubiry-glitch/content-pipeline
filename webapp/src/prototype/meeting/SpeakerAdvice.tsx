@@ -73,7 +73,7 @@ export function SpeakerAdvice({
         {candidates.length > 0 && <span>档案推荐</span>}
         {candidates.slice(0, 3).map((c) => (
           <button key={c.person.id} type="button" style={button} onClick={() => onReview(c)}>
-            {c.person.canonicalName}
+            {c.person.canonicalName}{c.attendanceRecorded ? ' · 已登记参会' : c.attendanceOnly && ' · 仅出席'}
           </button>
         ))}
         {sourceVersion && (!confirm || busy) && (

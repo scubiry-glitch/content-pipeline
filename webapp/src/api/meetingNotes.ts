@@ -1535,6 +1535,8 @@ export type SpeakerLead = Omit<SpeakerSuggestion, 'person' | 'tier' | 'verify'> 
 };
 
 export interface ParticipantReviewCandidate {
+  attendanceOnly?: boolean;
+  attendanceRecorded?: boolean;
   sources?: import('../apps/meeting/v1Api').EvidenceCitation[];
   person: {
     id: string;

@@ -74,6 +74,9 @@ export function ParticipantMergeModal({
   const initial = choices.findIndex(c => c.person.canonicalName === names[0]);
   const [selected, setSelected] = useState(Math.max(0, initial));
   const choice = choices[selected];
+  const attendance = (id: string) => choices.find(c => c.person.id === id && c.attendanceOnly);
+  const action = (c?: ParticipantReviewCandidate) =>
+    c?.attendanceRecorded ? '已登记参会' : c?.attendanceOnly ? '仅登记参会' : '确认是此人';
   const [searching, setSearching] = useState(initial < 0);
   const [filter, setFilter] = useState(names[0] ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -191,6 +194,8 @@ export function ParticipantMergeModal({
 
   async function handleMerge(targetId: string, targetName: string, meetingOnly = false, attendanceOnly = false) {
     const scoped = meetingOnly || mergeScope === 'meeting';
+    if (scoped && attendance(targetId)?.attendanceRecorded) return;
+    if (scoped && attendance(targetId)) attendanceOnly = true;
 
     // 本场:绑定本场标签→目标(不需要源人物,泛指也能用;有事实会顺带本场重指)
     if (scoped) {
@@ -198,7 +203,7 @@ export function ParticipantMergeModal({
       setPendingTargetId(targetId);
       setError(null);
       try {
-        await meetingNotesApi.bindParticipant(meetingId, { participantId: participant.participantId ?? participant.id, targetPersonId: targetId, attendanceOnly, sourceVersion: participant.sourceVersion, learnAlias: mergeScope === 'meeting' && learnAlias || undefined });
+        await meetingNotesApi.bindParticipant(meetingId, { participantId: participant.participantId ?? participant.id, targetPersonId: targetId, attendanceOnly, sourceVersion: participant.sourceVersion, learnAlias: !attendanceOnly && scoped && learnAlias || undefined });
         onMerged(targetId);
       } catch (e: any) {
         setError(e?.message ?? String(e));
@@ -278,8 +283,8 @@ export function ParticipantMergeModal({
                 <EvidenceSources sources={choice.sources}/>
               </details>}
             </div>
-            {alias}
-            {choice.sources?.some(s => s.meetingId === meetingId) &&
+            {!choice.attendanceOnly && alias}
+            {!choice.attendanceOnly && choice.sources?.some(s => s.meetingId === meetingId) &&
               /^(?:说话人|发言人|speaker)\s*(?:\d+|[a-z])/iu.test(participant.name) &&
               <button className="pr-link" disabled={busy} onClick={() => handleMerge(choice.person.id, choice.person.canonicalName, true, true)}>
                 仅登记参会，保留声道待核
@@ -307,10 +312,10 @@ export function ParticipantMergeModal({
             <div className="pr-results" aria-live="polite">
               {loading ? <p>查找中…</p> : globalMode && searchFailed ? <p>花名册搜索失败，请稍后重试。</p> : <>
                 {!candidates.length && <p>{recommended && !merging ? '可返回查看同名推荐，或修改搜索词。' : '未找到匹配的档案'}</p>}
-                {candidates.map(p => <button className="pr-result" key={p.id} disabled={busy || (merging && !resolvedSource)}
+                {candidates.map(p => <button className="pr-result" key={p.id} disabled={busy || (merging ? !resolvedSource : attendance(p.id)?.attendanceRecorded)}
                   onClick={() => handleMerge(p.id, p.canonical_name)}>
                   <span><b>{p.canonical_name}</b><small>{[p.org, p.role, ...(p.aliases ?? []).slice(0, 3)].filter(Boolean).join(' · ')}</small></span>
-                  <span>{merging ? '合并到此人' : '确认本场'}</span>
+                  <span>{merging ? '合并到此人' : attendance(p.id) ? action(attendance(p.id)) : '确认本场'}</span>
                 </button>)}
                 {!merging && globalMode && createName && !exactExists &&
                   <button className="pr-create" disabled={busy} onClick={handleCreate}>
@@ -323,8 +328,8 @@ export function ParticipantMergeModal({
         {error && <div className="pr-warning" role="alert">{error}</div>}
         <div className="pr-actions">
           {!searching && choice ? <>
-            <button className="pr-primary" disabled={busy} onClick={() => handleMerge(choice.person.id, choice.person.canonicalName, true)}>
-              {busy ? '确认中…' : '确认是此人'}
+            <button className="pr-primary" disabled={busy || choice.attendanceRecorded} onClick={() => handleMerge(choice.person.id, choice.person.canonicalName, true, choice.attendanceOnly)}>
+              {busy ? '确认中…' : action(choice)}
             </button>
             <button className="pr-secondary" disabled={busy} onClick={() => switchView('search')}>查找其他人</button>
           </> : <>

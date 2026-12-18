@@ -44,7 +44,7 @@ export async function loadProfileEvidence(db: DatabaseAdapter, workspaceId: stri
                        left(a.metadata->>'occurred_at',10)) AS date,
               COALESCE((SELECT jsonb_agg(jsonb_build_object('id',mp.id,'label',mp.raw_label,'personId',mp.confirmed_person_id,
                        'status',mp.status) ORDER BY mp.raw_label) FROM mn_meeting_participants mp WHERE mp.meeting_id = a.id), '[]') AS bindings
-         FROM assets a WHERE a.workspace_id = $1::uuid AND (a.id = ANY($2::text[]) OR a.id IN (
+         FROM assets a WHERE a.workspace_id = $1::uuid AND NOT a.is_deleted AND (a.id = ANY($2::text[]) OR a.id IN (
            SELECT mp.meeting_id FROM mn_meeting_participants mp WHERE mp.confirmed_person_id = ANY($3::uuid[]) AND mp.status = 'confirmed'))`,
       [workspaceId, [...ids], personIds]);
     assets.push(...res.rows as EvidenceAsset[]);

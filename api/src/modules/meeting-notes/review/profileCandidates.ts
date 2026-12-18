@@ -1,3 +1,4 @@
+import { addressSignals, matchAddress } from './addressCandidates.js';
 import type { DatabaseAdapter } from '../types.js';
 import { isLikelyNonPerson, legacyNormalizeName } from '../parse/participantExtractor.js';
 import { identifiableName } from './participantLane.js';
@@ -17,6 +18,8 @@ const roleField = '会议所载岗位或职责';
 interface Pending { id: string; raw_label: string; normalized_label: string; role?: string | null }
 export interface MeetingParticipantCandidate {
   person: { id: string; canonicalName: string; aliases: string[]; role: string | null; org: string | null; personKind: string | null };
+  attendanceOnly?: boolean;
+  attendanceRecorded?: boolean;
   score: number; reasons: string[]; sources: EvidenceCitation[];
 }
 
@@ -29,7 +32,7 @@ export async function rankMeetingCandidates(db: DatabaseAdapter, workspaceId: st
     const label = identifiableName(legacyNormalizeName(row.raw_label)) ? key(row.normalized_label) : '';
     const clues = candidateClues(doc, row.raw_label);
     const names = new Set([label, ...clues.map(c => key(c.value))].filter(Boolean));
-    return { row, label, clues, names, role: row.role?.trim() || '' };
+    return { row, label, clues, names, signals: addressSignals(doc, row.raw_label), role: row.role?.trim() || '' };
   });
   function matchFact(input: typeof inputs[number], f: { field: string; value: string }) {
     const name = recordedName(f);
@@ -39,12 +42,14 @@ export async function rankMeetingCandidates(db: DatabaseAdapter, workspaceId: st
   const factsOf = (p: EvidencePerson) => [...p.history?.facts ?? [], ...p.live.flatMap(l => l.evidence.facts)];
   const shortlist = directory.filter(p => (!p.person_kind || p.person_kind === 'person') && identifiableName(p.canonical_name) &&
     !isLikelyNonPerson(p.canonical_name) && inputs.some(i =>
+      i.signals.some(s => p.canonical_name.startsWith(s.surname)) ||
       [p.canonical_name, ...p.aliases].some(n => i.names.has(key(n))) ||
       (i.role && p.role?.includes(i.role)) || factsOf(p).some(f => recordedName(f) && matchFact(i, f))));
   const evidence = await loadProfileEvidence(db, workspaceId, shortlist);
   const result = new Map<string, MeetingParticipantCandidate[]>();
   for (const input of inputs) {
     const candidates: MeetingParticipantCandidate[] = [];
+    const addressed: MeetingParticipantCandidate[] = [];
     for (const p of shortlist) {
       const facts = evidence.get(p.id)?.facts ?? [];
       const current = facts.filter(f => f.state === 'verified' && f.sources.every(c => c.meetingId !== meeting.id));
@@ -57,6 +62,9 @@ export async function rankMeetingCandidates(db: DatabaseAdapter, workspaceId: st
       const usableField = (field: (f: {field: string; value: string}) => boolean) =>
         !factsOf(p).some(field) || current.some(field);
       const aliases = p.aliases.filter(a => usableField(f => aliasField.test(f.field) && key(f.value) === key(a)));
+      const address = matchAddress(input.signals, p.canonical_name, current, meeting);
+      if (address) addressed.push({ ...address, person: {id:p.id, canonicalName:p.canonical_name,
+        aliases, role:p.role, org:p.org, personKind:p.person_kind} });
       const reasons: string[] = [];
       let score = 0;
       if (input.label && key(p.canonical_name) === input.label) { score = 1; reasons.push('规范名精确匹配'); }
@@ -87,6 +95,8 @@ export async function rankMeetingCandidates(db: DatabaseAdapter, workspaceId: st
       if (score > 0) candidates.push({ person: { id: p.id, canonicalName: p.canonical_name, aliases, role: p.role,
         org: p.org, personKind: p.person_kind }, score, reasons: [...new Set(reasons)], sources: [...sources.values()] });
     }
+    // 不以同姓消除歧义，不覆盖明确的实名或自报。
+    if (!candidates.length && addressed.length === 1) candidates.push(addressed[0]);
     result.set(input.row.id, candidates.sort((a,b) => b.score - a.score || a.person.canonicalName.localeCompare(b.person.canonicalName) ||
       a.person.id.localeCompare(b.person.id)).slice(0, 5));
   }
