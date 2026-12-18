@@ -90,6 +90,13 @@ it('uses a same-run Stage fact grounded at its original turn, not another analys
   };
   c.facts = [f];
   expect(snapshotStudy(c).first.two.gain.covered).toBe(1);
+  const original = c.docs[2].text;
+  c.docs[2].text = '<!-- 记录说明 -->\n\n' + original;
+  c.facts = [{ ...f, turns: [3] }];
+  expect(snapshotStudy(c).first.two.gain.covered).toBe(1);
+  c.facts = [f];
+  expect(snapshotStudy(c).first.two.gain.covered).toBe(0);
+  c.docs[2].text = original;
   for (const patch of [
     { workspaceId: 'x' },
     { turns: [1] },
@@ -100,6 +107,17 @@ it('uses a same-run Stage fact grounded at its original turn, not another analys
     c.facts = [{ ...f, ...patch }];
     expect(snapshotStudy(c).first.two.gain.covered).toBe(0);
   }
+});
+it('does not use work details found only in the generated summary as original speech', () => {
+  const c = cohort();
+  c.docs[2].text = [
+    'Get达人',
+    '📑 智能总结',
+    c.docs[2].text,
+    '原文',
+    '🟢 说话人1 [00:00:03] 另行安排明天的讨论。\n🟣 说话人2 [00:00:12] 我去预订会议室。',
+  ].join('\n\n');
+  expect(snapshotStudy(c).first.two.gain.covered).toBe(0);
 });
 it('never counts a pre-existing choice as an incremental discovery or trains on reference labels', () => {
   const c = cohort();

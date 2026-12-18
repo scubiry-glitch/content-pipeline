@@ -1,3 +1,4 @@
+import { sourceLocator } from '../../../src/modules/meeting-notes/scope/actionSources.js';
 import {
   activityLocator,
   visibleActivityTurns,
@@ -272,4 +273,42 @@ it('refuses an AI summary as either an original company quote or the independent
   expect(x.grow()).toEqual([]);
   x.docs[2].text += '\n\n🟢 说话人1 [00:00:28] 星港制造已经付了预付款。';
   expect(x.grow()).toMatchObject([{ meetings: ['1', '2', '3'] }]);
+});
+
+it('keeps the original speech on both sides of a multi-paragraph note without counting its contents', () => {
+  const text = [spoken + '\n<!-- 内部说明', summary, '结束 -->\n' + second].join('\n\n');
+  const visible = visibleActivityTurns(text, buildStage0({ content: text }).turns);
+  expect(visible.map((t) => [t.n, t.text])).toEqual([[1, spoken], [3, second]]);
+  for (const locate of [activityLocator(text), sourceLocator(text)]) {
+    expect(locate(summary, [2])).toBeUndefined();
+    expect(locate(second, [2])).toBeUndefined();
+    expect(locate(second, [3])).toEqual({ turn: 3, context: second });
+    expect(locate(spoken, [1])).toEqual({ turn: 1, context: spoken });
+  }
+});
+
+it('does not join evidence across a comment or leak a hidden turn to the raw action lookup', () => {
+  const text = spoken + '<!-- 注释 -->' + second;
+  expect(sourceLocator(text)(spoken + second, [1])).toBeUndefined();
+  const open = spoken + '\n\n<!-- 注释\n\n' + summary;
+  expect(sourceLocator(open)(summary, [3])).toBeUndefined();
+  const repeated = '<!-- 说明\n\n' + spoken + '\n\n-->\n\n' + spoken;
+  expect(sourceLocator(repeated)(spoken, [2])).toBeUndefined();
+  expect(activityLocator(repeated)(spoken, [2])).toBeUndefined();
+});
+
+it('allows transcript whitespace cleanup only inside a unique visible turn', () => {
+  const text = '<!-- 说明 -->\r\n\r\n' + spoken + '\r\n' + second;
+  expect(activityLocator(text)(second, [2])).toMatchObject({ turn: 2 });
+  expect(activityLocator(text)(second, [1])).toBeUndefined();
+});
+
+it('retains a plain paragraph when removing notes makes short paragraphs merge differently', () => {
+  const intro = '出厂检验。'.repeat(60);
+  const details = '等待签收。'.repeat(320);
+  const text = [intro, '<!--' + '备忘'.repeat(120) + '-->', spoken, details, intro + '结束'].join('\n\n');
+  const stage = buildStage0({ content: text });
+  const turn = stage.turns.find((t) => t.text.includes(spoken))!.n;
+  expect(activityLocator(text)(spoken, [turn])).toMatchObject({ turn });
+  expect(activityLocator(text)(spoken, [turn - 1])).toBeUndefined();
 });

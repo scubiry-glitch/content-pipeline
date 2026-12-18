@@ -1,7 +1,10 @@
-import { buildStage0, type Stage0Turn } from '../runs/staged/stage0.js';
+import { activityLocator as sourceLocator } from './activityTurns.js';
 import type { BusinessMeeting, BusinessScope } from './businessScope.js';
 import { spokenDirectory } from './spokenParties.js';
 import type { SuggestDb } from './suggestRepository.js';
+
+export { sourceLocator };
+export { speechParts } from './activityTurns.js';
 
 type Anchor = {
   workspace: string;
@@ -65,43 +68,6 @@ export async function readActionAnchors(db: SuggestDb, ws: string, ids: string[]
     [ws, ids],
   );
   return result.rows;
-}
-
-// An empty span list is explicit evidence that this paragraph contains
-// no recorded speech. Ordinary transcripts have no span metadata.
-export function speechParts(t: Stage0Turn) {
-  return t.speechSpans?.map(({ from, to }) => t.text.slice(from, to)) ?? [t.text];
-}
-
-export function sourceLocator(content: string) {
-  // Keep original turn numbering, including the parts beyond the list preview.
-  const turns = buildStage0({ content }).turns.map((t) =>
-    speechParts(t).map((part) => norm(part.replace(/<!--[\s\S]*?-->/g, ''))),
-  );
-  const locate = (quote: string, points: number[]) => {
-    const needle = compact(quote);
-    if (needle.length < 6 || !Array.isArray(points)) return;
-    const hits = unique(points).flatMap((i) =>
-      Number.isInteger(i) && i > 0 && turns[i - 1]
-        ? turns[i - 1].filter((part) => compact(part).includes(needle)).map((part) => ({ turn: i, part }))
-        : [],
-    );
-    if (hits.length !== 1) return;
-    const [{ turn, part }] = hits;
-    const text = part.replace(/\s+/g, ' ');
-    const positions = Array.from(text.matchAll(/\S/g), (m) => m.index!);
-    const off = compact(text).indexOf(needle);
-    if (compact(text).lastIndexOf(needle) !== off) return;
-    const start = positions[off],
-      end = positions[off + needle.length - 1] + 1;
-    // The tokenizer accepts Unicode scalar values. Trim an incomplete
-    // surrogate at a cut edge while leaving every complete pair intact.
-    const context = text
-      .slice(Math.max(0, start - 70), end + 70)
-      .replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/gu, '');
-    return { turn, context };
-  };
-  return locate;
 }
 
 // The immutable quote must still occur in exactly one of the original numbered

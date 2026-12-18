@@ -1,5 +1,5 @@
 import type { StageRelation } from '../../src/modules/content-library/index.js';
-import { sourceLocator } from '../../src/modules/meeting-notes/scope/actionSources.js';
+import { activityLocator, activityText } from '../../src/modules/meeting-notes/scope/activityTurns.js';
 import { meetingFamilies, eligibleSubject } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import { spokenDirectory } from '../../src/modules/meeting-notes/scope/spokenParties.js';
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
@@ -130,12 +130,14 @@ export function prepareSnapshots(input: SnapshotInput, first: boolean) {
     const catalog = input.catalog.filter(
       (s) => s.workspace === workspace && (!first || (!!s.createdAt && s.createdAt < d.when)),
     );
-    const body = clean(d.text);
+    const body = norm(activityText(d.text));
+    const exclusions = statements(clean(d.text).split(/[。!?;\n]/));
     const actions = statements(r.actions),
       claims = statements(r.claims);
     if (r.source === 'stage') {
-      const locate = sourceLocator(d.text),
-        visible = sourceLocator(d.text.replace(/<!--[\s\S]*?(?:-->|$)/g, ' '));
+      // Visibility is checked against the original turn numbers. Parsing
+      // the stripped transcript again would renumber every later anchor.
+      const locate = activityLocator(d.text);
       for (const f of facts) {
         if (
           f.workspaceId !== workspace ||
@@ -151,8 +153,7 @@ export function prepareSnapshots(input: SnapshotInput, first: boolean) {
           !f.createdAt
         )
           continue;
-        const hit = locate(f.quote, f.turns);
-        if (hit && visible(f.quote, f.turns)?.turn === hit.turn) claims.push(clean(f.quote));
+        if (locate(f.quote, f.turns)) claims.push(clean(f.quote));
       }
     }
     // No undated aliases as historical positive evidence.
@@ -177,7 +178,7 @@ export function prepareSnapshots(input: SnapshotInput, first: boolean) {
         if (
           contested ||
           input.deny.has(d.id + ':' + s.id) ||
-          [...lines, ...actions, ...claims].some(
+          [...lines, ...exclusions, ...actions, ...claims].some(
             (t) =>
               locate(t) && (!eligibleSubject(s.name, t, t) || /仅供参考|参考案例|终止合作|不再合作/.test(t)),
           )
