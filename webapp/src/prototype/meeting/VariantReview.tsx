@@ -1,5 +1,5 @@
 // VariantReview — C 视图 · 核（P6.17）
-// 复核与跟进：待复核（议题里的待确认关系 / 无主承诺）、参会人确认、逐字原文、质量与运行详情。
+// 复核与跟进：待复核（议题里的待确认关系 / 无主承诺）、归属审核、参会人确认、逐字原文、质量与运行详情。
 import { useEffect, useState } from 'react';
 import { meetingNotesApi } from '../../api/meetingNotes';
 import { useOutletContext, useParams, useSearchParams } from 'react-router-dom';
@@ -7,13 +7,14 @@ import { TopicBriefsView } from '../../apps/meeting/topics/TopicBriefsView';
 import { MobileSubTabs, SectionLabel } from './_atoms';
 import { useForceMock } from './_mockToggle';
 import { useMeetingDetail, type MeetingShellContext } from './MeetingDetailShell';
+import { ScopeInbox } from './ScopeInbox';
 import { StagedRunDetails } from './GenerationCenter';
 import { SecQualityAudit, CostAndTensionCard } from './_qualityPanels';
 import { ParticipantReviewPanel, TranscriptPanel, countUnconfirmed, useParticipantReview } from './_reviewPanels';
 import { useIsMobile } from '../../shared/useIsMobile';
 
-type ReviewTab = 'pending' | 'people' | 'transcript' | 'quality';
-const TABS: ReviewTab[] = ['pending', 'people', 'transcript', 'quality'];
+type ReviewTab = 'pending' | 'scope' | 'people' | 'transcript' | 'quality';
+const TABS: ReviewTab[] = ['pending', 'scope', 'people', 'transcript', 'quality'];
 const isReviewTab = (v: string | null): v is ReviewTab => TABS.includes(v as ReviewTab);
 
 export function VariantReview() {
@@ -25,7 +26,9 @@ export function VariantReview() {
   const [searchParams, setSearchParams] = useSearchParams();
   const turnParam = searchParams.get('turn');
   const focusTurn = turnParam != null && /^\d+$/.test(turnParam) ? Number(turnParam) : null;
-  const qTab = searchParams.get('tab');
+  const canReviewScope = !forceMock && !detail?.shared && !!id && !!ctx?.onScopeChange;
+  const requestedTab = searchParams.get('tab');
+  const qTab = requestedTab === 'scope' && !canReviewScope ? null : requestedTab;
   const tab: ReviewTab = isReviewTab(qTab) ? qTab : focusTurn != null ? 'transcript' : 'pending';
   const setTab = (next: ReviewTab) => {
     setSearchParams((prev) => {
@@ -65,6 +68,7 @@ export function VariantReview() {
 
   const items: ReadonlyArray<{ id: ReviewTab; label: string }> = [
     { id: 'pending', label: pendingCount ? `待复核 ${pendingCount}` : '待复核' },
+    ...(canReviewScope ? [{ id: 'scope' as const, label: '归属审核' }] : []),
     { id: 'people', label: unconfirmed ? `参会人 ${unconfirmed}` : '参会人' },
     { id: 'transcript', label: '原文' },
     { id: 'quality', label: '质量' },
@@ -89,6 +93,7 @@ export function VariantReview() {
             onPendingCount={setPendingCount}
           />
         )}
+        {tab === 'scope' && id && <ScopeInbox id={id} onChange={ctx?.onScopeChange} />}
         {tab === 'people' && (
           <ParticipantReviewPanel
             meetingId={meetingId}

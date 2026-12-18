@@ -262,7 +262,7 @@ function Dialog({ children, close }: { children: React.ReactNode; close: () => v
     return () => dialog?.close();
   }, []);
   return (
-    <dialog aria-label="归属审核" className="sr-dialog" ref={ref} onCancel={close}>
+    <dialog aria-label="归属审核" className="sr-dialog sr-surface" ref={ref} onCancel={close}>
       <header>
         <strong>归属审核</strong>
         <button onClick={close}>关闭</button>
@@ -274,7 +274,7 @@ function Dialog({ children, close }: { children: React.ReactNode; close: () => v
 
 function Inbox({ id, onChange, revision }: { id?: string; onChange?: () => void; revision?: number }) {
   const [open, setOpen] = useState(false);
-  const [selected, select] = useState(id);
+  const [selected, select] = useState<string>();
   const [tab, setTab] = useState<'meetings' | 'bulk' | 'new'>('meetings');
   const [filter, choose] = useState('needs_review');
   const [q, search] = useState('');
@@ -295,6 +295,13 @@ function Inbox({ id, onChange, revision }: { id?: string; onChange?: () => void;
     onChange?.();
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('mn-scope-changed'));
   }
+  if (id) {
+    return (
+      <div className="sr-inline sr-surface">
+        <ReviewPanel id={id} onChange={changed} />
+      </div>
+    );
+  }
   return (
     <>
       <button className="sr-entry" onClick={() => setOpen(true)}>
@@ -304,30 +311,28 @@ function Inbox({ id, onChange, revision }: { id?: string; onChange?: () => void;
         <Dialog
           close={() => {
             setOpen(false);
-            select(id);
+            select(undefined);
           }}
         >
-          {!id && (
-            <nav className="sr-tabs" aria-label="审核方式">
-              {(['meetings', 'bulk', 'new'] as const).map((t) => (
-                <button
-                  key={t}
-                  aria-pressed={tab === t}
-                  onClick={() => {
-                    setTab(t);
-                    select(undefined);
-                  }}
-                >
-                  {{ meetings: '按会议', bulk: '批量处理', new: '新分组' }[t]}
-                </button>
-              ))}
-            </nav>
-          )}
+          <nav className="sr-tabs" aria-label="审核方式">
+            {(['meetings', 'bulk', 'new'] as const).map((t) => (
+              <button
+                key={t}
+                aria-pressed={tab === t}
+                onClick={() => {
+                  setTab(t);
+                  select(undefined);
+                }}
+              >
+                {{ meetings: '按会议', bulk: '批量处理', new: '新分组' }[t]}
+              </button>
+            ))}
+          </nav>
           {tab !== 'meetings' ? (
             <ReviewQueues tab={tab} onChange={changed} />
           ) : selected ? (
             <>
-              {!id && <button onClick={() => select(undefined)}>← 返回收件箱</button>}
+              <button onClick={() => select(undefined)}>← 返回收件箱</button>
               <ReviewPanel key={selected} id={selected} onChange={changed} />
             </>
           ) : (

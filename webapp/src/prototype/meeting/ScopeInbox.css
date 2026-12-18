@@ -1,6 +1,6 @@
 .sr-entry,
-.sr-dialog button,
-.sr-dialog input {
+.sr-surface button,
+.sr-surface input {
   font: inherit;
   font-size: 14px;
   color: inherit;
@@ -13,6 +13,12 @@
 .sr-entry {
   margin: 6px 0;
   color: var(--ink, #213731);
+}
+.sr-inline {
+  max-width: 760px;
+  margin: 0 auto;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 .sr-dialog {
   margin: auto;
@@ -46,62 +52,62 @@
   border-bottom: 1px solid var(--line-2, #ddd);
   margin-bottom: 12px;
 }
-.sr-dialog nav,
-.sr-dialog article,
-.sr-dialog section {
+.sr-surface nav,
+.sr-surface article,
+.sr-surface section {
   margin: 14px 0;
 }
-.sr-dialog button {
+.sr-surface button {
   margin: 3px 6px 3px 0;
 }
-.sr-dialog button:hover:not(:disabled),
-.sr-dialog button[aria-pressed='true'] {
+.sr-surface button:hover:not(:disabled),
+.sr-surface button[aria-pressed='true'] {
   background: #1e584c;
   color: white;
 }
-.sr-dialog button:disabled {
+.sr-surface button:disabled {
   opacity: 0.55;
   cursor: default;
 }
-.sr-dialog input {
+.sr-surface input {
   width: 100%;
   cursor: text;
 }
-.sr-dialog .sr-row {
+.sr-surface .sr-row {
   display: grid;
   width: 100%;
   gap: 4px;
   text-align: left;
   padding: 14px;
 }
-.sr-dialog fieldset {
+.sr-surface fieldset {
   margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
-.sr-dialog article {
+.sr-surface article {
   padding: 12px 16px;
   border-left: 3px solid #73978d;
   background: #74988e10;
 }
-.sr-dialog p,
-.sr-dialog h4 {
+.sr-surface p,
+.sr-surface h4 {
   margin: 8px 0;
 }
-.sr-dialog small {
+.sr-surface small {
   opacity: 0.8;
 }
-.sr-dialog a {
+.sr-surface a {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
   margin-right: 8px;
 }
-.sr-dialog [role='alert'] {
+.sr-surface [role='alert'] {
   color: #ae4826;
 }
-.sr-dialog select {
+.sr-surface select {
   max-width: 100%;
 }
 .sr-follow section,
@@ -128,7 +134,7 @@
 .sr-follow h4 {
   margin-bottom: 6px;
 }
-.sr-dialog .sr-tabs {
+.sr-surface .sr-tabs {
   display: flex;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--line-2);

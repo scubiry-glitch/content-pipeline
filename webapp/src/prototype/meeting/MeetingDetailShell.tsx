@@ -1,4 +1,3 @@
-import {ScopeInbox} from './ScopeInbox';
 // MeetingDetailShell — /meeting/:id/{a,b,c} 的外层
 // 顶栏显示 meeting 元数据 + A/B/C tab 切换 + 导航回库
 // 真正内容由子路由 VariantEditorial / VariantThreads / VariantReview 提供
@@ -29,6 +28,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export type MeetingShellContext = {
   /** Title being edited in the shell top bar. Children should prefer this over their own fetch. */
   shellTitle: string;
+  onScopeChange?: () => void;
   /** 完整 GET /meetings/:id/detail?view=A 响应；Variants 直接消费，不要再单独 fetch。 */
   meetingDetail: any | null;
   /** 'loading' = 还在抓; 'ok' = 已就绪; 'error' = 后端 404/异常; 'skipped' = forceMock 或非 UUID id */
@@ -261,7 +261,7 @@ export function MeetingDetailShell() {
   const views = [
     { to: 'a', short: '读', label: '读 · 议题与纪要', sub: '议题脉络、决策、行动与风险' },
     { to: 'b', short: '析', label: '析 · 分歧与人物', sub: '张力、共识与分歧、人物、情绪' },
-    { to: 'c', short: '核', label: '核 · 复核与原文', sub: '待复核、参会人确认、逐字原文、质量' },
+    { to: 'c', short: '核', label: '核 · 复核与原文', sub: '待复核、归属审核、参会人确认、逐字原文、质量' },
   ];
 
   const viewTabsRow = (
@@ -430,7 +430,6 @@ export function MeetingDetailShell() {
                 >Claude CLI</span>
               )}
             </>}
-            {canUseLive&&<ScopeInbox id={id} onChange={()=>setRetry(n=>n+1)}/>}
             <VersionsButton meetingId={id} disabled={!UUID_RE.test(id) || apiState !== 'ok'} iconOnly={isMobile} />
             <AskButton label={isMobile ? '问' : '提问'} title="就这场会提问"
               style={{ padding: '5px 12px', fontSize: 13, borderRadius: 'var(--ui-radius)', fontWeight: 600 }} />
@@ -470,6 +469,7 @@ export function MeetingDetailShell() {
             <Suspense fallback={<PageLoading variant="detail" label="正在切换纪要视图…" />}>
               <Outlet key={id + (forceMock ? '/demo' : '/live')} context={{
                 shellTitle: effectiveTitle,
+                onScopeChange: canUseLive ? () => setRetry(n => n + 1) : undefined,
                 meetingDetail: apiDetail,
                 detailState: apiState,
                 health,

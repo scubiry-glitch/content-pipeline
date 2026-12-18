@@ -142,6 +142,7 @@
 - 2026-12-11 P6.15 上线：合入 main `e7e6bf09`，18:38 重启 API（`/tower/funnel` 带 cohorts、`/tower/commitment-flow` 带 calendar），18:39 换前端 `index-td-51XEX.js`，旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-20261211-1839`。
 - 2026-12-11 P6.15c 今日焦点卡片紧凑化：徽标与标题同行、简述 / 建议动作限两行、依据与置信折叠；实测 1280 宽 5 张卡三列 365×164，焦点区高 1395 → 484，无横向溢出。合入 main `df6d6738`，18:41 换前端（只改前端），旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-20261211-1841`。
 - 2026-12-11 P6.16 上线：合入 main `3023395b`，18:59 重启 API，19:01 换前端，旧 dist 备份 `~/content-pipeline-data/webapp-dist-before-20261211-1901`。重跑（全部 local-mac、succeeded）：三个问题 Default `e85278ed` / 99wiki `97f3ea20`，每周反思提示 4 条（Default 1、99wiki 3）。新文案无英文字段名、无本人第三人称、无守约率。实测 Default：首屏开场句 + 3 问，「依据」折叠默认关闭（y=931），「这一周的痕迹」从 y=2135 提到 1145；点「回应这一个」回答框出现在该问题卡片内；「我的异常沉默」只列本人 5 场（含会议名与异常分）。api 全量仅既有 frozen-legacy 失败；webapp 新增 1 条通过，既有失败 4 条不变。
+- 2026-12-18 P6.17 后续调整：单场归属审核移入「核」第二个子页，保留会议列表批量入口。会议组件 11 项测试及前端类型检查通过。
 
 ## P0.1 租户隔离盘点（2026-12-07，共 159 张 public 基表）
 

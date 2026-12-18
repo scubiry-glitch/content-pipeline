@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { act, create } from 'react-test-renderer';
 import { MemoryRouter } from 'react-router-dom';
-import { ScopeInbox, ReviewPanel } from './ScopeInbox';
+import { ScopeInbox } from './ScopeInbox';
 import { SubjectDirectory } from './SubjectDirectory';
 const api = vi.hoisted(() => ({
   scopeInbox: vi.fn(),
@@ -79,10 +79,12 @@ it('打开单场自动补齐建议，只有点击确认才写入', async () => {
     },
   });
   api.scopeDecision.mockResolvedValue({ data: { bindings: [] } });
-  const view = await render(<ReviewPanel id="m" onChange={() => {}} />);
+  const onChange = vi.fn();
+  const view = await render(<ScopeInbox id="m" onChange={onChange} />);
   expect(view.text()).toContain('试制');
   expect(api.scopeDecision).not.toHaveBeenCalled();
   await view.click('确认归属');
+  expect(onChange).toHaveBeenCalledTimes(1);
   expect(api.scopeDecision).toHaveBeenCalledWith(
     'm',
     expect.objectContaining({ action: 'assign', scopeId: 'p', reviewVersion: 'v1' }),
