@@ -1,15 +1,5 @@
-// ParticipantMergeModal — 把会议中的"在场-人物"合并到项目维度已有的人物
-//
-// 用法：在 VariantEditorial 等会议页里，sidebar Participants 每条加一个"合并→"按钮，
-// 点击打开本 Modal。Modal 流程：
-//   1) GET /meetings/:id/scope-bindings 拿到本会议绑定的 project/client/topic scope
-//   2) 默认选第一个非 library/meeting 的 scope；用户也可下拉切换
-//   3) GET /scopes/:scopeId/people 列该 scope 下的候选合并目标（排除自身）
-//   4) 用户点目标行 → POST /people/:targetId/merge { fromId } → 成功后回调 onMerged
-//
-// 命中后整个 mn_* 链上 fromId 的引用 reassign 到 targetId，aliases 自动并入。
-
-import { useEffect, useMemo, useState } from 'react';
+import './ParticipantMergeModal.css';
+import { useEffect, useRef, useId, useMemo, useState } from 'react';
 import { meetingNotesApi, type ParticipantReviewCandidate, type PersonRosterRow, type SpeakerClue } from '../../api/meetingNotes';
 import { EvidenceSources } from '../../apps/meeting/person/IdentityEvidence';
 import { useSpeakerAdvice } from './BatchSpeakerAdvice';
@@ -72,9 +62,22 @@ export function ParticipantMergeModal({
     ...(participant.clues ?? []).map(c => c.name),
     ...suggestions.map(s => 'person' in s ? undefined : s.name),
   ].flatMap(n => n?.trim() ? [n.trim()] : []))];
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  useEffect(() => {
+    const el = dialog.current;
+    el?.showModal();
+    el?.querySelector("h2")?.focus({ preventScroll: true });
+    return () => el?.close();
+  }, []);
+  const choices = participant.candidates ?? [];
+  const initial = choices.findIndex(c => c.person.canonicalName === names[0]);
+  const [selected, setSelected] = useState(Math.max(0, initial));
+  const choice = choices[selected];
+  const [searching, setSearching] = useState(initial < 0);
   const [filter, setFilter] = useState(names[0] ?? '');
   const [error, setError] = useState<string | null>(null);
-  const [globalMode, setGlobalMode] = useState(names.length > 0);        // 候选来自全局花名册而非本 scope
+  const [globalMode, setGlobalMode] = useState(true);
   const [globalPeople, setGlobalPeople] = useState<CandidatePerson[]>([]);
   const [loadingGlobal, setLoadingGlobal] = useState(names.length > 0);
   const [searchFailed, setSearchFailed] = useState(false);
@@ -93,7 +96,7 @@ export function ParticipantMergeModal({
 
   // 全局候选(target)：按 filter 服务端搜索
   useEffect(() => {
-    if (!globalMode) return;
+    if (!searching || !globalMode) return;
     let cancelled = false;
     setLoadingGlobal(true);
     setSearchFailed(false);
@@ -105,7 +108,7 @@ export function ParticipantMergeModal({
         .finally(() => { if (!cancelled) setLoadingGlobal(false); });
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [globalMode, filter]);
+  }, [globalMode, filter, searching]);
 
   // Bindings
   useEffect(() => {
@@ -152,30 +155,31 @@ export function ParticipantMergeModal({
   }, [people, srcPool, participant.name]);
 
   const candidates = useMemo(() => {
-    if (globalMode) return globalPeople.filter((p) => p.id !== resolvedSource?.id);
+    const allowed = (p: CandidatePerson) => mergeScope === 'meeting' || p.id !== resolvedSource?.id;
+    if (globalMode) return globalPeople.filter(allowed);
     const q = filter.trim().toLowerCase();
     return people
-      .filter((p) => p.id !== resolvedSource?.id)
+      .filter(allowed)
       .filter((p) => !q
         || p.canonical_name.toLowerCase().includes(q)
         || (p.aliases ?? []).some((a) => a.toLowerCase().includes(q)));
-  }, [globalMode, globalPeople, people, filter, resolvedSource]);
+  }, [globalMode, globalPeople, people, filter, resolvedSource, mergeScope]);
 
-  // 全局也没有这个名字 → 新建人物(用 filter 或参会人名)
-  const createName = (filter.trim() || stripParen(participant.name)).trim();
+  // 仅在用户可见的搜索词非空时允许新建。
+  const createName = filter.trim();
   const recommended = participant.candidates?.some(c => c.person.canonicalName === createName);
   const exactExists = recommended || candidates.some((p) => p.canonical_name === createName)
     || resolvedSource?.canonical_name === createName;
   async function handleCreate() {
-    if (!createName) return;
-    if (!confirm(`全局花名册没有「${createName}」。新建为一个独立人物？`)) return;
+    if (!createName || merging || exactExists || loadingGlobal || searchFailed) return;
+    if (!confirm(`新建「${createName}」的独立档案，并确认其为本场的「${participant.name}」？`)) return;
     setCreating(true);
     setError(null);
     try {
       const r = await meetingNotesApi.createPerson({ canonicalName: createName, meetingId });
-      // 本场模式:新建后把本场标签绑定到新人物(泛指本场识别)
+      // 本场模式:新建后把本场标签绑定到新人物
       if (mergeScope === 'meeting') {
-        await meetingNotesApi.bindParticipant(meetingId, { participantId: participant.participantId ?? participant.id, targetPersonId: r.person.id, sourceVersion: participant.sourceVersion });
+        await meetingNotesApi.bindParticipant(meetingId, { participantId: participant.participantId ?? participant.id, targetPersonId: r.person.id, sourceVersion: participant.sourceVersion, learnAlias: learnAlias || undefined });
       }
       onMerged(r.person.id); // 复用回调:刷新
     } catch (e: any) {
@@ -190,7 +194,7 @@ export function ParticipantMergeModal({
 
     // 本场:绑定本场标签→目标(不需要源人物,泛指也能用;有事实会顺带本场重指)
     if (scoped) {
-      if (!confirm(attendanceOnly ? `登记「${targetName}」出席本场，保留「${participant.name}」声道待核？` : `【只本场】把本场会议里的「${participant.name}」识别为「${targetName}」？\n只本场生效(写入本场覆盖),不影响其他场次;若有发言/承诺会一并归到 TA。`)) return;
+      if (!confirm(attendanceOnly ? `登记「${targetName}」出席本场，保留「${participant.name}」声道待核？` : `将「${participant.name}」确认为「${targetName}」？\n本场发言和相关事项将归到此人名下。${learnAlias ? "同时记录长期花名。" : "其他会议不变。"}`)) return;
       setPendingTargetId(targetId);
       setError(null);
       try {
@@ -206,7 +210,7 @@ export function ParticipantMergeModal({
 
     // 全局:整体合并(需要源人物)
     if (!resolvedSource) {
-      setError(`找不到「${participant.name}」对应的人物记录，无法全局合并。可切「只本场」直接识别，或用下方“新建”。`);
+      setError(`找不到「${participant.name}」对应的人物记录，无法全局合并。请返回本场确认。`);
       return;
     }
     if (resolvedSource.id === targetId) {
@@ -226,250 +230,118 @@ export function ParticipantMergeModal({
     }
   }
 
+  const merging = mergeScope === 'global';
+  const busy = !!pendingTargetId || creating;
+  const loading = globalMode ? loadingGlobal : loadingPeople;
+  function switchView(mode: 'review' | 'search' | 'merge') {
+    setError(null);
+    setLearnAlias(false);
+    setMergeScope(mode === 'merge' ? 'global' : 'meeting');
+    setSearching(mode !== 'review' || !choice);
+    setGlobalMode(true);
+    setFilter(mode === 'merge' ? '' : choice?.person.canonicalName ?? names[0] ?? '');
+    dialog.current?.querySelector("h2")?.focus({ preventScroll: true });
+  }
+  const alias = participant.canLearnAlias && !merging && (
+    <label className="pr-alias">
+      <input type="checkbox" checked={learnAlias} onChange={e => setLearnAlias(e.target.checked)} />
+      同时保存「{participant.name}」为长期花名
+    </label>
+  );
+  const clue = participant.clues?.find(c => c.name === filter);
   return (
-    <div
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 60,
-        background: 'rgba(30, 28, 26, 0.45)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}
-    >
-      <div style={{
-        width: 'min(560px, 92vw)', maxHeight: '82vh', overflowY: 'auto',
-        background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 8,
-        boxShadow: '0 24px 60px -10px rgba(0,0,0,0.25)',
-        display: 'flex', flexDirection: 'column', position: 'relative',
-        fontFamily: 'var(--sans)',
-      }}>
-        <button onClick={onClose} title="关闭" style={{
-          position: 'absolute', top: 12, right: 14,
-          border: '1px solid var(--line)', background: 'var(--paper)', borderRadius: 4,
-          width: 26, height: 26, cursor: 'pointer',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          color: 'var(--ink-2)',
-        }}>
-          <Icon name="x" size={12} />
-        </button>
-
-        <div style={{ padding: '20px 22px 12px' }}>
-          <div style={{
-            fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)',
-            textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 6,
-          }}>确认本场参会人 · Participant review</div>
-          <h2 style={{
-            fontFamily: 'var(--serif)', fontSize: 22, fontWeight: 600, margin: 0,
-            letterSpacing: '-0.005em',
-          }}>
-            {participant.name}
-          </h2>
-          <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 6, lineHeight: 1.5 }}>
-            候选仅用于推荐；点击后才将此标签确认到花名册人物。默认只影响本场会议，并同步重指本场张力、共识和行动项。
-          </div>
-          {!loadingPeople && !names.length && (
-            <div style={{ fontSize: 12, marginTop: 6, color: resolvedSource ? '#065f46' : '#92400e' }}>
-              {resolvedSource
-                ? `发现历史同名/别名记录「${resolvedSource.canonical_name}」；仍需确认后才绑定本场。`
-                : '未发现历史同名记录。可搜索花名册或新建独立人物后确认。'}
-            </div>
-          )}
-          {participant.canLearnAlias && mergeScope === 'meeting' && <label style={{ display: 'block', marginTop: 8 }}>
-            <input type="checkbox" checked={learnAlias} onChange={e => setLearnAlias(e.target.checked)} />
-            同时确认「{participant.name}」是此人的长期花名
-          </label>}
-          {(participant.candidates?.length ?? 0) > 0 && (
-            <div style={{ marginTop: 12, borderTop: '1px solid var(--line-2)', paddingTop: 10 }}>
-              <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', letterSpacing: 0.3 }}>系统推荐 · 待人工确认</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 7 }}>
-                {participant.candidates!.map((candidate) => {
-                  const busy = pendingTargetId === candidate.person.id;
-                  return (
-                    <div key={candidate.person.id}>
-                      <button
-                        onClick={() => handleMerge(candidate.person.id, candidate.person.canonicalName, true)}
-                        disabled={!!pendingTargetId}
-                        style={{
-                          display: 'grid', gridTemplateColumns: '1fr auto', alignItems: 'center', gap: 10,
-                          textAlign: 'left', padding: '8px 10px', border: '1px solid var(--line-2)', borderRadius: 4,
-                          background: busy ? 'var(--paper-3)' : 'var(--paper-2)', color: 'var(--ink)',
-                          cursor: pendingTargetId ? 'wait' : 'pointer', fontSize: 12,
-                        }}
-                      >
-                        <span>
-                          <b>{candidate.person.canonicalName}</b>
-                          <span style={{ color: 'var(--ink-3)' }}> · {candidate.reasons.join('、')}</span>
-                        </span>
-                        <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--accent)' }}>
-                          {busy ? '确认中…' : '确认是此人'}
-                        </span>
-                      </button>
-                      {candidate.sources?.some(s => s.meetingId === meetingId) &&
-                        /^(?:说话人|发言人|speaker)\s*(?:\d+|[a-z])/iu.test(participant.name) &&
-                        <button type="button" disabled={!!pendingTargetId} onClick={() => handleMerge(
-                          candidate.person.id, candidate.person.canonicalName, true, true)}>仅登记参会，保留声道待核</button>}
-                      {!!candidate.sources?.length && <details><summary>查看推荐依据</summary><EvidenceSources sources={candidate.sources} /></details>}
-                    </div>
-                  );
-                })}
+    <dialog className="pr-dialog" ref={dialog} aria-labelledby={heading}
+      onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}
+      onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div className="pr-layout">
+        <div className="pr-head">
+          <h2 id={heading} tabIndex={-1}>{merging ? '全局人物合并' : searching ? '查找参会人' : '确认参会人'}</h2>
+          {!merging && <span className="pr-badge">仅本场</span>}
+          <button className="pr-close" aria-label="关闭" disabled={busy} onClick={onClose}><Icon name="x" size={19}/></button>
+        </div>
+        <div className="pr-body" key={merging ? 'merge' : searching ? 'search' : 'review'}>
+          <div className="pr-source"><span>会议中的名称</span><strong>{participant.name}</strong></div>
+          {!searching && choice ? <>
+            {choices.length > 1 && <div className="pr-options" aria-label="切换候选人">
+              {choices.map(({person}, i) => <button key={person.id} disabled={busy} aria-pressed={selected === i}
+                onClick={() => { setSelected(i); setLearnAlias(false); setError(null); }}>{person.canonicalName}</button>)}
+            </div>}
+            <div className="pr-card" key={choice.person.id}>
+              <div className="pr-person">
+                <span className="pr-avatar" aria-hidden="true">{choice.person.canonicalName.slice(0, 1)}</span>
+                <div><small>推荐人选</small><h3>{choice.person.canonicalName}</h3></div>
               </div>
+              {(choice.person.org || choice.person.role) && <p>{[choice.person.org, choice.person.role].filter(Boolean).join(' · ')}</p>}
+              <p>{choice.reasons.join('。')}</p>
+              {!!choice.sources?.length && <details>
+                <summary>查看推荐依据</summary>
+                <EvidenceSources sources={choice.sources}/>
+              </details>}
             </div>
-          )}
-          <div style={{ marginTop: 8, display: 'flex', gap: 12, fontSize: 12, alignItems: 'center' }}>
-            <span style={{ color: 'var(--ink-3)' }}>操作范围</span>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-              <input type="radio" checked={mergeScope === 'meeting'} onChange={() => setMergeScope('meeting')} />
-              确认本场（推荐，不串场）
+            {alias}
+            {choice.sources?.some(s => s.meetingId === meetingId) &&
+              /^(?:说话人|发言人|speaker)\s*(?:\d+|[a-z])/iu.test(participant.name) &&
+              <button className="pr-link" disabled={busy} onClick={() => handleMerge(choice.person.id, choice.person.canonicalName, true, true)}>
+                仅登记参会，保留声道待核
+              </button>}
+          </> : <>
+            {merging && <div className="pr-warning" role="alert">
+              {resolvedSource ? <>将「{resolvedSource.canonical_name}」合并到所选档案，所有会议的引用和别名都会改写，原档案将被删除。</> :
+                '找不到可合并的源档案，无法改写所有会议。'}
+            </div>}
+            {bindings.length > 0 && !loadingBindings && <select aria-label="查找范围" value={globalMode ? '' : scopeId ?? ''}
+              onChange={e => { setGlobalMode(!e.target.value); if (e.target.value) setScopeId(e.target.value); }}>
+              <option value="">全部花名册</option>
+              {bindings.map(b => <option key={b.scopeId} value={b.scopeId}>{KIND_LABEL[b.kind]} · {b.name}</option>)}
+            </select>}
+            {!merging && names.length > 1 && <div className="pr-options">
+              {names.map(n => <button key={n} aria-pressed={filter === n}
+                onClick={() => { setFilter(n); setGlobalMode(true); }}>{n}</button>)}
+            </div>}
+            <label className="pr-search"><Icon name="search" size={18}/>
+              <input type="search" aria-label="搜索人名或别名" placeholder="搜索人名或别名" value={filter}
+                onChange={e => setFilter(e.target.value)}/>
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-              <input type="radio" checked={mergeScope === 'global'} onChange={() => setMergeScope('global')} />
-              全局人物合并（高风险）
-            </label>
-          </div>
-        </div>
-
-        <div style={{ padding: '4px 22px 8px', display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: 0.3 }}>Scope</span>
-          {loadingBindings ? (
-            <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>加载中…</span>
-          ) : bindings.length === 0 ? (
-            <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>本会议未绑定任何 scope</span>
-          ) : (
-            <select
-              value={scopeId ?? ''}
-              onChange={(e) => setScopeId(e.target.value)}
-              style={{
-                flex: 1, padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 4,
-                background: 'var(--paper)', color: 'var(--ink)', fontSize: 12.5,
-              }}
-            >
-              {bindings.map((b) => (
-                <option key={b.scopeId} value={b.scopeId}>
-                  [{KIND_LABEL[b.kind]}] {b.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--ink-2)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-            <input type="checkbox" checked={globalMode} onChange={(e) => setGlobalMode(e.target.checked)} />
-            全局花名册
-          </label>
-        </div>
-
-        <div style={{ padding: '4px 22px' }}>
-          {names.length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-              <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>待核姓名</span>
-              {names.map(n => (
-                <button key={n} type="button" aria-pressed={filter === n}
-                  onClick={() => { setFilter(n); setGlobalMode(true); }}
-                  style={{ padding: '5px 10px', fontSize: 13, borderRadius: 6, cursor: 'pointer',
-                    border: '1px solid var(--line)', background: filter === n ? 'var(--ink)' : 'var(--paper)',
-                    color: filter === n ? 'var(--paper)' : 'var(--ink)' }}
-                >{n}</button>
-              ))}
+            {!merging && clue?.reason && <p>{clue.reason}</p>}
+            {alias}
+            <div className="pr-results" aria-live="polite">
+              {loading ? <p>查找中…</p> : globalMode && searchFailed ? <p>花名册搜索失败，请稍后重试。</p> : <>
+                {!candidates.length && <p>{recommended && !merging ? '可返回查看同名推荐，或修改搜索词。' : '未找到匹配的档案'}</p>}
+                {candidates.map(p => <button className="pr-result" key={p.id} disabled={busy || (merging && !resolvedSource)}
+                  onClick={() => handleMerge(p.id, p.canonical_name)}>
+                  <span><b>{p.canonical_name}</b><small>{[p.org, p.role, ...(p.aliases ?? []).slice(0, 3)].filter(Boolean).join(' · ')}</small></span>
+                  <span>{merging ? '合并到此人' : '确认本场'}</span>
+                </button>)}
+                {!merging && globalMode && createName && !exactExists &&
+                  <button className="pr-create" disabled={busy} onClick={handleCreate}>
+                    {creating ? '新建中…' : <>＋ 将「{createName}」新建为独立人物</>}
+                  </button>}
+              </>}
             </div>
-          )}
-          <input
-            placeholder="搜索人名 / alias…"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            style={{
-              width: '100%', padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 4,
-              background: 'var(--paper)', color: 'var(--ink)', fontSize: 13,
-            }}
-          />
+          </>}
         </div>
-
-        <div style={{ flex: '1 0 128px', overflow: 'auto', padding: '8px 12px 4px' }}>
-          {!globalMode && !scopeId && !loadingBindings && (
-            <div style={{ padding: '24px 12px', color: 'var(--ink-3)', fontSize: 12.5 }}>
-              本会议未绑定 project/client/topic。勾选上方「全局花名册」可在全库人物里合并，或先「关联到项目」。
-            </div>
-          )}
-          {(globalMode ? loadingGlobal : (scopeId && loadingPeople)) && (
-            <div style={{ padding: '24px 12px', color: 'var(--ink-3)', fontSize: 12.5 }}>加载候选人物…</div>
-          )}
-          {globalMode && searchFailed && <div>花名册搜索失败，请稍后重试。</div>}
-          {!(globalMode ? loadingGlobal || searchFailed : loadingPeople) && (globalMode || scopeId) && candidates.length === 0 && (
-            <div style={{ padding: '24px 12px', color: 'var(--ink-3)', fontSize: 12.5 }}>
-              {recommended ? '上方已有同名候选，请核对后确认。' : globalMode ? '全局花名册没有匹配的人物。' : '该 scope 下暂无可合并的人物（或都已是当前参会者）。'}
-            </div>
-          )}
-          {candidates.map((p) => {
-            const busy = pendingTargetId === p.id;
-            return (
-              <button
-                key={p.id}
-                onClick={() => handleMerge(p.id, p.canonical_name)}
-                disabled={!!pendingTargetId}
-                style={{
-                  width: '100%', textAlign: 'left',
-                  display: 'grid', gridTemplateColumns: '1fr auto', gap: 12, alignItems: 'center',
-                  padding: '10px 12px', margin: '4px 0',
-                  border: '1px solid var(--line-2)', borderRadius: 5,
-                  background: busy ? 'var(--paper-3)' : 'var(--paper)',
-                  cursor: pendingTargetId ? 'wait' : 'pointer',
-                  color: 'var(--ink)',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 500 }}>{p.canonical_name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 3 }}>
-                    {[p.role, p.org].filter(Boolean).join(' · ')}
-                    {p.aliases?.length ? ` · 别名 ${p.aliases.join(', ')}` : ''}
-                  </div>
-                </div>
-                <div style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--ink-3)' }}>
-                  {busy ? (mergeScope === 'meeting' ? '确认中…' : '合并中…') : (mergeScope === 'meeting' ? '确认本场' : `${p.commitment_count} 承诺`)}
-                </div>
-              </button>
-            );
-          })}
-
-          {globalMode && !loadingGlobal && !searchFailed && createName && !exactExists && (
-            <button
-              onClick={handleCreate}
-              disabled={creating}
-              style={{
-                width: '100%', textAlign: 'left', padding: '10px 12px', margin: '6px 0 2px',
-                border: '1px dashed var(--line-2)', borderRadius: 5, background: 'var(--paper)',
-                cursor: creating ? 'wait' : 'pointer', color: 'var(--ink-2)', fontSize: 12.5,
-              }}
-            >
-              ＋ 全局花名册没有 →「{createName}」<b>新建为独立人物</b>
+        {error && <div className="pr-warning" role="alert">{error}</div>}
+        <div className="pr-actions">
+          {!searching && choice ? <>
+            <button className="pr-primary" disabled={busy} onClick={() => handleMerge(choice.person.id, choice.person.canonicalName, true)}>
+              {busy ? '确认中…' : '确认是此人'}
             </button>
-          )}
-        </div>
-
-        {error && (
-          <div style={{
-            padding: '10px 22px', borderTop: '1px solid var(--line-2)',
-            color: 'var(--amber)', fontSize: 12, fontFamily: 'var(--mono)',
-          }}>
-操作失败：{error}
-          </div>
-        )}
-
-        <div style={{
-          padding: '10px 22px 14px', borderTop: '1px solid var(--line-2)',
-          fontSize: 11, color: 'var(--ink-3)',
-        }}>
-          本场确认只重指当前会议的引用，不会把 ASR 标签写入全局别名；
-          仅“全局人物合并”才会改写全库引用并合并别名，且不可逆。
+            <button className="pr-secondary" disabled={busy} onClick={() => switchView('search')}>查找其他人</button>
+          </> : <>
+            {(merging || choice) && <button className="pr-secondary" disabled={busy} onClick={() => switchView('review')}>返回本场确认</button>}
+            {!merging && <details className="pr-more">
+              <summary>更多操作</summary>
+              <button className="pr-link" disabled={busy} onClick={() => switchView('merge')}>全局人物合并</button>
+            </details>}
+          </>}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
-function kindRank(k: Binding['kind']): number {
-  switch (k) {
-    case 'project': return 0;
-    case 'client':  return 1;
-    case 'topic':   return 2;
-    case 'meeting': return 3;
-    case 'library': return 4;
-  }
+function kindRank(k: Binding['kind']) {
+  return ['project', 'client', 'topic', 'meeting', 'library'].indexOf(k);
 }
 
 export default ParticipantMergeModal;

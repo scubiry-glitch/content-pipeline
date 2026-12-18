@@ -67,12 +67,8 @@ it('确认按钮自动带入原稿首选并允许切换，未绑定项目也可�
   expect(input().props.value).toBe('林青');
   await wait();
   expect(api.listPeopleRoster).toHaveBeenLastCalledWith(expect.objectContaining({ q: '林青' }));
-  expect(
-    view.root
-      .findAllByType('input')
-      .filter((i) => i.props.type === 'radio')
-      .map((i) => i.props.checked),
-  ).toEqual([true, false]);
+  expect(view.root.findAllByType('input').some(i => i.props.type === 'radio')).toBe(false);
+  expect(JSON.stringify(view.toJSON())).toContain('仅本场');
   expect(api.bindParticipant).not.toHaveBeenCalled();
   expect(api.mergePeople).not.toHaveBeenCalled();
   expect(api.createPerson).not.toHaveBeenCalled();
@@ -118,4 +114,44 @@ it('无档案时可从点名线索预填新建，等待用户确认', async () =
   expect(input().props.value).toBe('陈晓宁');
   expect(JSON.stringify(view.toJSON())).toContain('新建为独立人物');
   expect(api.createPerson).not.toHaveBeenCalled();
+});
+
+it('推荐首屏只呈现身份和本场操作，手动查找保留预填，合并需单独进入', async () => {
+  const { click, input } = panel([], [{
+    person: { id: 'p2', canonicalName: '陈晓宁', aliases: [], role: null, org: null, personKind: 'person' },
+    score: 1, reasons: ['规范名精确匹配'],
+  }]);
+  await click('确认');
+  const modal = () => view.root.findByType('dialog');
+  expect(modal().findAllByType('input')).toHaveLength(0);
+  expect(modal().findAllByType('select')).toHaveLength(0);
+  expect(JSON.stringify(view.toJSON())).not.toContain('全局人物合并');
+  await click('查找其他人');
+  expect(input().props.value).toBe('陈晓宁');
+  await click('全局人物合并');
+  expect(JSON.stringify(view.toJSON())).toContain('所有会议');
+  await click('返回本场确认');
+  expect(JSON.stringify(view.toJSON())).toContain('确认是此人');
+  expect(api.mergePeople).not.toHaveBeenCalled();
+  expect(api.bindParticipant).not.toHaveBeenCalled();
+});
+
+it('切换推荐只改变选择，取消确认不会绑定或合并', async () => {
+  const { click } = panel([], ['张兰', '陈晓宁'].map((canonicalName, i) => ({
+    person: { id: String(i), canonicalName, aliases: [], role: null, org: null, personKind: 'person' },
+    score: 1, reasons: ['历史确认'],
+  })));
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
+  try {
+    await click('确认');
+    await click('陈晓宁');
+    expect(confirm).not.toHaveBeenCalled();
+    await click('确认是此人');
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('陈晓宁'));
+    expect(api.bindParticipant).not.toHaveBeenCalled();
+    expect(api.mergePeople).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
