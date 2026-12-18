@@ -22,12 +22,16 @@ function event(
   matter = '巡演' + id + '期',
   quote = name + '确认了' + matter + '。',
   activity: unknown = { cue: '确认', matter },
+  who = name,
+  promptVersion = 'stage3@v10',
 ) {
-  const ctx = { workspace, meeting: id, runId: 'run' + id };
+  const ctx = { workspace, meeting: id, runId: 'run' + id, promptVersion };
   const stage0 = buildStage0({ content: quote });
   const { output } = parseStage3Output(
     JSON.stringify({
-      facts: [{ subject: { name }, predicate: '确认', object: matter, quote, anchorTurns: [1], activity }],
+      facts: [
+        { subject: { name: who }, predicate: '确认', object: matter, quote, anchorTurns: [1], activity },
+      ],
     }),
     ['knowledge'],
     { stage0, skeletonIds: {} },
@@ -40,7 +44,6 @@ function event(
     at: id + '2',
     snapshot: null,
     work,
-    promptVersion: 'stage3@v10',
   };
   const doc = { workspace, id, text: quote, when: id + '0', nodes: [] };
   const fact = {
@@ -49,7 +52,7 @@ function event(
     meetingId: id,
     runId: ctx.runId,
     id: 'f' + id,
-    subject: name,
+    subject: who,
     predicate: '确认',
     object: matter,
     quote,
@@ -119,42 +122,59 @@ it('identifies recurring participation without inventing a delivery or project',
   expect(tags([a, b], { ...policy, families: new Map([['2', '1']]) })).toEqual([]);
   expect(tags([a, event('2', '巡演1期', name + '确认了巡演1期！')])).toEqual([]);
 });
-it('uses only available evidence on arrival, and later backfills the first meeting', () => {
-  const rows = [identified('1'), identified('2')];
-  const run = () => {
-    const proposals = { first: [] as Proposal[], back: [] as Proposal[] };
-    arrivalCatalog(
-      workspace,
-      rows.map((x) => x.meeting),
-      [],
-      [],
-      new Map(),
-      new Set(),
-      [],
-      () => false,
-      { first: new Set(), back: new Set() },
-      proposals,
-      {
-        firstDelivery: index(rows),
-        backDelivery: index(rows, false),
-        deliveryPolicy: policy,
-        finished: new Map(rows.map((x) => [x.doc.id, x.run.at])),
-        namesAt: new Map(),
-        agendas: [],
-      },
-    );
-    return proposals;
-  };
-  expect(run().first).toEqual([{ meeting: '2', kind: 'client', name }]);
-  expect(
-    run()
-      .back.map((x) => x.meeting)
-      .sort(),
-  ).toEqual(['1', '2']);
-  rows[0].run.at = '32';
-  expect(run().first).toEqual([]);
-  expect(run().back).toHaveLength(2);
-});
+const project = '飞羽计划';
+function milestone(id: string, matter = '第' + id + '期预算', who = project, version = 'stage3@v12') {
+  return event(
+    id,
+    matter,
+    who + '确认了' + matter + '。',
+    { kind: 'project', cue: '确认', matter },
+    who,
+    version,
+  );
+}
+it.each([
+  { kind: 'client', expected: name, make: (id: string) => identified(id) },
+  { kind: 'project', expected: project, make: (id: string) => milestone(id) },
+])(
+  'uses only available $kind evidence on arrival, and later backfills the first meeting',
+  ({ kind, expected, make }) => {
+    const rows = [make('1'), make('2')];
+    const run = () => {
+      const proposals = { first: [] as Proposal[], back: [] as Proposal[] };
+      arrivalCatalog(
+        workspace,
+        rows.map((x) => x.meeting),
+        [],
+        [],
+        new Map(),
+        new Set(),
+        [],
+        () => false,
+        { first: new Set(), back: new Set() },
+        proposals,
+        {
+          firstDelivery: index(rows),
+          backDelivery: index(rows, false),
+          deliveryPolicy: policy,
+          finished: new Map(rows.map((x) => [x.doc.id, x.run.at])),
+          namesAt: new Map(),
+          agendas: [],
+        },
+      );
+      return proposals;
+    };
+    expect(run().first).toEqual([{ meeting: '2', kind, name: expected }]);
+    expect(
+      run()
+        .back.map((x) => x.meeting)
+        .sort(),
+    ).toEqual(['1', '2']);
+    rows[0].run.at = '32';
+    expect(run().first).toEqual([]);
+    expect(run().back).toHaveLength(2);
+  },
+);
 it.each([
   'wrong workspace',
   'stale run',
@@ -262,6 +282,7 @@ it('does not invent another role when a delivery is present or malformed', () =>
       { stage0, skeletonIds: {} },
     );
     expect(output.facts[0].activity).toBeUndefined();
+    expect(output.facts[0].work).toBeUndefined();
   }
 });
 
@@ -391,4 +412,88 @@ it('uses a verified alias only on backfill with a unique matching entity and res
   expect(tags(rows, p, [{ ...renamed, ownerEntity: undefined }])).toEqual([]);
   expect(tags(rows, { ...p, reservations: [{ ...alias, alias: false }] }, [renamed])).toEqual([]);
   expect(tags(rows, { ...p, reservations: [alias, { ...alias, owner: 'other' }] }, [renamed])).toEqual([]);
+});
+
+it('keeps project activity separate from delivery and institution roles, including historical versions', () => {
+  const a = milestone('1'),
+    b = milestone('2');
+  expect(a.run.work).toMatchObject([{ role: 'projectActivity' }]);
+  expect(
+    event(
+      '1',
+      '一期预算',
+      project + '确认了一期预算。',
+      { cue: '确认', matter: '一期预算' },
+      project,
+      'stage3@v12',
+    ).run.work,
+  ).toEqual([]);
+  expect(JSON.stringify(a.run.work)).not.toContain(project);
+  expect(index([a]).get('1')).toMatchObject({
+    proofs: [],
+    clients: [],
+    projects: [],
+    participants: [{ kind: 'project', name: project }],
+  });
+  expect(tags([a])).toEqual([]);
+  expect(tags([a, b])).toMatchObject([{ kind: 'project', name: project, meetings: ['1', '2'] }]);
+  expect(milestone('1', '阶段交接', project, 'stage3@v11').run.work).toEqual([]);
+  a.run.promptVersion = 'stage3@v11';
+  expect(tags([a, b])).toEqual([]);
+  expect(
+    event(
+      '2',
+      '二期预算',
+      project + '未确认二期预算。',
+      { kind: 'project', cue: '确认', matter: '二期预算' },
+      project,
+      'stage3@v12',
+    ).run.work,
+  ).toEqual([]);
+});
+it('requires independent decisions with a single uncontested eligible project', () => {
+  const a = milestone('1'),
+    b = milestone('2');
+  expect(tags([a, milestone('2', a.fact.object)])).toEqual([]);
+  expect(tags([a, b], { ...policy, families: new Map([['2', '1']]) })).toEqual([]);
+  expect(tags([a, b], { ...policy, manualProjects: new Map([['1', 'other']]) })).toEqual([]);
+  expect(
+    tags([a, b], { ...policy, deny: new Set(['1:d']) }, [
+      { id: 'd', kind: 'project', name: project, status: 'active' },
+    ]),
+  ).toEqual([]);
+  expect(
+    tags([
+      a,
+      b,
+      event(
+        '3',
+        '巡演计划',
+        project + '确认了巡演计划。',
+        { kind: 'client', cue: '确认', matter: '巡演计划' },
+        project,
+        'stage3@v12',
+      ),
+    ]),
+  ).toEqual([]);
+  expect(tags([milestone('1', '一期计划', '业务发展'), milestone('2', '二期预算', '业务发展')])).toEqual([]);
+  const mixed = index([a, b]);
+  mixed.get('1')!.participants!.push({
+    ...mixed.get('1')!.participants![0],
+    name: '松柏计划',
+    quote: '松柏计划确认了第1期预算。',
+    key: 'other',
+  });
+  expect(planTags([a.meeting, b.meeting], [], [], [], new Map(), undefined, mixed, policy)).toEqual([]);
+});
+it('checks the project subject endpoint before reusing a name', () => {
+  const rows = [milestone('1'), milestone('2')];
+  for (const r of rows) r.fact.subjectEntityId = 'p';
+  const typed = endpoints(rows).map((e) => ({ ...e, entityType: 'project' as const }));
+  expect(tags(rows, policy, [], typed)).toMatchObject([{ kind: 'project', ownerEntity: 'p' }]);
+  expect(tags(rows)).toEqual([]);
+  expect(tags(rows, policy, [], [])).toEqual([]);
+  rows[1].fact.subjectEntityId = 'other';
+  typed[1].entity = 'other';
+  expect(tags(rows, policy, [], typed)).toEqual([]);
 });

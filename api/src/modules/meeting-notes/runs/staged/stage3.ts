@@ -383,7 +383,8 @@ export function parseStage3Output(raw: string, branches: Stage3Branch[], ctx: St
       if (!a || !subject || !predicate || !objText) return;
       const work = factWorkSchema.safeParse(it?.work);
       const activity = activitySchema.safeParse(it?.activity);
-      const claim = work.success ? { work: work.data } : it?.work == null && activity.success ? { activity: activity.data } : {};
+      const claim = work.success && it?.activity == null ? { work: work.data }
+        : it?.work == null && activity.success ? { activity: activity.data } : {};
       out.facts.push({ ...a, ...claim, subject, predicate: predicate.slice(0, 200), object: objText, confidence: clamp(it?.confidence, 0, 1, 0.6) });
     });
   }

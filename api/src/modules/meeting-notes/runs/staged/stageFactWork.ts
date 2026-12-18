@@ -8,7 +8,7 @@ import { meetingNames } from '../../scope/subjectGrowth.js';
 
 const workRole = z.enum(['project', 'provider', 'recipient']);
 const roles = workRole.options;
-const storedRole = z.enum([...roles, 'participant']);
+const storedRole = z.enum([...roles, 'participant', 'projectActivity']);
 type Role = z.infer<typeof storedRole>;
 const fragments = {
   cue: z.string().trim().min(1).max(60),
@@ -23,12 +23,18 @@ export const factWorkSchema = z.union([
     .refine((w) => roles.some((k) => w[k])),
 ]);
 export type FactWork = z.infer<typeof factWorkSchema>;
-export const activitySchema = z.object({ cue: fragments.cue, matter: fragments.deliverable }).strict();
+export const activitySchema = z
+  .object({
+    kind: z.enum(['client', 'project']).optional(),
+    cue: fragments.cue,
+    matter: fragments.deliverable,
+  })
+  .strict();
 export type FactActivity = z.infer<typeof activitySchema>;
 // A common offset format binds either claim to the source without storing names.
-type SignedClaim = FactWork | { role: 'participant'; cue: string; deliverable: string };
-function participation({ cue, matter }: FactActivity): SignedClaim {
-  return { role: 'participant', cue, deliverable: matter };
+type SignedClaim = FactWork | { role: 'participant' | 'projectActivity'; cue: string; deliverable: string };
+function participation({ kind, cue, matter }: FactActivity): SignedClaim {
+  return { role: kind === 'project' ? 'projectActivity' : 'participant', cue, deliverable: matter };
 }
 const offset = z.number().int().min(0).max(300);
 const position = z.tuple([offset, offset]);
@@ -58,7 +64,7 @@ const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).di
 // The model supplies the role and all literal spans. Recover the surrounding
 // sentence only to check the excerpt, never to add parties or complete a claim.
 export function factSentence(text: string, quote: string, version?: string) {
-  return evidenceSentence(text, quote, version === 'stage3@v11');
+  return evidenceSentence(text, quote, version === 'stage3@v11' || version === 'stage3@v12');
 }
 
 export function evidenceSentence(text: string, quote: string, allowClause: boolean) {
@@ -107,7 +113,7 @@ function locate(quote: string, work: SignedClaim, parties: Partial<Record<Role, 
     source = quote;
   if (
     'role' in work &&
-    work.role === 'participant' &&
+    (work.role === 'participant' || work.role === 'projectActivity') &&
     !clauses.some((c) => [...values, deliverable, cue].every((v) => c[0].includes(v)))
   )
     return;
@@ -151,6 +157,7 @@ function signer(ctx: Identity, stage: Stage0Result) {
   const source = digest(stage.turns.map((t) => t.text));
   return (work: SignedClaim, f: Triple): Stored | undefined => {
     const { cue, deliverable } = work;
+    if ('role' in work && work.role === 'projectActivity' && ctx.promptVersion !== 'stage3@v12') return;
     if (!ctx.workspace || !ctx.meeting || !ctx.runId || !Array.isArray(f.turns) || f.turns.length !== 1)
       return;
     const [turn] = f.turns;
@@ -169,7 +176,7 @@ function signer(ctx: Identity, stage: Stage0Result) {
       return;
     if (
       'role' in work &&
-      work.role === 'participant' &&
+      (work.role === 'participant' || work.role === 'projectActivity') &&
       (!/\p{L}/u.test(cue) || /未|否认|没有|并非|取消|退出|作废|仅供参考|终止合作/u.test(quote))
     )
       return;
@@ -188,9 +195,9 @@ function signer(ctx: Identity, stage: Stage0Result) {
       const name = parties[k];
       if (!name) continue;
       if (!eligibleSubject(name, value, text)) return;
-      const kind = k === 'project' ? 'project' : 'client';
+      const kind = k === 'project' || k === 'projectActivity' ? 'project' : 'client';
       const names = meetingNames({ id: ctx.meeting, title: '', text, date: null, names: [{ name, kind }] });
-      if (!(k === 'project' ? names.projects : names.clients).includes(name)) return;
+      if (!(kind === 'project' ? names.projects : names.clients).includes(name)) return;
     }
     return {
       ...positions,
@@ -198,7 +205,9 @@ function signer(ctx: Identity, stage: Stage0Result) {
         ctx.workspace,
         ctx.meeting,
         ctx.runId,
-        ...(ctx.promptVersion === 'stage3@v11' ? [ctx.promptVersion] : []),
+        ...(ctx.promptVersion === 'stage3@v11' || ctx.promptVersion === 'stage3@v12'
+          ? [ctx.promptVersion]
+          : []),
         source,
         'role' in work ? work.role : roles.map((k) => parties[k] ?? null),
         cue,
@@ -230,7 +239,15 @@ export function captureFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fac
     counts.claims++;
     if (!f.quote) continue;
     counts.quoted++;
+    // Only historical activity was implicitly institutional.
+    if (f.activity && ctx.promptVersion === 'stage3@v12' && !f.activity.kind) continue;
     if (f.activity && f.subject.refId?.startsWith('P:')) continue;
+    if (
+      f.activity?.kind === 'project' &&
+      f.subject.refId &&
+      !stage.entities.some((e) => e.ref === f.subject.refId && e.type === 'project')
+    )
+      continue;
     const row = sign(claim, {
       subject: f.subject.name,
       predicate: f.predicate,
@@ -250,8 +267,8 @@ export function captureFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fac
   const out = [...groups.values()].flatMap((rows) => {
     // The group already fixes the absolute item start in its turn. Compare
     // parties relative to that item even when excerpts begin at different offsets.
-    const claims = roles.map((k) =>
-      new Set(rows.flatMap((r) => (r[k] ? [r[k].map((i) => i - r.item[0]).join(':')] : []))),
+    const claims = roles.map(
+      (k) => new Set(rows.flatMap((r) => (r[k] ? [r[k].map((i) => i - r.item[0]).join(':')] : []))),
     );
     if (claims.some((s) => s.size > 1)) return [];
     const spans = claims.flatMap((s) => [...s]);
@@ -293,8 +310,10 @@ export function restoreFactWork(
       const cue = f.quote.slice(...row.cue);
       const item = f.quote.slice(...row.item);
       const work =
-        row.role === 'participant'
-          ? activitySchema.transform(participation).safeParse({ cue, matter: item })
+        row.role === 'participant' || row.role === 'projectActivity'
+          ? activitySchema
+              .transform(participation)
+              .safeParse({ kind: row.role === 'projectActivity' ? 'project' : 'client', cue, matter: item })
           : factWorkSchema.safeParse({
               ...(row.role ? { role: row.role } : parties),
               cue,

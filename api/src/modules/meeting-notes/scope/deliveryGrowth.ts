@@ -191,6 +191,12 @@ export function deliveryGrowth(
   const series = meetings.flatMap((m) => (index.get(m.id)?.series ?? []).filter((a) => visible(m, a)));
   const institutions = [...owners, ...series];
   for (const a of institutions) claimed.client.add(norm(a.name));
+  // Keep conflicting roles and projects visible even if a vote is excluded.
+  for (const a of participants) {
+    claimed[a.kind ?? 'client'].add(norm(a.name));
+    const names = blocked.get(a.meeting);
+    if (a.kind === 'project' && names && names !== 'all') names.add(norm(a.name));
+  }
   const allowed = (meeting: string, role: Role | 'owner', name: string, entity?: string) => {
     const n = norm(name),
       kind = kindOf(role);
@@ -288,8 +294,8 @@ export function deliveryGrowth(
     for (const p of peers) if (peers.some((q) => independent(p, q))) add(p.meeting, role, roleName(p, role)!);
   }
   for (const a of pairedParticipants(participants, institutions, scopes, policy, families,
-    (p) => allowed(p.meeting, 'owner', p.name, p.entity))) {
-    add(a.meeting, 'owner', a.name, a.entity);
+    (p) => allowed(p.meeting, p.kind ?? 'owner', p.name, p.entity))) {
+    add(a.meeting, a.kind ?? 'owner', a.name, a.entity);
   }
   const names = new Map<string, Set<string>>();
   for (const a of institutions) {

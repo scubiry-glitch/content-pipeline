@@ -1,6 +1,7 @@
 import type { StageEndpoint, StageRelation } from '../../content-library/index.js';
 import type { restoreFactWork } from '../runs/staged/stageFactWork.js';
 import type { DeliveryPolicy, DeliveryScope } from './deliveryGrowth.js';
+import { generic } from './scopeEvidence.js';
 import type { Participation } from './deliveryScopes.js';
 
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
@@ -12,9 +13,10 @@ export function verifiedParticipant(
   relations: StageRelation[],
   endpoints: StageEndpoint[],
 ): Participation | undefined {
-  if (!f.participant || !runId) return;
+  const name = f.projectActivity ?? f.participant;
+  if (!name || !runId || (f.projectActivity && f.participant)) return;
   // The signed activity fixes the original fact and utterance. Only its
-  // subject endpoint can identify the institution. A stale link is not
+  // subject endpoint can identify the project or institution. A stale link is not
   // equivalent to a historical fact with no identity.
   const source = relations.filter(
     (x) =>
@@ -39,8 +41,10 @@ export function verifiedParticipant(
     if (
       !entity ||
       e.entity !== entity ||
-      !['company', 'organization'].includes(e.entityType) ||
-      e.name !== f.participant ||
+      (f.projectActivity
+        ? e.entityType !== 'project'
+        : !['company', 'organization'].includes(e.entityType)) ||
+      e.name !== name ||
       e.quote !== f.quote ||
       e.createdAt !== fact.createdAt ||
       e.turns?.length !== 1 ||
@@ -56,16 +60,18 @@ export function verifiedParticipant(
     at: f.at,
     key: f.key,
     quote: f.quote,
-    name: f.participant,
+    name,
+    ...(f.projectActivity ? { kind: 'project' as const } : {}),
     matter: f.deliverable,
   };
 }
 
-type Identity = Pick<Participation, 'name' | 'entity'>;
+type Identity = Pick<Participation, 'name' | 'entity' | 'kind'>;
 
 // Only a confirmed alias and the same stored entity together can redirect
 // participation after a rename. The registry does not date alias approval.
 function resolve<T extends Identity>(a: T, scopes: DeliveryScope[], policy: DeliveryPolicy) {
+  if (a.kind === 'project') return a;
   const key = norm(a.name);
   const named = scopes.filter((s) => norm(s.name) === key);
   const claims = policy.reservations.filter((r) => norm(r.name) === key);
@@ -118,6 +124,7 @@ export function pairedParticipants(
       )
     )
       continue;
+    if (a.kind === 'project' && (name.length < 3 || generic.test(name))) continue;
     const scope = scopes.find((s) => norm(s.name) === name);
     if (
       scope &&
@@ -127,9 +134,10 @@ export function pairedParticipants(
     )
       continue;
     if (!allowed(a) || !families.has(a.meeting)) continue;
-    const peers = groups.get(name) ?? [];
+    const key = (a.kind ?? 'client') + ':' + name;
+    const peers = groups.get(key) ?? [];
     peers.push(a);
-    groups.set(name, peers);
+    groups.set(key, peers);
   }
   const out: Participation[] = [];
   for (const peers of groups.values()) {

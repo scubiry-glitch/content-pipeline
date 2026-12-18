@@ -687,35 +687,47 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1', [meetings[0]]);
     await reconcileTags(db, w);
     expect(await countRoles()).toBe(0);
-    // A first-analysis participation fact does not need a delivery or a nightly extraction.
-    const participants = [randomUUID(), randomUUID()];
+    // Same evidence lifecycle, distinct roles. v10 had no explicit institution kind.
+    const activityPair = async (kind:'project'|'client', subject:string, subjectEntityId:string, matters:[string,string]) => {
+      const pair = [randomUUID(),randomUUID()];
+      const promptVersion = kind === 'project' ? 'stage3@v12' : 'stage3@v10';
+      const linked = async () => (await db.query(
+        `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
+         WHERE m.workspace_id=$1 AND s.name=$3 AND s.kind=$4 AND m.meeting_id=ANY($2::uuid[])`,
+        [w,pair,subject,kind],
+      )).rowCount;
+      for (const [i,meeting] of pair.entries()) {
+        const runId = randomUUID(), matter = matters[i];
+        const quote = subject+'确认了'+matter+'。';
+        const fact = {subject,subjectEntityId,predicate:'确认',object:matter,quote,anchorTurns:[1],confidence:1};
+        const factWork = snapshotFactWork({workspace:w,meeting,runId,promptVersion}, buildStage0({content:quote}), [{
+          ...fact,subject:{name:subject,refId:null},activity:{...(kind==='project'?{kind}:{}),cue:'确认',matter},
+        }]);
+        expect(factWork.length).toBe(1);
+        await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)",[meeting,w,quote]);
+        const saved = await ingestFacts(db,w,[{...fact,id:randomUUID()}],{
+          assetId:meeting,sourceTag:'staged',replaceSourceTags:[],baseContext:{runId,meetingId:meeting},
+        });
+        expect(saved.inserted).toBe(1);
+        await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())",
+          [runId,w,meeting,JSON.stringify({staged:{stage3:{promptVersion,factWork}}})]);
+        await reconcileTags(db,w);
+        expect(await linked()).toBe(i===0?0:2);
+      }
+      expect((await reconcileTags(db,w)).changes).toBe(0);
+      return {pair,linked};
+    };
+    const projectEntity = randomUUID();
+    await db.query("INSERT INTO content_entities VALUES($1,'project','飞羽计划','{}')",[projectEntity]);
+    const milestones = await activityPair('project','飞羽计划',projectEntity,['一期预算','二期方案']);
+    await db.query('UPDATE content_facts SET is_current=false WHERE asset_id=$1',[milestones.pair[0]]);
+    await reconcileTags(db,w);
+    expect(await milestones.linked()).toBe(0);
+
     const troupe = randomUUID(), namesake = randomUUID();
     await db.query("INSERT INTO content_entities VALUES($1,'organization','青禾剧社','{}'),($2,'company','青禾剧社','{}')",
       [troupe,namesake]);
-    const linkedParticipants = async () => (await db.query(
-      `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
-       WHERE m.workspace_id=$1 AND s.name='青禾剧社' AND s.kind='client' AND m.meeting_id=ANY($2::uuid[])`,
-      [w,participants],
-    )).rowCount;
-    for (const [i,meeting] of participants.entries()) {
-      const runId = randomUUID(), subject = '青禾剧社', matter = ['巡演档期','乐队预算'][i];
-      const quote = subject+'确认了'+matter+'。';
-      const fact = {subject,subjectEntityId:troupe,predicate:'确认',object:matter,quote,anchorTurns:[1],confidence:1};
-      const factWork = snapshotFactWork({workspace:w, meeting, runId}, buildStage0({content:quote}), [{
-        ...fact,subject:{name:subject,refId:null},activity:{cue:'确认',matter},
-      }]);
-      expect(factWork.length).toBe(1);
-      await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)",[meeting,w,quote]);
-      const saved = await ingestFacts(db,w,[{...fact,id:randomUUID()}],{
-        assetId:meeting,sourceTag:'staged',replaceSourceTags:[],baseContext:{runId,meetingId:meeting},
-      });
-      expect(saved.inserted).toBe(1);
-      await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())",
-        [runId,w,meeting,JSON.stringify({staged:{stage3:{promptVersion:'stage3@v10',factWork}}})]);
-      await reconcileTags(db,w);
-      expect(await linkedParticipants()).toBe(i===0?0:2);
-    }
-    expect((await reconcileTags(db,w)).changes).toBe(0);
+    const {pair:participants,linked:linkedParticipants} = await activityPair('client','青禾剧社',troupe,['巡演档期','乐队预算']);
     const troupeGroup = (await db.query(
       "SELECT id,metadata->>'ownerEntity' AS owner FROM mn_scopes WHERE workspace_id=$1 AND name='青禾剧社'", [w],
     )).rows;
