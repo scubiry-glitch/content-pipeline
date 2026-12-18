@@ -1,20 +1,20 @@
 import { bellaArtwork } from '../infographics/bellaArtwork.js';
 import type { MomentKind } from './types.js';
 import type { MomentTransaction } from './worker.js';
+import { scenes, staticArtStyle, contentTaskId, type ContentCompute } from '../remotePrompts.js';
+import { readRaster } from '../infographics/renderer.js';
 
-const scenes: Record<MomentKind, string> = {
-  glimmer: '窗下日光。江南旧书房，疏影透过木格窗，一片银杏落在有一束秋日暖光的长案中央。',
-  letter: '案头书信。素纸折成一封未题字的家书，青瓷水盂旁横着一枝白梅，夕光照入窗棂。',
-  echo: '江上回声。隔岸两叠黛山，一叶小舟过后，月色下江面正荡开两道水纹，远处一痕归雁。',
-  highlight: '枝头新芽。雨霁，老枝的第一枚嫩芽沾着水珠，一只绣眼鸟停在枝头，背景是浅淡远山。',
-};
 export const momentKinds = Object.keys(scenes) as MomentKind[];
-const artwork = bellaArtwork('source-moments',
-  '宋代院体小景，绢本设色，细笔勾勒，低饱和石青、赭石与温润米白。横幅三比二，物象居中，画面通透留白。无人物、文字、题跋、印章、水印或边框。',
-  scenes);
+const artwork = bellaArtwork('source-moments', staticArtStyle, scenes);
 export const momentArtDigest = artwork.digest;
-export const artApproved = (env:NodeJS.ProcessEnv) =>
-  Boolean(artwork.bind(env,env.MOMENTS_ART_APPROVAL,env.MOMENTS_ART_CONFIRMED_BY));
+function approvedArtwork(env: NodeJS.ProcessEnv, compute?: ContentCompute) {
+  return artwork.bind(env, env.MOMENTS_ART_APPROVAL, env.MOMENTS_ART_CONFIRMED_BY,
+    compute && (async (workspaceId, scene, attempt) => readRaster(await compute('art', {
+      workspaceId, taskId: contentTaskId(workspaceId, 'art', scene, momentArtDigest, attempt),
+      subtype: 'catalog', scene, digest: momentArtDigest,
+    }))));
+}
+export const artApproved = (env: NodeJS.ProcessEnv, compute?: ContentCompute) => Boolean(approvedArtwork(env, compute));
 
 // The catalog is independent of source material, even the order of requests is fixed.
 // A 15-minute lease exceeds the renderer timeout. Retry after 15, 30 and 60 minutes.
@@ -23,9 +23,9 @@ export async function generateMomentArt(
   workspaceId: string,
   kind: MomentKind,
   env: NodeJS.ProcessEnv,
-  opts?: { failoverDelaySeconds?: number },
+  opts?: { failoverDelaySeconds?: number; remoteCompute?: ContentCompute },
 ) {
-  const authorize = artwork.bind(env, env.MOMENTS_ART_APPROVAL, env.MOMENTS_ART_CONFIRMED_BY);
+  const authorize = approvedArtwork(env, opts?.remoteCompute);
   if (!authorize) return 'disabled';
   const job = await tx(workspaceId, async db => {
     const { rows: [row] } = await db.query(
@@ -39,7 +39,7 @@ export async function generateMomentArt(
        RETURNING attempts`, [workspaceId, kind],
     );
     if (!row) return null;
-    const send = await authorize(db, workspaceId, kind);
+    const send = await authorize(db, workspaceId, kind, row.attempts);
     return { send, attempt: row.attempts };
   });
   if (!job) return 'skip';

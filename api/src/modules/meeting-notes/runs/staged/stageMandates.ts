@@ -1,3 +1,4 @@
+import { stagedOwnerFilter } from './runOwner.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Stage0Result } from './stage0.js';
@@ -252,10 +253,11 @@ export async function storeMandates(
   db: DatabaseAdapter, ctx: Identity, runId: string, data: Snapshot, actionVersions?: string[],
 ) {
   if (!ctx.workspace || !ctx.meeting || !runId) return false;
+  const owner = stagedOwnerFilter(6);
   const result = await db.query(
     `UPDATE mn_runs r SET metadata=coalesce(r.metadata,'{}'::jsonb)||jsonb_build_object('stageMandates',$4::jsonb,'stageActionVersions',$5::jsonb)
  WHERE r.workspace_id=$1 AND r.scope_id::text=$2 AND r.id::text=$3 AND r.module='mn' AND r.scope_kind='meeting'
- AND r.state='running' AND NOT(coalesce(r.metadata,'{}'::jsonb) ? 'stageMandates')
+ AND r.state='running' ${owner.sql} AND NOT(coalesce(r.metadata,'{}'::jsonb) ? 'stageMandates')
  AND NOT(coalesce(r.metadata,'{}'::jsonb) ? 'stageActionVersions')
  AND EXISTS(SELECT 1 FROM assets a WHERE a.id=r.scope_id::text AND a.workspace_id=$1
  AND a.is_hidden IS NOT TRUE AND a.is_deleted IS NOT TRUE AND a.confidentiality IN ('public','internal')
@@ -263,6 +265,7 @@ export async function storeMandates(
     [
       ctx.workspace, ctx.meeting, runId, JSON.stringify(schema.parse(data)),
       actionVersions ? JSON.stringify(z.array(z.string().regex(/^[0-9a-f]{64}$/)).parse(actionVersions)) : null,
+      ...owner.args,
     ],
   );
   return result.rows.length === 1;

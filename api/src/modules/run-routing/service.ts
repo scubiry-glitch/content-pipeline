@@ -183,6 +183,7 @@ function getLocalHostIdentifiers(): Set<string> {
  * 标识，VM-0-11 启动时校验失败 → fallback 到 host-vm-0-11-opencloudos。
  */
 export function getWorkerId(): string {
+  if (binding) return binding.target;
   if (cachedWorkerId) return cachedWorkerId;
   const env = (process.env.WORKER_ID ?? '').trim();
   const fallback = (() => {
@@ -309,6 +310,7 @@ export function getOwnWorkerSpec(): WorkerSpec | null {
 
 /** 给定 module，本 worker 是否接受 (accept_modules 白名单 + reject_modules 黑名单) */
 export function workerAcceptsModule(module: string): boolean {
+  if (binding) return module === 'mn' && binding.online();
   const spec = getOwnWorkerSpec();
   if (!spec) return true; // 没配 spec → 默认接受
   const rt = spec.runtime;
@@ -355,4 +357,17 @@ export function assertMacIdentity(
       ![spec.host, ...(spec.host_aliases ?? [])].includes(machine)) {
     throw Error('Worker 身份与当前 Mac 不匹配，请核对 run-routing.json');
   }
+}
+
+// The physical Mini stays local-mac. Only a dedicated coordinator can register a
+// logical compute target and only its meeting queue consults this binding.
+let binding: { target: 'volcano-beijing' | 'laptop-worker'; online: () => boolean } | undefined;
+export function bindExchangeTarget(target: 'volcano-beijing' | 'laptop-worker', online: () => boolean) {
+  assertMacIdentity('local-mac');
+  if (binding || getWorkerId() !== 'local-mac' || !['volcano-beijing', 'laptop-worker'].includes(target)) {
+    throw Error('Invalid coordinator identity');
+  }
+  const entry = { target, online };
+  binding = entry;
+  return () => { if (binding === entry) binding = undefined; };
 }

@@ -1,3 +1,4 @@
+import { usesMeetingExchange } from './meetingExchange.js';
 // LLM Provider exports and Router
 
 import { LLMProvider } from './base';
@@ -97,6 +98,9 @@ export class LLMRouter {
   ): Promise<GenerationResult> {
     // per-call provider 覆盖：customParams.provider 已注册时直接用它，不查 routing 表
     const providerOverride = customParams?.provider?.trim();
+    if (usesMeetingExchange() && (providerOverride !== 'claude-cli' || !this.providers.has(providerOverride))) {
+      throw Error('Meeting exchange provider denied');
+    }
     if (providerOverride) {
       const ov = this.providers.get(providerOverride);
       if (ov) {
@@ -258,6 +262,8 @@ let routerInstance: LLMRouter | null = null;
 export function getLLMRouter(): LLMRouter {
   if (!routerInstance) {
     routerInstance = new LLMRouter();
+    // The standalone Mini coordinator starts without the HTTP server's initLLMRouter().
+    if (usesMeetingExchange()) routerInstance.registerProvider(new ClaudeCliLLMProvider());
   }
   return routerInstance;
 }

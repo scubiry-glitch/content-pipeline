@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { meetingRoute } from '../../../kernel/operations/dispatchPolicy.js';
-import { withMeetingWorkspace } from '../../../kernel/operations/accountSlots.js';
+import { canClaimStaged, exchangeClaimFilter, usesMeetingExchange, withStagedWorkspace } from './staged/meetingExchange.js';
 import { meetingTarget, beijing } from '../../../kernel/operations/dispatch.js';
 // runs/runEngine.ts — Run 编排
 //
@@ -41,7 +42,7 @@ import { composeAnalysisFromAxes, persistAnalysisToAsset } from './composeAnalys
 import { parseMeeting } from '../parse/meetingParser.js';
 import { emitProgress, emitTerminal } from './runStreamRegistry.js';
 import {
-  requeueZombiesOrOrphans, filterClaimableMnRuns, finishZombieSweep, prepareMnRunClaimWithFailover, requeueOrFailMnRun,
+  claimMnRun, requeueZombiesOrOrphans, filterClaimableMnRuns, finishZombieSweep, prepareMnRunClaimWithFailover, requeueOrFailMnRun,
 } from './workerFailover.js';
 import { isHttpReplica } from '../../../config/databaseBoot.js';
 import { mnReaperIntervalMs } from '../../../config/dispatchConfig.js';
@@ -119,8 +120,7 @@ export class RunEngine {
       console.log('[RunEngine] MN_API_ONLY=true → executor disabled (worker process is responsible for executing runs)');
     }
 
-    // Opt-3 (O4) + P2 recovery：启动时清扫僵尸 + 把 DB 里残留的 queued runs 重新捡回内存队列
-    // RunQueue 是 in-memory，进程重启 / 崩溃后 mn_runs.state='running'/'queued' 会丢失内存追踪。
+    if (usesMeetingExchange()) return; // The Mini coordinator polls only while its compute peer is online.
     // - cleanupZombieRuns: started_at < NOW() - zombieTimeoutMin 的 running 标 failed
     // - recoverQueuedRuns: state='queued' 的 run 全部重 enqueue 到 in-memory，让 worker 接管
     const zombieMin = opts.zombieTimeoutMin ?? 30;
@@ -178,7 +178,9 @@ export class RunEngine {
         return { recovered: 0 };
       }
       const workerId = getWorkerId();
-      if (workerId === beijing && !this.dispatchInstance) return { recovered: 0 };
+      if ((workerId === beijing && !this.dispatchInstance) || !canClaimStaged(workerId, this.dispatchInstance)) {
+        return { recovered: 0 };
+      }
       // 质量v2 · Fix B：min-age 安全垫（10s）。pm2 restart 期间老进程在 SIGKILL 前
       // 的 1.6s kill_timeout 内仍有可能 reaper / in-memory 抢拿新 queued run，
       // 导致老代码执行（实测 Phase 8 验证时旧 pid 390917 抢拿了 108b2809）。
@@ -189,7 +191,7 @@ export class RunEngine {
                 strategy_spec, triggered_by, parent_run_id, metadata, stage, depends_on,
                 trigger_meeting_id::text AS trigger_meeting_id, target_worker, preferred_worker, failed_workers, created_at
            FROM mn_runs
-          WHERE state = 'queued' AND module = 'mn'
+          WHERE state = 'queued' AND module = 'mn' ${exchangeClaimFilter()}
             AND (next_retry_at IS NULL OR next_retry_at <= NOW())
             AND created_at < NOW() - INTERVAL '10 seconds'
           ORDER BY created_at ASC`,
@@ -1052,33 +1054,16 @@ export class RunEngine {
 
   private async executeClaimed(payload: QueuePayload): Promise<void> {
     const startedAt = Date.now();
-    // F3 · 标记 worker_id + 初次 heartbeat（也覆盖 resume 路径上 state='queued' 的回切）
-    // F5 · 用 RETURNING 确认 UPDATE 命中：若 0 行说明 run 已不是 queued
-    //      （被 reaper cancel / 已 succeeded / 重复入队的 stale 副本），直接 skip 不跑 LLM
     const { getWorkerId } = await import('../../run-routing/index.js');
     const node = getWorkerId();
-    const gate = await prepareMnRunClaimWithFailover(this.deps.db, { runId: payload.runId, node, dispatchInstance: this.dispatchInstance });
-    if (!gate.allowed) { console.log(`[RunEngine] skip claim ${payload.runId} (worker=${node})`); return; }
-    const claim = await this.deps.db.query(
-      // apiHost / apiPid：启动孤儿清理（reapPriorOrphans 等）按 apiHost 只清本机的 run。
-      // 不写的话所有 run 都被当成“老 run 缺字段”，多台机器跑 worker 时任何一台重启都会把别台在跑的 run 标成失败。
-      `UPDATE mn_runs
-          SET state = 'running', started_at = NOW(),
-              worker_id = $2, last_heartbeat_at = NOW(),
-              preferred_worker = COALESCE(preferred_worker, target_worker), target_worker = $5,
-              metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('apiHost', $3::text, 'apiPid', $4::int)
-        WHERE id = $1 AND state = 'queued'
-          AND ($6::boolean OR target_worker IS NULL OR target_worker=$5
-               OR ($5='volcano-beijing' AND target_worker='cloud-worker-14'))
-          AND ($5<>'volcano-beijing' OR (
-               module='mn' AND scope_kind='meeting'
-               AND coalesce(preferred_worker,target_worker) IN ('volcano-beijing','cloud-worker-14')
-               AND coalesce(metadata->>'routeMode','preferred')<>'auto'))
-          AND (next_retry_at IS NULL OR next_retry_at <= NOW())
-        RETURNING id`,
-      [payload.runId, this.workerId, osHostname(), process.pid, node, Boolean(gate.failover)],
-    );
-    const claimed = ((claim as any).rowCount ?? claim.rows?.length ?? 0) > 0;
+    const dispatchInstance = this.dispatchInstance;
+    if (!canClaimStaged(node, dispatchInstance, payload)) return;
+    const gate = await prepareMnRunClaimWithFailover(this.deps.db, { runId: payload.runId, node, dispatchInstance });
+    if (!gate.allowed || !canClaimStaged(node, dispatchInstance, payload) || this.dispatchInstance !== dispatchInstance) return;
+    const workerId = usesMeetingExchange() ? randomUUID() : this.workerId;
+    const claimed = await claimMnRun(this.deps.db, {
+      runId: payload.runId, workerId, host: osHostname(), pid: process.pid, node, dispatchInstance, failover: !!gate.failover,
+    });
     if (!claimed) {
       console.log(`[RunEngine] skip stale enqueue ${payload.runId} (no longer queued)`);
       return;
@@ -1105,8 +1090,8 @@ export class RunEngine {
     // F3 · 每 30s 更新一次 heartbeat；execute 退出时清掉 timer 防泄漏
     const heartbeatTimer = setInterval(() => {
       this.deps.db.query(
-        `UPDATE mn_runs SET last_heartbeat_at = NOW() WHERE id = $1 AND state = 'running'`,
-        [payload.runId],
+        `UPDATE mn_runs SET last_heartbeat_at = NOW() WHERE id = $1 AND state = 'running' AND worker_id = $2`,
+        [payload.runId, workerId],
       ).catch((e) => console.warn(`[RunEngine] heartbeat update failed for ${payload.runId}:`, (e as Error).message));
     }, RunEngine.HEARTBEAT_MS);
     // 注意：unref 让 heartbeat 不阻止进程退出
@@ -1146,7 +1131,7 @@ export class RunEngine {
       const [lo, hi] = STEP_RANGES[step];
       const pct = Math.max(lo, Math.min(hi, Math.round(lo + ratio * (hi - lo))));
       try {
-        await this.deps.db.query(
+        const progress = await this.deps.db.query(
           `UPDATE mn_runs
               SET progress_pct = $2,
                   cost_tokens  = $3,
@@ -1157,9 +1142,10 @@ export class RunEngine {
                     'outputTokens', $6::int,
                     'llmCalls', $7::int
                   )
-            WHERE id = $1`,
-          [payload.runId, pct, counter.input + counter.output, currentStep, counter.input, counter.output, counter.calls, step],
+            WHERE id = $1 AND state = 'running' AND worker_id = $9 RETURNING id`,
+          [payload.runId, pct, counter.input + counter.output, currentStep, counter.input, counter.output, counter.calls, step, workerId],
         );
+        if (!progress.rows.length) return;
       } catch (e) {
         console.warn('[runEngine] step progress write failed:', (e as Error)?.message);
       }
@@ -1176,7 +1162,7 @@ export class RunEngine {
     const writeProgress = async (stageIdx: number, currentStep: string) => {
       const pct = Math.min(99, Math.round((stageIdx / totalStages) * 100));
       try {
-        await this.deps.db.query(
+        const progress = await this.deps.db.query(
           `UPDATE mn_runs
               SET progress_pct = $2,
                   cost_tokens  = $3,
@@ -1186,9 +1172,10 @@ export class RunEngine {
                     'outputTokens', $6::int,
                     'llmCalls', $7::int
                   )
-            WHERE id = $1`,
-          [payload.runId, pct, counter.input + counter.output, currentStep, counter.input, counter.output, counter.calls],
+            WHERE id = $1 AND state = 'running' AND worker_id = $8 RETURNING id`,
+          [payload.runId, pct, counter.input + counter.output, currentStep, counter.input, counter.output, counter.calls, workerId],
         );
+        if (!progress.rows.length) return;
       } catch (e) {
         // Progress writes are advisory; never break the run for a write error.
         console.warn('[runEngine] progress write failed:', (e as Error)?.message);
@@ -1210,8 +1197,8 @@ export class RunEngine {
               SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
                 'dispatchPlan', $2::jsonb
               )
-            WHERE id = $1`,
-          [payload.runId, JSON.stringify(plan)],
+            WHERE id = $1 AND state = 'running' AND worker_id = $3`,
+          [payload.runId, JSON.stringify(plan), workerId],
         );
       } catch (e) {
         console.warn('[runEngine] dispatchPlan write failed:', (e as Error)?.message);
@@ -2158,7 +2145,10 @@ export class RunEngine {
         // 下面成功/失败两个 finalize 都把 counter 写进 cost_tokens。此前漏包，staged run 几乎全是 0
         // （ADR-007 G4.3 缺口 C1，见 03-architecture/llm-cost-observability.md）。
         const stagedMeetingId = payload.meetingId;
-        await withMeetingWorkspace(runWorkspaceId, () => llmUsageStorage.run(counter, () => runStagedMode(this.deps, {
+        await withStagedWorkspace({
+          node, instance: dispatchInstance, workerId,
+          workspaceId: runWorkspaceId, runId: payload.runId, meetingId: stagedMeetingId,
+        }, () => llmUsageStorage.run(counter, () => runStagedMode(this.deps, {
           runId: payload.runId,
           meetingId: stagedMeetingId,
           writeStep: (step, ratio, label) => writeStep(step, ratio, label),
@@ -2733,7 +2723,7 @@ export class RunEngine {
       // Finalize: state=succeeded, progress=100, persist final tokens
       // 归档审计（2026-12-08）：无正文 bellaUsage —— 真实网关 host、实际执行模型次数、429/529 切换次数
       const bellaUsage = takeBellaUsage(payload.runId);
-      await this.deps.db.query(
+      const succeeded = await this.deps.db.query(
         `UPDATE mn_runs
             SET state = 'succeeded', finished_at = NOW(),
                 cost_ms = $2, progress_pct = 100,
@@ -2746,10 +2736,11 @@ export class RunEngine {
                 )
                 || CASE WHEN $7::jsonb IS NULL THEN '{}'::jsonb
                         ELSE jsonb_build_object('bellaUsage', $7::jsonb) END
-          WHERE id = $1 AND state = 'running'`,
+          WHERE id = $1 AND state = 'running' AND worker_id = $8 RETURNING id`,
         [payload.runId, Date.now() - startedAt, counter.input + counter.output, counter.input, counter.output, counter.calls,
-         bellaUsage ? JSON.stringify(bellaUsage) : null],
+         bellaUsage ? JSON.stringify(bellaUsage) : null, workerId],
       );
+      if (!succeeded.rows.length) return;
       // Opt-1 (O1+O2)：把 axis-level errorSamples / parseFailures 聚合到
        // metadata.axisIssues 让前端 / 运维能看到 silent-zero 的原因
       try {
@@ -2768,8 +2759,8 @@ export class RunEngine {
                 SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
                   'axisIssues', $2::jsonb
                 )
-              WHERE id = $1`,
-            [payload.runId, JSON.stringify(issues)],
+              WHERE id = $1 AND state = 'succeeded' AND worker_id = $3`,
+            [payload.runId, JSON.stringify(issues), workerId],
           );
         }
       } catch (e) {
@@ -2802,9 +2793,9 @@ export class RunEngine {
       const msg = (err as Error)?.message || String(err);
       // 归档审计：失败 run 同样冲正 bellaUsage（部分调用可能已成功/切换）
       const bellaUsageFail = takeBellaUsage(payload.runId);
-      const retry = await requeueOrFailMnRun(this.deps.db, { runId: payload.runId, node, errorMessage: msg, costMs: Date.now() - startedAt, inputTokens: counter.input, outputTokens: counter.output, llmCalls: counter.calls, bellaUsageJson: bellaUsageFail ? JSON.stringify(bellaUsageFail) : null });
+      const retry = await requeueOrFailMnRun(this.deps.db, { runId: payload.runId, workerId, node, errorMessage: msg, costMs: Date.now() - startedAt, inputTokens: counter.input, outputTokens: counter.output, llmCalls: counter.calls, bellaUsageJson: bellaUsageFail ? JSON.stringify(bellaUsageFail) : null });
       if (retry.requeued) { console.warn(`[runEngine] retry queued ${payload.runId.slice(0, 8)} (#${retry.retryCount} → ${retry.nextWorker ?? 'same'} in ${retry.delayMs}ms)`); return; }
-      await this.deps.db.query(
+      const failed = await this.deps.db.query(
         `UPDATE mn_runs
             SET state = 'failed', finished_at = NOW(),
                 cost_ms = $2, error_message = $3,
@@ -2817,10 +2808,11 @@ export class RunEngine {
                 )
                 || CASE WHEN $8::jsonb IS NULL THEN '{}'::jsonb
                         ELSE jsonb_build_object('bellaUsage', $8::jsonb) END
-          WHERE id = $1 AND state = 'running'`,
+          WHERE id = $1 AND state = 'running' AND worker_id = $9 RETURNING id`,
         [payload.runId, Date.now() - startedAt, msg, counter.input + counter.output, counter.input, counter.output, counter.calls,
-         bellaUsageFail ? JSON.stringify(bellaUsageFail) : null],
+         bellaUsageFail ? JSON.stringify(bellaUsageFail) : null, workerId],
       );
+      if (!failed.rows.length) return;
       // 策略自动选中的 cp 失败（任何原因）→ 改跑一次 staged；成功入队时跳过下面的 P2 降级
       let autoCpFallback = false;
       try {

@@ -1,3 +1,4 @@
+import { stagedOwnerFilter } from './runOwner.js';
 import { titleProtected, topicTitleIssue } from '../../titles/summaryTitle.js';
 import { titleNames } from '../../titles/stagedTitle.js';
 import type { DatabaseAdapter } from '../../types.js';
@@ -255,15 +256,16 @@ export async function checkMeetingQuality(db: DatabaseAdapter, input: QualityGat
 
 /** Stamp only the initiating run. Recheck source and visible page together at the write boundary. */
 export async function persistQualityGate(db: DatabaseAdapter, result: QualityGateResult): Promise<boolean> {
+  const owner = stagedOwnerFilter(7);
   const sql = `UPDATE mn_runs AS r SET metadata = COALESCE(r.metadata, '{}'::jsonb) || jsonb_build_object('qualityGate', $2::jsonb)
-    WHERE r.id = $1::uuid AND r.scope_kind = 'meeting' AND r.scope_id = $3::uuid
+    WHERE r.id = $1::uuid ${owner.sql} AND r.scope_kind = 'meeting' AND r.scope_id = $3::uuid
       AND EXISTS (SELECT 1 FROM assets a WHERE a.id = $3::text AND a.workspace_id IS NOT DISTINCT FROM $4::uuid
         AND (r.workspace_id IS NOT DISTINCT FROM a.workspace_id OR EXISTS (SELECT 1 FROM workspaces w WHERE w.id = a.workspace_id AND w.is_shared))
         AND ($5::text IS NULL OR (a.metadata #>> '{analysis,_generated,runId}' = $1::text
           AND md5(jsonb_build_array(a.title, a.metadata->'analysis', a.metadata->'participants')::text) = $5
           AND encode(sha256(convert_to(a.content, 'UTF8')), 'hex') = $6)))
     RETURNING r.id`;
-  const save = () => db.query(sql, [result.runId, JSON.stringify(result), result.meetingId, result.workspaceId, result.pageVersion, result.sourceHash]);
+  const save = () => db.query(sql, [result.runId, JSON.stringify(result), result.meetingId, result.workspaceId, result.pageVersion, result.sourceHash, ...owner.args]);
   if ((await save()).rows.length) return true;
   if (!result.pageVersion) return false;
   result.pageVersion = null;

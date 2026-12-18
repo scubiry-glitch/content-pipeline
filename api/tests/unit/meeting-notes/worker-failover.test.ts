@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  claimMnRun,
   filterClaimableMnRuns,
   finishZombieSweep,
   prepareMnRunClaimWithFailover,
@@ -23,6 +24,23 @@ vi.mock('../../../src/modules/ceo/pipelines/runHandlers.js', () => mockCeoHandle
 describe('mn_runs 与 CEO 节点重试降级', () => {
   const ws = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const runId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+  it('在领取更新内复查目标工作区、登记实例、暂停、能力和心跳；兼容无登记表的旧路径', async () => {
+    const query = vi.fn(async (_sql: string, _args?: unknown[]) => ({ rows: [] }));
+    const item = { runId, node: 'laptop-worker', workerId: 'lease', pid: 1, host: 'mini', failover: false };
+    expect(await claimMnRun({ query }, { ...item, dispatchInstance: ws })).toBe(false);
+    const [sql, args] = query.mock.calls[0];
+    expect(sql).toMatch(/workspace_id\s*=\s*mn_runs.workspace_id/);
+    expect(sql).toMatch(/worker\s*=\s*\$5/);
+    expect(sql).toMatch(/instance\s*=\s*\$7::uuid/);
+    expect(sql).toMatch(/NOT (?:d\.)?paused/);
+    expect(sql).toMatch(/'meeting'\s*=\s*ANY\((?:d\.)?features\)/);
+    expect(sql).toContain('90 seconds');
+    expect(args?.[6]).toBe(ws);
+    await claimMnRun({ query }, item);
+    expect(query.mock.calls[1][0]).not.toContain('dispatch_workers');
+    expect(query.mock.calls[1][1]).toHaveLength(6);
+  });
 
   it('filterClaimableMnRuns 保护在线笔记本不被抢活，离线或冷却时由 local-mac 接管，且永不给 volcano-beijing', async () => {
     const makeDb = (workers: any[]) => ({
@@ -206,7 +224,7 @@ describe('mn_runs 与 CEO 节点重试降级', () => {
     };
 
     const retried = await requeueOrFailMnRun(db, {
-      runId,
+      runId, workerId: "lease",
       node: 'laptop-worker',
       errorMessage: 'HTTP 429 rate limited',
       costMs: 1200,
@@ -217,9 +235,12 @@ describe('mn_runs 与 CEO 节点重试降级', () => {
     });
     expect(retried).toEqual({ requeued: true, retryCount: 1, nextWorker: 'local-mac', delayMs: 10_000 });
     expect(updatedParams?.[5]).toBe('local-mac');
+    expect(updatedParams?.[13]).toBe('lease');
+    expect(db.query.mock.calls[0][0]).toMatch(/worker_id\s*=\s*\$2/);
+    expect(db.query.mock.calls.find(([sql]) => sql.includes('UPDATE mn_runs'))?.[0]).toMatch(/worker_id\s*=\s*\$14/);
 
     const nonRetryable = await requeueOrFailMnRun(db, {
-      runId,
+      runId, workerId: "lease",
       node: 'laptop-worker',
       errorMessage: 'EgressBlockedError: 商密未确认',
       costMs: 100,

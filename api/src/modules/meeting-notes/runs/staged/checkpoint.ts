@@ -1,3 +1,4 @@
+import { stagedOwnerFilter } from './runOwner.js';
 import { createHash } from 'node:crypto';
 
 type Db = {query(sql: string, args: any[]): Promise<{rows: any[]}>};
@@ -7,6 +8,7 @@ export type StageCheckpoint = NonNullable<ReturnType<typeof stageCheckpoint>>;
 // Cache misses, an older schema and version changes all fall back to normal execution.
 export function stageCheckpoint(db: Db, workspace: string | null, run: string, revision: string) {
   if (!workspace) return;
+  const owner = stagedOwnerFilter(5);
   const key = (step: string) => createHash('sha256').update('g1-v1:' + revision + ':' + step).digest('hex');
   return {
     async get<T>(step: string): Promise<T | undefined> {
@@ -19,8 +21,8 @@ export function stageCheckpoint(db: Db, workspace: string | null, run: string, r
     async put(step: string, value: unknown) {
       try {
         await db.query(`UPDATE mn_runs SET stage_cache=coalesce(stage_cache,'{}'::jsonb) ||
-          jsonb_build_object($3::text,$4::jsonb) WHERE workspace_id=$1 AND id=$2 AND state='running'`,
-          [workspace,run,key(step),JSON.stringify(value)]);
+          jsonb_build_object($3::text,$4::jsonb) WHERE workspace_id=$1 AND id=$2 AND state='running' ${owner.sql}`,
+          [workspace,run,key(step),JSON.stringify(value),...owner.args]);
       } catch { return false; }
     },
   };

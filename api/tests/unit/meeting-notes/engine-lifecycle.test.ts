@@ -13,6 +13,12 @@ import { MeetingNotesEngine } from '../../../src/modules/meeting-notes/MeetingNo
 import { PersonRoster } from '../../../src/modules/meeting-notes/runs/personRoster.js';
 import * as registry from '../../../src/modules/meeting-notes/axes/registry.js';
 
+// RunEngine resolves the wiki slug outside deps.db. Keep unit tests off the developer database.
+vi.mock('../../../src/lib/wikiRoot.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/lib/wikiRoot.js')>(),
+  resolveWorkspaceSlug: () => new Promise(resolve => setImmediate(() => resolve('default'))),
+}));
+
 function makeEventBus() {
   const em = new EventEmitter();
   return {
@@ -417,6 +423,24 @@ it('HTTP replica never starts queue recovery or the periodic reaper', async () =
     const { deps, query } = makeDeps();
     new MeetingNotesEngine(deps);
     await vi.advanceTimersByTimeAsync(65_000);
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  }
+});
+
+it('leaves recovery to the Mini coordinator and does not claim work without a live exchange', async () => {
+  vi.stubEnv('WORKER_EXCHANGE_TARGET', 'laptop-worker');
+  vi.stubEnv('MN_WORKER_ONLY', 'true');
+  vi.stubEnv('MN_API_ONLY', 'false');
+  vi.useFakeTimers();
+  try {
+    const { deps, query } = makeDeps();
+    const engine = new MeetingNotesEngine(deps);
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(query).not.toHaveBeenCalled();
+    expect(await engine.runEngine.recoverQueuedRuns()).toEqual({ recovered: 0 });
     expect(query).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();

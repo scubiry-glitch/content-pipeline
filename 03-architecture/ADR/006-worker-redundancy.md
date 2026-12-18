@@ -55,3 +55,11 @@ Mini 沿用逐版递增的回环端口和独立的 `com.oz.pipeline-http-<版本
 - Mini 的用户级启动项 `com.oz.pipeline-replica-guard` 每 300 秒执行一次上述操作，登录时也运行一次。安装副本和 `guard.log` 位于 `~/Library/Application Support/content-pipeline/http-replicas/`。更新脚本后用 `cd deploy/cf-tunnel && python3 -B -m unittest test_http_replicas` 验证，再同步该私有副本。代理切换期或健康异常时脚本退出，本轮不继续清退。
 - 回退到上一版时先确认目标端口健康，再使用该发布包的回滚命令。若要恢复更早的版本，先用 `launchctl bootout gui/$(id -u)/com.oz.pipeline-replica-guard` 暂停清退。复核旧版本的代码与当前库兼容、端口未被占用及启动项无同名冲突，再把对应 plist 放回用户 LaunchAgents 并 bootstrap。完成切换并核对入口与热备后重新加载清退任务。
 - 并发验收在一次性 PostgreSQL 中运行。设置 `TEST_DATABASE_URL` 后，在 api 目录执行 `npm run test:integration -- meeting-notes/worker-concurrency.db.test.ts meeting-notes/dispatch.db.test.ts`。测试在独立 schema 内模拟节点心跳、身份和模型，使用真实的队列、条件领取、账号锁和分析写回。不得据此推算跨机实际模型吞吐量。
+
+### 2026-12-18 · G1 远端计算与数据库连接分离
+
+此前北京和笔记本由同一条长连接转发 PostgreSQL。遇到 SSH 仍持有远端端口、数据库握手不再响应的情况，两个节点会一起失去调度心跳，Mini 重连也无法重新绑定端口。沿用原工作区、任务表、原子领取和 Bella 账号锁，将这部分移回 Mini。在 Mini 上每个远端身份有一个协调器，远端只执行已审批的计算。详见[切换与回退手册](../../05-operations/compute-exchange/README.md)。
+
+- 以有时限的加密消息经 SSH 交换任务和回执。北京中继只看得见笔记本信封的标识、长度和期限。传输重试复用请求 ID，模型执行结果不明时保留锁。调度注册与远端有效心跳挂钩，按工作区和实例复核。领票时、实际外发前和回执返回时都核验权限和归属。
+- 北京保留显式会议、公开文档分析、时刻配图和信息图。信笺配文沿用独立收件箱。笔记本只执行会议计算，包括历史专项的审读及修复。通用 CEO、审读、摘句留在 Mini，vm46 的既有范围不变。历史质检使用本机连接池和笔记本会议槽，仅原批次、原工作区生效。
+- 北京 15432 的旧反向隧道留作应急回退路径。仅在启用旧通道时使用北京单端恢复和 Mini 只读探测。例行观察按节点记录 72 小时。G2 主机灾备仍单独安排。

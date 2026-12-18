@@ -2,7 +2,8 @@ import { beijing, createDispatch, type Dispatch } from '../../../kernel/operatio
 import { startMomentCardArtBackfill, type MomentArtTx } from './cardArt.js';
 import { artApproved, generateMomentArt, momentKinds } from './art.js';
 import { startRemoteInfographicWorker } from '../infographics/remoteWorker.js';
-import { enrichNext, enrichmentAuthorized } from '../sources/archive/publicDispatch.js';
+import type { ContentCompute } from '../remotePrompts.js';
+import { enrichNext, enrichmentAuthorized, exchangeEnrichmentWriter } from '../sources/archive/publicDispatch.js';
 import { createMomentWriter } from './claude.js';
 import { draftMoment } from './draft.js';
 import { displayedMomentQuotes, momentQuoteKey, saveMoment } from './repository.js';
@@ -61,13 +62,31 @@ export function runMomentBatch(
 
 // Only the API host migrates. Beijing never loads meeting transcripts or non-public documents.
 export function startMomentWorker(options: WorkerOptions) {
+  return startWorker(options);
+}
+
+// A Mini process owns the SQL transactions for Beijing. It never selects excerpts or writes letters.
+export function startContentExchangeWorker(options: WorkerOptions & {
+  dispatch: Dispatch;
+  remoteCompute: ContentCompute;
+  online?: () => boolean;
+}) {
+  if (options.env.WORKER_ID !== beijing || !options.remoteCompute || !options.dispatch) {
+    throw Error('invalid content exchange worker');
+  }
+  return startWorker(options, options.remoteCompute, options.online);
+}
+
+function startWorker(options: WorkerOptions, remoteCompute?: ContentCompute, online?: () => boolean) {
   const { query, withWorkspaceTx: tx, env, log = console.log } = options;
   const minutes = Number(env.MOMENTS_INTERVAL_MINUTES ?? 15);
   if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 1440)
     throw Error('MOMENTS_INTERVAL_MINUTES 须为 1 到 1440');
   let active = true;
   const cloud = env.WORKER_ID === 'volcano-beijing';
-  const writer = env.MOMENTS_WRITING_APPROVAL || env.PUBLIC_ENRICH_APPROVAL ? createMomentWriter(env) : null;
+  const writer = !remoteCompute && (env.MOMENTS_WRITING_APPROVAL || env.PUBLIC_ENRICH_APPROVAL)
+    ? createMomentWriter(env) : null;
+  const enrichment = remoteCompute ? exchangeEnrichmentWriter(env, remoteCompute) : writer;
   const own =
     options.keepAlive && cloud && !options.dispatch
       ? createDispatch({
@@ -79,10 +98,10 @@ export function startMomentWorker(options: WorkerOptions) {
         })
       : undefined;
   const dispatch = options.dispatch ?? own;
-  dispatch?.enable('document');
+  if (!remoteCompute) dispatch?.enable('document');
   let enriching: Promise<void> | undefined;
   let enrichmentTimer: ReturnType<typeof setInterval> | undefined;
-  if (dispatch && (cloud || env.WORKER_ID === 'local-mac') && enrichmentAuthorized(env, writer)) {
+  if (dispatch && (cloud || env.WORKER_ID === 'local-mac') && enrichmentAuthorized(env, enrichment)) {
     dispatch.enable('enrich');
     // Independent of the 15-minute letter cycle. Acquire a fresh dispatch lease per document.
     const poll = async () => {
@@ -95,26 +114,27 @@ export function startMomentWorker(options: WorkerOptions) {
               AND r.document_enrichment IS NULL))
         ORDER BY w.id`);
       for (const { id } of rows) {
-        if (!active) break;
+        if (!active || online?.() === false) break;
         try {
-          await dispatch.run(id, 'enrich', async () => { await enrichNext(tx, id, writer, env); });
+          await dispatch.run(id, 'enrich', async () => { await enrichNext(tx, id, enrichment, env); });
         } catch { log('[source-moments] 公开文档分析失败，按调度退避'); }
       }
     };
     enrichmentTimer = setInterval(() => {
-      if (active && !enriching) enriching = poll()
+      if (active && !enriching && online?.() !== false) enriching = poll()
         .catch(() => log('[source-moments] 公开文档队列读取失败'))
         .finally(() => { enriching = undefined; });
     }, 30000);
     enrichmentTimer.unref();
   }
   if (!cloud) dispatch?.enable('excerpt');
-  if (dispatch && artApproved(env)) dispatch.enable('art');
+  const catalogEnabled = dispatch && artApproved(env, remoteCompute);
+  if (catalogEnabled) dispatch.enable('art');
   const infographicWorker =
     (options.keepAlive || options.dispatch) &&
     cloud &&
     env.CONTENT_INFOGRAPHIC_WORKER_ENABLED !== 'false'
-      ? startRemoteInfographicWorker({ query, withWorkspaceTx: tx, workerId: beijing, env, dispatch, log })
+      ? startRemoteInfographicWorker({ query, withWorkspaceTx: tx, workerId: beijing, env, dispatch, log, remoteCompute, online })
       : undefined;
   // 一笺一画：本机有库、连不上 Bella，只负责排队和收图，出图交给能连 Bella 的节点。
   const cardArt =
@@ -124,6 +144,7 @@ export function startMomentWorker(options: WorkerOptions) {
   let running: Promise<void> | undefined;
   let waiting = false;
   async function cycle() {
+    if (online?.() === false || (remoteCompute && !catalogEnabled)) return;
     try {
       const {
         rows: [schema],
@@ -140,7 +161,7 @@ export function startMomentWorker(options: WorkerOptions) {
       if (waiting) log('[source-moments] 时刻表已就绪');
       waiting = false;
       const writing = writer && schema.writing ? await import('./writing.js') : null;
-      if (env.MOMENTS_WRITING_APPROVAL && (!writing || !writing.writingApproved(env, writer))) {
+      if (!remoteCompute && env.MOMENTS_WRITING_APPROVAL && (!writing || !writing.writingApproved(env, writer))) {
         log('[source-moments] 写作配置或表未就绪，保留本地短笺');
       }
       if (dispatch && !(await dispatch.available())) {
@@ -150,7 +171,7 @@ export function startMomentWorker(options: WorkerOptions) {
       if (dispatch && writer && writing?.writingApproved(env, writer)) dispatch.enable('writing');
       const { rows } = await query('SELECT id::text FROM workspaces ORDER BY id');
       for (const { id } of rows) {
-        if (!active) break;
+        if (!active || online?.() === false) break;
         const select = async (documents: boolean, meetings = false) => {
           const selected = await runMomentBatch(tx, id, documents, meetings);
           if (selected) log('[source-moments] 本轮选出 ' + selected + ' 张小笺');
@@ -166,10 +187,10 @@ export function startMomentWorker(options: WorkerOptions) {
             log(`[source-moments] 单个工作区处理失败，下轮重试（${step} ${code}）`);
           }
         };
-        if (dispatch) {
+        if (dispatch && !remoteCompute) {
           if (!cloud) await runStep('excerpt', () => dispatch.run(id, 'excerpt', () => select(false, true)));
           await runStep('document', () => dispatch.run(id, 'document', () => select(true)));
-        } else {
+        } else if (!remoteCompute) {
           await runStep('document', () => select(cloud));
         }
         const write = async () => {
@@ -194,7 +215,7 @@ export function startMomentWorker(options: WorkerOptions) {
             }
           }
         };
-        await runStep('writing', () => (dispatch ? dispatch.run(id, 'writing', write) : write()));
+        if (!remoteCompute) await runStep('writing', () => (dispatch ? dispatch.run(id, 'writing', write) : write()));
         const art = async () => {
           // Order and artwork are independent of the private text, including its classification.
           const hasCards = await tx(
@@ -215,14 +236,14 @@ export function startMomentWorker(options: WorkerOptions) {
           let artSucceeded = 0;
           let artFailed = 0;
           for (const kind of momentKinds) {
-            if (!active) break;
+            if (!active || online?.() === false) break;
             try {
               const state = await generateMomentArt(
                 tx,
                 id,
                 kind,
                 env,
-                dispatch ? { failoverDelaySeconds: 15 } : undefined,
+                dispatch ? { failoverDelaySeconds: 15, remoteCompute } : undefined,
               );
               if (state === 'disabled') {
                 log('[source-moments] 缺少有效画意确认或 Bella 凭据，本轮只做文字小笺');

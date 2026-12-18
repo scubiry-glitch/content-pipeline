@@ -10,6 +10,8 @@ import {
   type Worker,
 } from '../../../kernel/operations/dispatchPolicy.js';
 
+export { claimMnRun } from './workerClaim.js';
+
 export interface RunDbLike {
   query(sql: string, params?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }>;
 }
@@ -168,6 +170,7 @@ export async function requeueOrFailMnRun(
   db: RunDbLike,
   params: {
     runId: string;
+    workerId: string;
     node: string;
     errorMessage: string;
     costMs: number;
@@ -181,8 +184,8 @@ export async function requeueOrFailMnRun(
     `SELECT workspace_id::text AS workspace_id, target_worker, preferred_worker,
             retry_count, max_retries, failed_workers, metadata->>'routeMode' AS route_mode
        FROM mn_runs
-      WHERE id = $1::uuid`,
-    [params.runId],
+      WHERE id = $1::uuid AND state = 'running' AND worker_id = $2`,
+    [params.runId, params.workerId],
   );
   const cur = curRes.rows[0] as
     | {
@@ -240,7 +243,7 @@ export async function requeueOrFailMnRun(
             )
             || CASE WHEN $13::jsonb IS NULL THEN '{}'::jsonb
                     ELSE jsonb_build_object('bellaUsage', $13::jsonb) END
-      WHERE id = $1::uuid AND state = 'running'
+      WHERE id = $1::uuid AND state = 'running' AND worker_id = $14
       RETURNING id`,
     [
       params.runId,
@@ -256,6 +259,7 @@ export async function requeueOrFailMnRun(
       params.llmCalls,
       params.node,
       params.bellaUsageJson,
+      params.workerId,
     ],
   );
   if (!upd.rows.length) {

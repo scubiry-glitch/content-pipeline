@@ -11,6 +11,7 @@
 // human 边保留、rejected 边不再生成、不再成立的 llm 边撤回。
 
 import type { DatabaseAdapter, MeetingNotesDeps } from '../../types.js';
+import { exchangeTarget } from '../../../../config/meetingExchange.js';
 import { visibleAsset } from '../../scope/visibility.js';
 import { appendReportTargets } from './reportReplay.js';
 import { NODE_SPECS } from '../nodeIdentity.js';
@@ -168,6 +169,7 @@ export async function replayStage2ForMeeting(
 // ---------- 编排 ----------
 
 export interface ReplaySummary {
+  skipped?: 'explicit-meeting-only';
   targets: number;
   replayed: Array<{ meetingId: string; edges: number; error?: string }>;
   truncated: boolean;
@@ -181,6 +183,8 @@ export async function replayAfterBackfill(
 ): Promise<ReplaySummary> {
   const max = args.max ?? replayMaxFromEnv();
   const out: ReplaySummary = { targets: 0, replayed: [], truncated: false };
+  // A Beijing assignment approves this meeting only, never a new analysis of another transcript.
+  if (exchangeTarget() === 'volcano-beijing') return { ...out, skipped: 'explicit-meeting-only' };
   if (max <= 0 || !args.anchor.workspaceId || !args.anchor.meetingDate) return out;
 
   const { targets, truncated } = await findReplayTargets(deps.db, {

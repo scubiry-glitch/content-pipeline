@@ -4,25 +4,18 @@ import type { MomentWriter } from '../../moments/claude.js';
 import type { MomentTransaction } from '../../moments/worker.js';
 import type { MomentDb } from '../../moments/types.js';
 import { enrichPrompt, ENRICH_SYSTEM, extractEnrichment } from './enrich.js';
+import { destinations, model, publicEnrichmentDigest, contentTaskId, type ContentCompute } from '../../remotePrompts.js';
+export { publicEnrichmentDigest } from '../../remotePrompts.js';
 
-const destinations = [
-  'https://bella-openapi.ke.com/v1/messages',
-  'https://bella-openapi.ke.com/api/anthropic/v1/messages',
-];
-const model = 'glm-5.3-flash';
-export const publicEnrichmentDigest = createHash('sha256')
-  .update(
-    JSON.stringify({
-      policy: 'published-public-document-v1',
-      model,
-      destinations,
-      system: ENRICH_SYSTEM,
-      template: enrichPrompt('', ''),
-      limit: 12000,
-    }),
-  )
-  .digest('hex');
-export function enrichmentAuthorized(env: NodeJS.ProcessEnv, writer: MomentWriter | null): writer is MomentWriter {
+type EnrichmentWriter = MomentWriter | { model: string; destination: string; remoteCompute: ContentCompute };
+
+export function exchangeEnrichmentWriter(env: NodeJS.ProcessEnv, remoteCompute: ContentCompute): EnrichmentWriter {
+  const base = env.ANTHROPIC_BASE_URL?.trim().replace(/\/+$/, '').replace(/:443(?=\/|$)/, '');
+  const destination = base === 'https://bella-openapi.ke.com/api/anthropic' ? destinations[1] : destinations[0];
+  return { model, destination, remoteCompute };
+}
+
+export function enrichmentAuthorized(env: NodeJS.ProcessEnv, writer: EnrichmentWriter | null): writer is EnrichmentWriter {
   return (
     !!writer &&
     writer.model === model &&
@@ -56,7 +49,7 @@ export async function queuePublic(db: MomentDb, ws: string, limit: number) {
   return r.rows.length;
 }
 
-export async function enrichNext(tx: MomentTransaction, ws: string, writer: MomentWriter, env: NodeJS.ProcessEnv) {
+export async function enrichNext(tx: MomentTransaction, ws: string, writer: EnrichmentWriter, env: NodeJS.ProcessEnv) {
   if (!enrichmentAuthorized(env, writer)) return false;
   const job = await tx(ws, async (db) => {
     const {
@@ -95,24 +88,35 @@ export async function enrichNext(tx: MomentTransaction, ws: string, writer: Mome
   if (!job) return false;
   let result;
   try {
-    result = extractEnrichment(await writer.write(ENRICH_SYSTEM, job.prompt));
+    const raw = 'remoteCompute' in writer
+      ? await writer.remoteCompute('enrich', {
+          workspaceId: ws, taskId: contentTaskId(ws, 'enrich', job.id, job.revision, job.attempt),
+          digest: publicEnrichmentDigest, destination: writer.destination, prompt: job.prompt,
+        })
+      : await writer.write(ENRICH_SYSTEM, job.prompt);
+    if (typeof raw !== 'string' || raw.length > 256 * 1024) throw Error('invalid enrichment result');
+    result = extractEnrichment(raw);
   } catch (err) {
     if (job.attempt < 3) {
       await tx(ws, (db) =>
         db.query(
-          "UPDATE dispatch_enrichment SET due=now()+interval '15 seconds' WHERE workspace_id=$1 AND raw_id=$2 AND revision=$3 AND completed IS NULL",
-          [ws, job.id, job.revision],
+          "UPDATE dispatch_enrichment SET due=now()+interval '15 seconds' WHERE workspace_id=$1 AND raw_id=$2 AND revision=$3 AND attempt=$4 AND completed IS NULL",
+          [ws, job.id, job.revision, job.attempt],
         ),
       );
     }
+    if ('remoteCompute' in writer) throw Error('public-enrichment-failed');
     throw err;
   }
   return tx(ws, async (db) => {
     const saved = await db.query(
-      `WITH eligible AS (SELECT r.id FROM ${published} WHERE ${allowed} AND i.raw_id=$2 AND ${revision}=$3)
+      `WITH eligible AS (SELECT r.id FROM ${published}
+     JOIN dispatch_enrichment q ON q.workspace_id=i.workspace_id AND q.raw_id=i.raw_id
+     WHERE ${allowed} AND i.raw_id=$2 AND ${revision}=$3
+       AND q.revision=$3 AND q.attempt=$5 AND q.completed IS NULL AND q.due>now() FOR UPDATE OF q)
    UPDATE archive_raw_records SET document_enrichment=$4::jsonb,document_enriched_at=now(),updated_at=now()
    WHERE id IN (SELECT id FROM eligible) AND document_enrichment IS NULL RETURNING id`,
-      [ws, job.id, job.revision, JSON.stringify(result)],
+      [ws, job.id, job.revision, JSON.stringify(result), job.attempt],
     );
     if (!saved.rows.length) return false;
     await db.query(

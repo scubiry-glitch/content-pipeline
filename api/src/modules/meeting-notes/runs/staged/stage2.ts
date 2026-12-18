@@ -17,6 +17,8 @@ import {
   type ReplaceResult,
 } from '../../relations/relationStore.js';
 import { renderTurn, type Stage0Result } from './stage0.js';
+import { exchangeTarget } from '../../../../config/meetingExchange.js';
+import { withMeetingSources } from './meetingExchange.js';
 import { captureLogic, type LogicSnapshot } from './stageLogic.js';
 import { quoteMatches } from './stage4.js';
 import type { ResolveResult } from './stage15.js';
@@ -434,6 +436,10 @@ export async function runStage2(
     result.stats.durationMs = Date.now() - t0;
     return result;
   };
+  if (exchangeTarget() === 'volcano-beijing') {
+    result.skipped = 'explicit-meeting-only';
+    return done();
+  }
   if (args.recall.skipped) return done();
 
   let edges: AlignEdge[] = [];
@@ -445,11 +451,12 @@ export async function runStage2(
     for (const temperature of [0.1, 0.3]) {
       result.stats.calls += 1;
       try {
-        const raw = await deps.llm.completeWithSystem(system, user, {
-          temperature,
-          maxTokens: args.maxTokens ?? 4000,
-          responseFormat: 'json',
-        });
+        const raw = await withMeetingSources([args.meetingId, ...candidates.map(c => c.meetingId)], () =>
+          deps.llm.completeWithSystem(system, user, {
+            temperature,
+            maxTokens: args.maxTokens ?? 4000,
+            responseFormat: 'json',
+          }));
         const parsed = parseAlignment(raw, ctx, thresholds);
         if (parsed.ok) {
           edges = parsed.edges;

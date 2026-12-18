@@ -3,12 +3,8 @@
 // document_enriched_at / updated_at）都与 vm46 相同；updated_at 变化会让自动发布把分析同步到知识库文档。
 import type { PoolClient } from 'pg';
 
-export const ENRICH_SYSTEM =
-  '你是文档结构化分析器，只输出严格JSON，不编造原文没有的事实。字符串值内的英文双引号必须转义为 \\"。';
-
-export function enrichPrompt(title: string, body: string) {
-  return `分析以下文档。输出JSON：{"fiveW2H":{"what":"","why":"","who":"","when":"","where":"","how":"","howMuch":""},"factCheck":{"claims":[{"claim":"","status":"原文有据|待核验","evidence":""}]},"expertView":{"judgment":"","implications":[],"risks":[]},"consensusMap":{"consensus":[],"divergence":[],"tensions":[]}}。待核验内容必须标待核验。\n标题：${title}\n正文：${String(body).slice(0, 12000)}`;
-}
+import { enrichPrompt, ENRICH_SYSTEM } from '../../remotePrompts.js';
+export { ENRICH_SYSTEM, enrichPrompt } from '../../remotePrompts.js';
 
 export class EnrichJsonError extends Error {
   constructor(

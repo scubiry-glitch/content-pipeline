@@ -10,6 +10,7 @@ import {
   retryBackoffMs,
   type Worker,
 } from '../../../kernel/operations/dispatchPolicy.js';
+import { contentTaskId, validateQueuedImage, type ContentCompute } from '../remotePrompts.js';
 import { infographicPollMs } from '../../../config/dispatchConfig.js';
 import {
   configuredInfographicRenderer,
@@ -26,6 +27,8 @@ interface ClaimedInfographicJob {
   id: string;
   workspace_id: string;
   input_hash: string;
+  destination: string;
+  revision: string;
   system_prompt: string;
   user_prompt: string;
   attempts?: number;
@@ -97,12 +100,14 @@ export async function reclaimTimedOutInfographicJobs(
 export async function processNextRemoteInfographicJob(deps: {
   listWorkspaces: () => Promise<string[]>;
   withWorkspace: InfographicWorkspaceTx;
-  renderer: InfographicRenderer;
+  renderer?: InfographicRenderer;
+  remoteCompute?: ContentCompute;
   workerId: string;
   instance?: string;
   maxAttempts?: number;
   log?: (msg: string) => void;
 }): Promise<ProcessInfographicResult> {
+  if (!deps.renderer && !deps.remoteCompute) return { processed: false };
   const withWs = deps.withWorkspace;
   const maxAttemptsDefault = deps.maxAttempts ?? 3;
   const workspaces = await deps.listWorkspaces();
@@ -181,7 +186,7 @@ export async function processNextRemoteInfographicJob(deps: {
                 AND w.instance=$4::uuid AND NOT w.paused AND 'infographic'=ANY(w.features)
                 AND w.heartbeat>clock_timestamp()-interval '90 seconds')
               AND (next_retry_at IS NULL OR next_retry_at <= now())
-          RETURNING id::text, workspace_id::text, input_hash, system_prompt, user_prompt,
+          RETURNING id::text, workspace_id::text, input_hash, system_prompt, user_prompt, revision, destination,
                     attempts, max_attempts, failed_workers, preferred_worker`,
           [ws, deps.workerId, candidate.id, deps.instance],
         );
@@ -205,28 +210,44 @@ export async function processNextRemoteInfographicJob(deps: {
   if (!claimed) return { processed: false };
 
   try {
-    const raster = readRaster(await deps.renderer.render(claimed.system_prompt, claimed.user_prompt));
+    const kind = claimed.revision === 'moment-card-art-v1' ? 'art' : 'infographic';
+    const attempt = Number(claimed.attempts ?? 0);
+    if (deps.remoteCompute) validateQueuedImage(kind, claimed.destination, claimed.system_prompt, claimed.user_prompt);
+    const raster = readRaster(deps.remoteCompute
+      ? await deps.remoteCompute(kind, {
+          workspaceId: claimed.workspace_id,
+          taskId: contentTaskId(claimed.workspace_id, kind, claimed.id, claimed.input_hash, attempt),
+          destination: claimed.destination, system: claimed.system_prompt, prompt: claimed.user_prompt,
+          ...(kind === 'art' ? { subtype: 'card' } : {}),
+        })
+      : await deps.renderer!.render(claimed.system_prompt, claimed.user_prompt));
     const serialized = JSON.stringify(raster);
-    await withWs(claimed.workspace_id, async (db) => {
+    const saved = await withWs(claimed.workspace_id, async (db) => {
+      // A late result must not publish to cache after the job was reclaimed (even by the same worker).
+      const done = await db.query(
+        `UPDATE content_infographic_jobs
+            SET status = 'succeeded', finished_at = now(), error_message = NULL
+          WHERE workspace_id = $1 AND id = $2::uuid AND status = 'running' AND claimed_by = $3 AND attempts = $4
+            AND started_at >= now() - interval '5 minutes' RETURNING id`,
+        [claimed!.workspace_id, claimed!.id, deps.workerId, attempt],
+      );
+      if (!(done.rowCount ?? done.rows.length)) return false;
       await db.query(
         `INSERT INTO content_model_job_cache(workspace_id, job, input_hash, output)
          VALUES ($1, 'infographic', $2, $3)
          ON CONFLICT (workspace_id, job, input_hash) DO UPDATE SET output = EXCLUDED.output`,
         [claimed!.workspace_id, claimed!.input_hash, serialized],
       );
-      await db.query(
-        `UPDATE content_infographic_jobs
-            SET status = 'succeeded', finished_at = now(), error_message = NULL
-          WHERE workspace_id = $1 AND id = $2::uuid`,
-        [claimed!.workspace_id, claimed!.id],
-      );
+      return true;
     });
+    if (!saved) return { processed: false };
     return { processed: true, jobId: claimed.id, status: 'succeeded' };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const reason = err instanceof Error ? err.message : String(err);
+    const message = deps.remoteCompute ? '远端出图失败' : reason;
     const nextAttempts = Number(claimed.attempts ?? 0) + 1;
     const maxAttempts = Number(claimed.max_attempts ?? maxAttemptsDefault);
-    const shouldRetry = isRetryableError(message) && nextAttempts < maxAttempts;
+    const shouldRetry = isRetryableError(reason) && nextAttempts < maxAttempts;
 
     if (shouldRetry) {
       const updatedFailed = markWorkerCooldown(claimed.failed_workers, deps.workerId, nextAttempts);
@@ -257,7 +278,8 @@ export async function processNextRemoteInfographicJob(deps: {
                   next_retry_at = now() + ($4::int * interval '1 millisecond'),
                   failed_workers = $5::jsonb,
                   error_message = $6
-            WHERE workspace_id = $1 AND id = $2::uuid`,
+            WHERE workspace_id = $1 AND id = $2::uuid AND status = 'running'
+              AND claimed_by = $7 AND attempts = $3::int - 1`,
           [
             claimed!.workspace_id,
             claimed!.id,
@@ -265,6 +287,7 @@ export async function processNextRemoteInfographicJob(deps: {
             delayMs,
             JSON.stringify(updatedFailed),
             message.slice(0, 500),
+            deps.workerId,
           ],
         );
       });
@@ -275,8 +298,9 @@ export async function processNextRemoteInfographicJob(deps: {
       await db.query(
         `UPDATE content_infographic_jobs
             SET status = 'failed', finished_at = now(), attempts = $3, error_message = $4
-          WHERE workspace_id = $1 AND id = $2::uuid`,
-        [claimed!.workspace_id, claimed!.id, nextAttempts, message.slice(0, 500)],
+          WHERE workspace_id = $1 AND id = $2::uuid AND status = 'running'
+            AND claimed_by = $5 AND attempts = $3::int - 1`,
+        [claimed!.workspace_id, claimed!.id, nextAttempts, message.slice(0, 500), deps.workerId],
       );
     });
     return { processed: true, jobId: claimed.id, status: 'failed', error: message };
@@ -301,6 +325,8 @@ export function startRemoteInfographicWorker(opts: {
   workerId: string;
   env?: NodeJS.ProcessEnv;
   dispatch?: Dispatch;
+  remoteCompute?: ContentCompute;
+  online?: () => boolean;
   pollMs?: number;
   log?: (msg: string) => void;
 }) {
@@ -308,9 +334,9 @@ export function startRemoteInfographicWorker(opts: {
   const log = opts.log ?? ((msg: string) => {
     process.stdout.write(msg + '\n');
   });
-  const renderer = configuredInfographicRenderer(env);
+  const renderer = opts.remoteCompute ? undefined : configuredInfographicRenderer(env);
   if (!opts.dispatch) return { async stop() {} };
-  if (!renderer) {
+  if (!renderer && !opts.remoteCompute) {
     log(`🖼️ [infographic-worker] 未检测到 Bella/Gemini 出图凭证，跳过远程出图消费 (worker=${opts.workerId})`);
     return {
       async stop() {},
@@ -324,14 +350,15 @@ export function startRemoteInfographicWorker(opts: {
   const listWorkspaces = () => pendingInfographicWorkspaces(opts.query);
 
   const tick = () => {
-    if (!active || running) return running ?? Promise.resolve();
+    if (!active || running || opts.online?.() === false) return running ?? Promise.resolve();
     running = (async () => {
       try {
-        while (active) {
+        do {
           const res = await processNextRemoteInfographicJob({
             listWorkspaces,
             withWorkspace: opts.withWorkspaceTx,
             renderer,
+            remoteCompute: opts.remoteCompute,
             workerId: opts.workerId,
             instance: opts.dispatch?.instance,
             log,
@@ -340,7 +367,7 @@ export function startRemoteInfographicWorker(opts: {
           log(
             `🖼️ [infographic-worker] job=${res.jobId} worker=${opts.workerId} status=${res.status}${res.error ? ` err=${res.error}` : ''}`,
           );
-        }
+        } while (active && opts.online?.() !== false);
       } catch (err) {
         log(`[infographic-worker] poll error: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
@@ -355,7 +382,7 @@ export function startRemoteInfographicWorker(opts: {
   }, pollMs);
   if (typeof timer.unref === 'function') timer.unref();
   void tick();
-  log(`🖼️ [infographic-worker] started (worker=${opts.workerId}, dest=${renderer.destination}, poll=${pollMs}ms)`);
+  log(`🖼️ [infographic-worker] started (worker=${opts.workerId}, dest=${renderer?.destination ?? 'exchange'}, poll=${pollMs}ms)`);
   return {
     async stop() {
       active = false;

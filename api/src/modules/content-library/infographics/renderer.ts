@@ -259,3 +259,10 @@ export function configuredInfographicRenderer(
   }
   return undefined;
 }
+
+// This renderer is pinned to the reviewed catalog's model and gateway, independent of infographic overrides.
+export function configuredArtworkRenderer(env: NodeJS.ProcessEnv): InfographicRenderer | null {
+  const key = env.BELLA_API_KEY?.trim() || env.BELLA_AUTH_TOKEN?.trim()
+    || (env.BELLA_DISABLE_CLAUDE_SETTINGS !== 'true' && readClaudeSettingsBella()?.apiKey);
+  return key ? createBellaSeedreamRenderer(DEFAULT_BELLA_INFOGRAPHIC_MODEL, key, DEFAULT_BELLA_GATEWAY) : null;
+}

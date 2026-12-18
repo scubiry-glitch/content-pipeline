@@ -26,7 +26,7 @@ const DATE = '2026-03-01T00:00:00.000Z';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe('WorkspaceLock', () => {
   it('同一 key 串行，不同 key 并行', async () => {
@@ -193,7 +193,9 @@ describe('replayAfterBackfill', () => {
 });
 
 describe('stagedRunner · Stage 2 走 workspace 锁', () => {
-  it('以 workspace 为 key、本场日期为优先级进入锁；重放结果写 metadata.staged.stage2.replay', async () => {
+  it.each(['laptop-worker', 'volcano-beijing'])('%s 仅在授权范围内对账、串行对齐与重放', async worker => {
+    vi.stubEnv('WORKER_EXCHANGE_TARGET', worker);
+    vi.stubEnv('MN_STAGED_SUMMARY', '1');
     const runId = '22222222-2222-4222-8222-222222222222';
     const sqls: Array<{ sql: string; params: any[] }> = [];
     const query = vi.fn(async (sql: string, params: any[] = []) => {
@@ -217,6 +219,14 @@ describe('stagedRunner · Stage 2 走 workspace 锁', () => {
     await stagedRunner.runStagedMode(deps, { runId, meetingId: M, writeStep: async () => {} });
     const receipt = sqls.find(x => x.sql.includes("jsonb_build_object('qualityGate'"));
     expect(Object.keys(JSON.parse(receipt!.params[1]).checks).sort()).toEqual(['beliefs', 'participants', 'tensions', 'title', 'topics']);
+    if (worker === 'volcano-beijing') {
+      expect(spy).not.toHaveBeenCalled();
+      expect(sqls.some(x => x.sql.includes('mn_meeting_same_as'))).toBe(false);
+      const updates = sqls.filter(x => x.sql.includes('UPDATE mn_runs')).map(x => x.params[1]).join('');
+      expect(updates).toContain('"summaryReconcile":{"skipped":"explicit-meeting-only"}');
+      expect(updates).toContain('"stage2":{"skipped":"explicit-meeting-only"}');
+      return;
+    }
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][0]).toBe(WS);
     expect(spy.mock.calls[0][1]).toBe(new Date(DATE).getTime());

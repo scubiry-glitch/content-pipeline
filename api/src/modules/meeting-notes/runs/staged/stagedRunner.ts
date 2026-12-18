@@ -1,3 +1,4 @@
+import { stagedOwnerFilter } from './runOwner.js';
 // runs/staged/stagedRunner.ts — staged 模式编排（ADR-005 §6）
 //
 // Stage 0  准备上下文 ─── 纯代码（stage0.ts）
@@ -14,6 +15,8 @@
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
 
+import { exchangeTarget } from '../../../../config/meetingExchange.js';
+import { withMeetingSources } from './meetingExchange.js';
 import { stageCheckpoint } from './checkpoint.js';
 import { createHash } from 'node:crypto';
 import { checkMeetingQuality, persistQualityGate, gateSummaryLine, type QualityGateResult } from './qualityGate.js';
@@ -47,6 +50,8 @@ import type { Stage5Result } from './stage5.js';
 export type StagedStepKey = 'ingest' | 'segment' | 'dispatch' | 'dec' | 'axes' | 'synth' | 'render';
 
 export interface StagedContext {
+  /** Historical repair tickets authorize an isolated candidate for this meeting only. */
+  onlyCurrentMeeting?: boolean;
   runId: string;
   meetingId: string;
   writeStep: (step: StagedStepKey, ratio: number, label: string) => Promise<void>;
@@ -87,6 +92,7 @@ export async function mergeStagedMetadata(
   runId: string,
   patch: Record<string, unknown>,
 ): Promise<void> {
+  const owner = stagedOwnerFilter(3);
   try {
     await deps.db.query(
       `UPDATE mn_runs
@@ -95,8 +101,8 @@ export async function mergeStagedMetadata(
                 '{staged}',
                 COALESCE(metadata->'staged', '{}'::jsonb) || $2::jsonb
               )
-        WHERE id = $1`,
-      [runId, JSON.stringify(patch)],
+        WHERE id = $1 ${owner.sql}`,
+      [runId, JSON.stringify(patch), ...owner.args],
     );
   } catch (e) {
     console.warn('[stagedRunner] metadata.staged 写入失败:', (e as Error).message);
@@ -105,12 +111,13 @@ export async function mergeStagedMetadata(
 
 /** 质量报告写到 mn_runs.metadata.qualityReport（顶层，评估脚本 / 前端直接读） */
 export async function writeQualityReport(deps: MeetingNotesDeps, runId: string, report: QualityReport): Promise<void> {
+  const owner = stagedOwnerFilter(3);
   try {
     await deps.db.query(
       `UPDATE mn_runs
           SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('qualityReport', $2::jsonb)
-        WHERE id = $1`,
-      [runId, JSON.stringify(report)],
+        WHERE id = $1 ${owner.sql}`,
+      [runId, JSON.stringify(report), ...owner.args],
     );
   } catch (e) {
     console.warn('[stagedRunner] metadata.qualityReport 写入失败:', (e as Error).message);
@@ -189,12 +196,17 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
   );
 
   // ── 纪要对账（G6.2）：同一场会另有会后纪要时，补漏 + 标矛盾 ──────
-  if (summaryReconcileEnabled()) {
+  const explicitOnly = !!ctx.onlyCurrentMeeting || exchangeTarget() === 'volcano-beijing';
+  if (explicitOnly) {
+    await mergeStagedMetadata(deps, ctx.runId, { summaryReconcile: { skipped: 'explicit-meeting-only' } });
+  } else if (summaryReconcileEnabled()) {
     try {
       const summary = await findSummarySibling(deps.db, ctx.meetingId, stage0.stats.chars);
       if (summary) {
         await ctx.writeStep('dec', 0.12, `staged · 纪要对账：${summary.title.slice(0, 40)}`);
-        const rec = await reconcileSummary(deps, { title: String(asset.title ?? ''), skeleton: stage4.skeleton, summary: summary.content });
+        const rec = await withMeetingSources([summary.id], () => reconcileSummary(deps, {
+          title: String(asset.title ?? ''), skeleton: stage4.skeleton, summary: summary.content,
+        }));
         const applied = rec.error ? null : applySummaryReconcile(stage4.skeleton, rec);
         await mergeStagedMetadata(deps, ctx.runId, {
           summaryReconcile: {
@@ -266,6 +278,9 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
   let stage2: Stage2Result | null = null;
   const replayedMeetings: string[] = [];
   const runStage2Block = async (): Promise<void> => {
+    if (explicitOnly) {
+      return mergeStagedMetadata(deps, ctx.runId, { stage2: { skipped: 'explicit-meeting-only' } });
+    }
     if (process.env.MN_STAGED_STAGE2 !== '0') {
       await ctx.writeStep('synth', 0.1, 'staged · Stage 2 召回历史候选');
       let lockKey = `meeting:${ctx.meetingId}`;

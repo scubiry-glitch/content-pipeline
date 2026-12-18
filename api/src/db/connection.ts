@@ -30,9 +30,24 @@ function logPoolError(err: Error): void {
  * 若隧道重置，Client 会 emit 'error' 而无人监听 → 整个进程崩溃，重启后 startup-reap 判死所有在途 run。
  * 给每条新连接挂常驻监听：只记日志，借用方下一条语句自然失败并走自己的错误处理。
  */
-export function guardCheckedOutClients(p: Pick<Pool, 'on'>): void {
+export function guardCheckedOutClients(p: Pick<Pool, 'on'>, boundedReads = false): void {
   p.on('connect', (client) => {
     client.on('error', logPoolError);
+    if (!boundedReads) return;
+    // pool.query 回调报错时 pg-pool 会淘汰连接。手动借出的 client 在读超时后，
+    // 原查询可能仍在等待；立即结束该连接，防止后续 ROLLBACK 排队或被下次事务复用。
+    client.query = new Proxy(client.query, {
+      apply(target, receiver, args) {
+        const result = Reflect.apply(target, receiver, args);
+        if (!(result instanceof Promise)) return result;
+        return result.catch((error: unknown) => {
+          if (error instanceof Error && error.message === 'Query read timeout') {
+            void client.end().catch(() => {});
+          }
+          throw error;
+        });
+      },
+    });
   });
 }
 
@@ -72,7 +87,7 @@ export function createPool(): Pool {
     }
 
     pool.on('error', logPoolError);
-    guardCheckedOutClients(pool);
+    guardCheckedOutClients(pool, Boolean(pool.options.query_timeout));
   }
   return pool;
 }
@@ -142,7 +157,7 @@ export async function initDatabase(config?: DBConfig): Promise<void> {
       ...databasePoolOptions(),
     });
     pool.on('error', logPoolError);
-    guardCheckedOutClients(pool);
+    guardCheckedOutClients(pool, Boolean(pool.options.query_timeout));
   } else {
     createPool();
   }

@@ -1,3 +1,4 @@
+import { runMeetingModel, usesMeetingExchange } from './meetingExchange.js';
 import { withBellaModelSlot } from '../kernel/operations/accountSlots.js';
 import { bellaClaudeWrapper } from '../config/modelSlots.js';
 // claude CLI（`claude -p`）作为普通 LLM provider —— 给 staged 等多次调用的流水线用
@@ -188,6 +189,16 @@ export class ClaudeCliLLMProvider extends LLMProvider {
     const system = [params?.systemPrompt ?? '', usePrefix ? prefix! : ''].filter(Boolean).join('\n\n');
     const stdin = usePrefix ? prompt.slice(prefix!.length) : prompt;
 
+    if (usesMeetingExchange()) {
+      const receipt = await runMeetingModel(model, system, stdin || ' ');
+      if (!receipt.ok) {
+        const stderr = receipt.reason === '429' || receipt.reason === '529' ? 'gw_status=' + receipt.reason : '';
+        return { res: { code: 1, stdout: '', stderr }, j: null, pooled: true };
+      }
+      const { modelUsage } = receipt;
+      return { res: { code: 0, stdout: '', stderr: '' }, pooled: true,
+        j: { result: receipt.content, usage: receipt.usage, modelUsage } };
+    }
     const dir = mkdtempSync(join(tmpdir(), 'mn-claude-cli-'));
     try {
       const args = ['-p', '--output-format', 'json', '--max-turns', '1', '--model', model,

@@ -12,7 +12,8 @@ const skip = Symbol('account-no-longer-available');
 type Credential = { token: string; baseUrl: string };
 type Slot = { account: string; id?: string };
 
-let shared: { pool: Pool; account: string; limit: number; vault?: Vault } | undefined;
+type SlotConfig = { pool: Pool; account: string; limit: number; vault?: Vault };
+let shared: SlotConfig | undefined;
 const workspace = new AsyncLocalStorage<string>();
 
 export function withMeetingWorkspace<T>(workspaceId: string, run: () => Promise<T>): Promise<T> {
@@ -41,11 +42,20 @@ export function withAccountSlot<T>(pool: Pool, account: string, limit: number, c
 
 // Keep tenant context transaction-local. Never leave a transaction open while the CLI runs.
 // If any SQL fails the caller discards the entire connection.
-async function scoped(client: Client, workspaceId: string, sql: string, args: string[] = []) {
+async function transaction<T>(client: Client, workspaceId: string, run: (db: Tx) => Promise<T>) {
   await client.query('BEGIN', []);
-  await client.query("SELECT set_config('app.workspace_id',$1,true)", [workspaceId]);
-  const result = await client.query(sql, [workspaceId, ...args]);
-  await client.query('COMMIT', []);
+  try {
+    await client.query("SELECT set_config('app.workspace_id',$1,true)", [workspaceId]);
+    const result = await run({ query: (sql, args = []) => client.query(sql, args) });
+    await client.query('COMMIT', []);
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK', []);
+    throw error;
+  }
+}
+async function scoped(client: Client, workspaceId: string, sql: string, args: string[] = []) {
+  const result = await transaction(client, workspaceId, db => db.query(sql, [workspaceId, ...args]));
   return result.rows;
 }
 
@@ -61,20 +71,64 @@ export async function withBellaModelSlot<T>(
     return withModelSlot(() => call());
   }
 
+  return withBellaSession(cfg, ws, true, (_client, selected) => {
+    if (!selected) return call();
+    const { uuid } = openBella(vault.master, ws, selected.id, selected.sealed);
+    return call({ token: uuid, baseUrl: vault.baseUrl });
+  }, shouldCool);
+}
+
+type Selected = { id: string; sealed: Buffer };
+type Tx = { query(sql: string, args?: unknown[]): Promise<{ rows: any[] }> };
+export type BellaExchangeLease = {
+  account: { id: string; sealed: string } | null;
+  scoped<T>(run: (tx: Tx) => Promise<T>): Promise<T>;
+};
+
+export function bellaPoolReady() {
+  return shared?.account === 'bella' && !!shared.vault;
+}
+
+// Use the account lock's connection for the egress audit. Never queue for another pool
+// connection while holding a slot, or a batch can starve its own approvals.
+export async function withBellaExchangeSlot<T>(
+  workspaceId: string, model: string,
+  call: (lease: BellaExchangeLease) => Promise<T>,
+  shouldCool: (out: T) => boolean,
+) {
+  const cfg = shared;
+  if (!workspaceId || workspace.getStore() !== workspaceId || cfg?.account !== 'bella' || !cfg.vault ||
+      !['glm-5.3-flash', 'deepseek-v4.1-flash'].includes(model)) throw Error('Bella exchange slot denied');
+  const { master } = cfg.vault;
+  return withBellaSession(cfg, workspaceId, model === 'glm-5.3-flash', (client, selected) => {
+    // Authenticate the workspace binding before sending even the sealed record.
+    if (selected) openBella(master, workspaceId, selected.id, selected.sealed);
+    return call({
+      account: selected ? { id: selected.id, sealed: selected.sealed.toString('base64') } : null,
+      scoped: run => transaction(client, workspaceId, run),
+    });
+  }, shouldCool);
+}
+
+async function withBellaSession<T>(
+  cfg: SlotConfig, ws: string, pooled: boolean,
+  call: (client: Client, selected?: Selected) => Promise<T>,
+  shouldCool: (out: T) => boolean,
+): Promise<T> {
   const available = `FROM kernel_bella_accounts
     WHERE workspace_id=$1::uuid AND enabled AND (cooldown_until IS NULL OR cooldown_until <= now())`;
   return withAvailableSlot<T>(cfg.pool, cfg.limit, async client => {
+    if (!pooled) return [{ account: cfg.account }];
     const rows = await scoped(client, ws, `SELECT account_id ${available} ORDER BY random()`);
     // Same token across workspaces/workers shares the same lock. Keep the original account as overflow.
     const slots: Slot[] = rows.map(row => ({ account: 'bella:' + row.account_id, id: row.account_id }));
     return slots.concat({ account: cfg.account });
   }, async (client, { id }) => {
-    if (!id) return call();
+    if (!id) return call(client);
     // Another worker may have cooled or disabled the account between selection and lock.
     const [entry] = await scoped(client, ws, `SELECT sealed ${available} AND account_id=$2`, [id]);
     if (!entry) return skip;
-    const { uuid } = openBella(vault.master, ws, id, entry.sealed);
-    const result = await call({ token: uuid, baseUrl: vault.baseUrl });
+    const result = await call(client, { id, sealed: entry.sealed });
     if (shouldCool(result)) {
       await scoped(client, ws,
         `UPDATE kernel_bella_accounts SET cooldown_until=now()+interval '60 seconds'

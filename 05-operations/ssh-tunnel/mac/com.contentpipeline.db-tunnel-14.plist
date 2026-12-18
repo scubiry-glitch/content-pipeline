@@ -10,20 +10,30 @@
 	<array>
 		<string>/usr/bin/ssh</string>
 		<string>-N</string>
+		<string>-F</string>
+		<string>/dev/null</string>
+		<string>-o</string>
+		<string>ConnectTimeout=10</string>
+		<string>-o</string>
+		<string>ControlPath=none</string>
+		<string>-o</string>
+		<string>StrictHostKeyChecking=yes</string>
 		<string>-o</string>
 		<string>BatchMode=yes</string>
 		<string>-o</string>
 		<string>ExitOnForwardFailure=yes</string>
 		<string>-o</string>
-		<string>ServerAliveInterval=30</string>
+		<string>ServerAliveInterval=15</string>
 		<string>-o</string>
-		<string>ServerAliveCountMax=3</string>
+		<string>ServerAliveCountMax=4</string>
 		<string>-R</string>
 		<string>127.0.0.1:15432:127.0.0.1:5432</string>
 		<string>root@14.103.101.18</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
+	<key>SoftResourceLimits</key>
+	<dict><key>NumberOfFiles</key><integer>8192</integer></dict>
 	<key>StandardErrorPath</key>
 	<string>/tmp/cp-db-tunnel-14.log</string>
 	<key>StandardOutPath</key>

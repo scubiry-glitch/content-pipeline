@@ -37,6 +37,7 @@ export async function createStandaloneServer(config: StandaloneConfig): Promise<
 
 export { ContentLibraryEngine } from './ContentLibraryEngine.js';
 export { createRouter } from './router.js';
+export { startContentExchangeWorker } from './moments/worker.js';
 export { momentRoutes } from './moments/router.js';
 export { momentKindLabels, type MomentKind } from './moments/types.js';
 export {

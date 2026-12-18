@@ -71,9 +71,15 @@ export ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL"
 export ANTHROPIC_SMALL_FAST_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
-# 与全局 Bella 配置一致：进程内透传 CLAUDE_CODE_EXTRA_BODY（如 temperature），不落日志
-EXTRA_BODY="$(read_settings_env CLAUDE_CODE_EXTRA_BODY)"
-[ -n "$EXTRA_BODY" ] && export CLAUDE_CODE_EXTRA_BODY="$EXTRA_BODY"
+# 交换任务不允许 settings.json 的额外请求体覆盖指定模型。
+EXCHANGE="${MN_MEETING_EXCHANGE:-0}"
+unset MN_MEETING_EXCHANGE
+if [ "$EXCHANGE" = 1 ]; then
+  unset CLAUDE_CODE_EXTRA_BODY
+else
+  EXTRA_BODY="$(read_settings_env CLAUDE_CODE_EXTRA_BODY)"
+  [ -n "$EXTRA_BODY" ] && export CLAUDE_CODE_EXTRA_BODY="$EXTRA_BODY"
+fi
 # 与 claudeCliRunner.claudeCliEnv 的网关分支一致：限制 thinking 预算，防 GLM 长思考拖穿超时
 export MAX_THINKING_TOKENS="${MAX_THINKING_TOKENS:-1024}"
 # 屏蔽用户级 settings env 的其余变量（防止意外改道/模型重映射）；只读 project。
@@ -101,7 +107,7 @@ GW_HOST="$(printf '%s' "$BASE_URL" | sed -E 's#^https?://([^/]+).*#\1#')"
 # subtype=error_* 元素的结构化字段），锚定模式匹配真实 HTTP 429/529。
 # 成功会议正文绝不进入这里；输出仅 "429"/"529" 或空，不含任何其他内容。
 detect_gw_status() {
-  /usr/bin/python3 - "$1" "$2" <<'PYEOF'
+  /usr/bin/python3 - "$1" "$2" "$EXCHANGE" <<'PYEOF'
 import json, re, sys
 pats = [r'\bAPI Error\b[^\n]{0,120}?\b(429|529)\b',
         r'\bHTTP status\b[^\n]{0,40}?\b(429|529)\b',
@@ -128,6 +134,9 @@ for e in els:
             if v is None:
                 continue
             texts.append(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
+if sys.argv[3] == '1':
+    # Keep exchange diagnostics anchored to gateway errors. Never promote arbitrary text to a status.
+    pats = [r'^(?:HTTP(?: status|/\d(?:\.\d)?)?[: ]+|API Error:\s*)(429|529)(?=\s|$)']
 for t in texts:
     for p in pats:
         m = re.search(p, t or '')

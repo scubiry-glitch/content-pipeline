@@ -1,0 +1,23 @@
+[Unit]
+Description=Content pipeline - offline database-free compute executor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/runweb/content-pipeline/compute-exchange
+UMask=0077
+Environment=HOME=/root
+EnvironmentFile=/runweb/content-pipeline/compute-exchange/worker.env
+ExecStartPre=/usr/bin/node worker.cjs --check
+ExecStart=/usr/bin/node worker.cjs
+Restart=on-failure
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=630
+NoNewPrivileges=yes
+PrivateTmp=yes
+LimitNOFILE=2048
+
+[Install]
+WantedBy=multi-user.target
