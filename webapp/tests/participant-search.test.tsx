@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { expect, it, vi, afterEach } from 'vitest';
 import { ParticipantReviewPanel } from '../src/prototype/meeting/_reviewPanels';
-import type { ParticipantReviewCandidate, SpeakerClue } from '../src/api/meetingNotes';
+import type { ParticipantReview, ParticipantReviewCandidate, SpeakerClue } from '../src/api/meetingNotes';
 
 const api = vi.hoisted(() => ({
   getMeetingScopeBindings: vi.fn(async () => ({ items: [] })),
@@ -19,7 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
 });
-function panel(clues: SpeakerClue[], candidates: ParticipantReviewCandidate[] = []) {
+function panel(clues: SpeakerClue[], candidates: ParticipantReviewCandidate[] = [], companions?: ParticipantReview["companions"]) {
   vi.useFakeTimers();
   const name = '会议室-视频中发言人-01';
   act(() => {
@@ -36,7 +36,7 @@ function panel(clues: SpeakerClue[], candidates: ParticipantReviewCandidate[] = 
             rejected: false,
             canonicalName: null,
             candidates,
-            clues,
+            clues, companions,
           },
         }}
       />,
@@ -182,4 +182,15 @@ it('出席已登记时允许核对依据，不重复确认或归属整段发言'
   const buttons = view.root.findByType('dialog').findAllByType('button');
   expect(buttons.some(b => b.children.join('') === '已登记参会' && b.props.disabled)).toBe(true);
   expect(buttons.some(b => b.children.join('') === '确认是此人')).toBe(false);
+});
+
+it('共同出席单列为待核，不能把同伴姓名预填为发言人', async () => {
+  const { click, input } = panel([], [], [{name:'小林', line:2, time:'00:02:31', text:'我和小林在一起。'}]);
+  const text = JSON.stringify(view.toJSON());
+  expect(text).toContain('共同出席待核');
+  expect(text).toContain('00:02:31');
+  expect(text).toContain('我和小林在一起。');
+  await click('确认');
+  expect(input().props.value).toBe('');
+  expect(api.bindParticipant).not.toHaveBeenCalled();
 });

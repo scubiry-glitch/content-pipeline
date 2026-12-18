@@ -1,3 +1,4 @@
+import { companionHints, type CompanionHint } from './companionHints.js';
 import { confirmedMatches } from './speakerReuse.js';
 import { attachRelatedSpeakers } from './speakerDialogue.js';
 import { speakerClues, type SpeakerClue } from './speakerClues.js';
@@ -25,6 +26,7 @@ export interface MeetingParticipantReviewItem {
   updatedAt: string | null;
   sourceVersion: string | null;
   clues?: SpeakerClue[];
+  companions?: CompanionHint[];
   canLearnAlias: boolean;
   sourceObservation: boolean;
   labelKind: LabelKind;
@@ -275,12 +277,14 @@ export async function listMeetingParticipantReview(
         att.source_id === row.id && att.confirmed_person_id === candidate.person.id &&
         att.evidence?.personId === candidate.person.id && att.evidence?.sourceHash === source?.hash);
     }
+    const hints = source && status !== 'rejected' && !row.source_id ? companionHints(source, row.raw_label) : [];
     items.push({
       participantId: String(row.id),
       rawLabel: String(row.raw_label),
       normalizedLabel: String(row.normalized_label),
       updatedAt: row.updated_at ?? null,
       sourceVersion: source?.hash ?? null,
+      companions: hints.filter((h, i) => hints.findIndex(other => other.name === h.name) === i),
       clues: source && status === 'pending' ? speakerClues(source, row.raw_label, row.id, r.rows, !candidates.length) : undefined,
       sourceObservation: row.source_observation === true,
       canLearnAlias: !!source && !!aliasHeaderLine(source, row.raw_label),

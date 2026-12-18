@@ -1,6 +1,6 @@
 // 「核」视图的参会人确认与原文面板（P6.17）
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { meetingNotesApi, type ParticipantReviewCandidate, type SpeakerClue } from '../../api/meetingNotes';
+import { meetingNotesApi, type ParticipantReview, type ParticipantReviewCandidate, type SpeakerClue } from '../../api/meetingNotes';
 import { BatchSpeakerAdvice } from './BatchSpeakerAdvice';
 import { SpeakerAdvice } from './SpeakerAdvice';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
@@ -8,6 +8,7 @@ import { MonoMeta } from './_atoms';
 import { AskButton, type AskRespondentRef } from '../../apps/meeting/ask/askContext';
 
 type ReviewEntry = {
+  companions?: ParticipantReview['companions'];
   clues?: SpeakerClue[];
   participantId: string; canLearnAlias?: boolean; sourceVersion?: string; sourceObservation?: boolean;
   reviewed: boolean; rejected: boolean; canonicalName: string | null; candidates: ParticipantReviewCandidate[];
@@ -34,7 +35,7 @@ export function useParticipantReview(meetingId: string | undefined) {
         const m: Record<string, ReviewEntry> = {};
         (r.items ?? []).forEach((it) => {
           m[it.rawLabel] = {
-            participantId: it.participantId, clues: it.clues,
+            participantId: it.participantId, clues: it.clues, companions: it.companions,
             canLearnAlias: it.canLearnAlias, sourceVersion: it.sourceVersion,
             reviewed: it.status === 'confirmed', rejected: it.status === 'rejected',
             sourceObservation: it.sourceObservation,
@@ -105,6 +106,13 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
           : entry.sourceObservation && !listed.has(name)
             ? <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>原稿标签，未进名单</div>
             : <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>未确认</div>)}
+        {!readOnly && entry?.companions?.map(hint => (
+          <details key={hint.name} style={{ fontSize: 12, marginTop: 6, lineHeight: 1.65, color: 'var(--ink-2)' }}>
+            <summary style={{ cursor: 'pointer' }}>共同出席待核 · <strong>{hint.name}</strong> · {hint.time ?? `第 ${hint.line} 行`}</summary>
+            <div>“{hint.text}”</div>
+            <div>仅提示可能在场，发言归属需另行核实。</div>
+          </details>
+        ))}
         {!readOnly && meetingId && entry?.participantId && !entry.reviewed && !entry.rejected && (
           <SpeakerAdvice key={meetingId + entry.participantId + entry.sourceVersion}
             meetingId={meetingId} participantId={entry.participantId} sourceVersion={entry.sourceVersion}

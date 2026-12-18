@@ -1,3 +1,4 @@
+import { companionHints } from './companionHints.js';
 import { confirmedMatches, includePriorQuotes } from './speakerReuse.js';
 import { speakerClues } from './speakerClues.js';
 import { type Person, type Quote, key, names, turnsFor, collectQuotes, rankPeople } from './speakerRetrieval.js';
@@ -111,6 +112,10 @@ export async function adviseSpeaker(
     )
   ).rows;
   const clues = speakerClues(doc, row.raw_label, participantId, row.attendance ?? []);
+  const companions = companionHints(doc, row.raw_label);
+  const companionOnly = (name: string, cited: Quote[]) => companions.some(c => key(c.name) === key(name)) &&
+    !cited.some(q => q.meetingId === meetingId && q.text.includes(name) &&
+      !companions.some(c => key(c.name) === key(name) && c.line === q.line));
   const attendanceIds = new Set(clues.map((c) => c.personId).filter(Boolean));
   const quotes = collectQuotes(
     meetingId,
@@ -228,6 +233,7 @@ export async function adviseSpeaker(
         (q) => q.target && names(person).some((n) => q.text.includes('我是' + n) || q.text.includes('我叫' + n)),
       );
       const sources = cited.filter((q) => !q.target && supports(q, person));
+      if (!self && names(person).some(n => companionOnly(n, cited))) return [];
       if (!self && !sources.length && !attendanceIds.has(person.id)) return [];
       const handoff = sources.some(
         (q) =>
@@ -273,6 +279,7 @@ export async function adviseSpeaker(
       if ((!name && !role) || cited.some((q) => !q) || !cited.some((q) => q.target)) return [];
       if (name) {
         if (/说话人|发言人|会议室|洽谈室|视频中|speaker\s*\d/i.test(name)) return [];
+        if (companionOnly(name, cited)) return [];
         if (pool.some((p) => seen.has(p.id) && names(p).includes(name))) return [];
         // 模型自拟的姓名须在正文逐字出现。服务端点名规则已核对账号、简称与应答。
         if (

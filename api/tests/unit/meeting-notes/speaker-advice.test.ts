@@ -553,3 +553,11 @@ it('全名提问与紧邻作答复用了同一动词，排除转述和第三人�
   expect(find('陈晓宁那边问了吗？', '他昨天问了，我不清楚。')).toEqual([]);
   expect(find('你知道陈晓宁问了吗？', '我刚问了供应商。')).toEqual([]);
 });
+
+it('模型不能把共同在场者的原话单独用作声道归属证据', async () => {
+  const text = '说话人2(00:01:01): 我跟那个小林在一块了。';
+  const f = setup(text);
+  f.propose.mockResolvedValue(JSON.stringify({items:[],leads:[{name:'小林', refs:[1],reason:'原话出现称呼',caveat:'同场'}]}));
+  const r = await f.run({...input,sourceVersion:sourceHash(text)});
+  expect(r.leads.map(l => l.name)).not.toContain('小林');
+});

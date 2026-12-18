@@ -1551,6 +1551,7 @@ export interface ParticipantReviewCandidate {
 }
 
 export interface ParticipantReview {
+  companions?: { name: string; time?: string; line: number; text: string }[];
   sourceObservation?: boolean;
   canLearnAlias?: boolean;
   sourceVersion?: string;
