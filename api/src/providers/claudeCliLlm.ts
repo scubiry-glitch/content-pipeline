@@ -1,4 +1,5 @@
-import { withModelSlot } from '../kernel/operations/accountSlots.js';
+import { withBellaModelSlot } from '../kernel/operations/accountSlots.js';
+import { bellaClaudeWrapper } from '../config/modelSlots.js';
 // claude CLI（`claude -p`）作为普通 LLM provider —— 给 staged 等多次调用的流水线用
 //
 // 为什么：2026-12-07 实测 claude CLI（OAuth 直连 Anthropic）的 prompt cache 可靠，但只在缓存断点处命中：
@@ -181,7 +182,7 @@ export class ClaudeCliLLMProvider extends LLMProvider {
     model: string,
     prompt: string,
     params: GenerationParams | undefined,
-  ): Promise<{ res: ClaudeCliExecResult; j: any | null }> {
+  ): Promise<{ res: ClaudeCliExecResult; j: any | null; pooled: boolean }> {
     const prefix = params?.cachePrefix;
     const usePrefix = !!prefix && prompt.startsWith(prefix);
     const system = [params?.systemPrompt ?? '', usePrefix ? prefix! : ''].filter(Boolean).join('\n\n');
@@ -197,9 +198,25 @@ export class ClaudeCliLLMProvider extends LLMProvider {
         args.push('--system-prompt-file', f);
       }
       const timeout = Number(process.env.MN_STAGED_CLAUDE_TIMEOUT_MS ?? 600_000);
-      const output = await withModelSlot(() => this.exec(process.env.CLAUDE_CLI_BIN?.trim() || 'claude', args, stdin || ' ', oauthEnv(), timeout));
-      const res = typeof output === 'string' ? { code: 0, stdout: output, stderr: '' } : output;
-      return { res, j: this.parseResult(res.stdout) };
+      const wrapper = bellaClaudeWrapper();
+      return await withBellaModelSlot(wrapper ? 'bella' : 'claude', model, async credential => {
+        const env = oauthEnv();
+        delete env.MN_BELLA_SLOT_TOKEN;
+        const bin = credential && wrapper ? wrapper : (process.env.CLAUDE_CLI_BIN?.trim() || 'claude');
+        if (credential && wrapper) env.MN_BELLA_SLOT_TOKEN = credential.token;
+        let output: Awaited<ReturnType<ClaudeCliExec>>;
+        try { output = await this.exec(bin, args, stdin || ' ', env, timeout); }
+        catch (error) {
+          if (!credential) throw error;
+          throw Error('Claude Bella process failed or timed out');
+        }
+        const res = typeof output === 'string' ? { code: 0, stdout: output, stderr: '' } : output;
+        return { res, j: this.parseResult(res.stdout), pooled: !!credential };
+      }, ({ res, j }) => {
+        const surf = this.errorSurface(res.code, res.stderr, j);
+        return !!detectGatewayStatus(surf) || /"code"\s*:\s*"?1302\b/.test(surf)
+          || (res.code === 0 && !j?.is_error && !j?.result?.trim?.());
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -224,14 +241,14 @@ export class ClaudeCliLLMProvider extends LLMProvider {
     prompt: string,
     params: GenerationParams | undefined,
   ) {
-    const { res, j } = await this.callOnce(model, prompt, params);
+    const { res, j, pooled } = await this.callOnce(model, prompt, params);
     const surf = this.errorSurface(res.code, res.stderr, j);
     const status = detectGatewayStatus(surf);
     const gateway = status ? ` (HTTP ${status})` : '';
     // 失败判定（结构化）：非零退出 / is_error / 空 result
     if (res.code !== 0) {
       return { ok: false as const, model, res, j, surf,
-        error: new Error(`claude CLI exit ${res.code}${gateway}${stderrTail(res.stderr)}`) };
+        error: new Error(`claude CLI exit ${res.code}${gateway}${pooled ? '' : stderrTail(res.stderr)}`) };
     }
     if (j && (j.is_error || (typeof j.subtype === 'string' && j.subtype.startsWith('error_')))) {
       const reason = gateway || (/rate[ _]limit/i.test(surf) ? ' (rate limited)' : '');

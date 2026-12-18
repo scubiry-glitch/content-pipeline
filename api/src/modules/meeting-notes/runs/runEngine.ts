@@ -1,4 +1,5 @@
 import { meetingRoute } from '../../../kernel/operations/dispatchPolicy.js';
+import { withMeetingWorkspace } from '../../../kernel/operations/accountSlots.js';
 import { meetingTarget, beijing } from '../../../kernel/operations/dispatch.js';
 // runs/runEngine.ts — Run 编排
 //
@@ -2155,14 +2156,14 @@ export class RunEngine {
         // 下面成功/失败两个 finalize 都把 counter 写进 cost_tokens。此前漏包，staged run 几乎全是 0
         // （ADR-007 G4.3 缺口 C1，见 03-architecture/llm-cost-observability.md）。
         const stagedMeetingId = payload.meetingId;
-        await llmUsageStorage.run(counter, () => runStagedMode(this.deps, {
+        await withMeetingWorkspace(runWorkspaceId, () => llmUsageStorage.run(counter, () => runStagedMode(this.deps, {
           runId: payload.runId,
           meetingId: stagedMeetingId,
           writeStep: (step, ratio, label) => writeStep(step, ratio, label),
           strategySpec: payload.strategySpec ?? null,
           personaByAxis: expertPersonaByAxis,
           wikiRoot: resolveWikiRoot({ workspaceSlug: runWikiSlug }),
-        }));
+        })));
       } else {
       // ─── 默认 multi-axis 模式 ──────────────────────────────
       // Wrap the entire run in two nested AsyncLocalStorage:

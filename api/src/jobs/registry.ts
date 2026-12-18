@@ -13,7 +13,6 @@
  *   - stagger：本任务启用后等 STARTUP_TASK_STAGGER_MS 再启动下一个（失败也等，同原写法）
  * 新增定时任务：在这里加一项，不要再往 server.ts 写 `if (workerOnly)`。
  */
-import { registerAccountSlots } from '../kernel/operations/accountSlots.js';
 import { createDispatch, type Dispatch, type Feature } from '../kernel/operations/dispatch.js';
 import { attendanceWorkerEnabled } from '../config/attendance.js';
 import { momentWorkerEnabled } from '../config/momentWorker.js';
@@ -403,10 +402,6 @@ export async function startJobs(role: ProcessRole, phase: JobDef['phase'], ctx: 
   const log = opts.log ?? console;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const started: string[] = [];
-  if (!opts.jobs && env.MN_MODEL_ACCOUNT && phase === 'schedulers') {
-    registerAccountSlots(ctx.createPool() as Parameters<typeof registerAccountSlots>[0],
-      env.MN_MODEL_ACCOUNT.trim(), Number(env.MN_MODEL_ACCOUNT_LIMIT ?? 2));
-  }
   const list = opts.jobs ? opts.jobs.filter((j) => j.runsIn.includes(role) && j.phase === phase) : jobsFor(role, phase);
   for (const job of list) {
     const on = job.enabled ? job.enabled(env) : true;

@@ -6,6 +6,8 @@ import { withBootLockTimeout } from './db/bootDdl.js';
 import { checkStartupConfig, logStartupConfig } from './config/startupCheck.js';
 import { resolveWorkerDiagnosticsPort } from './config/workerDiagnosticsPort.js';
 import { roleFromEnv, startJobs, type JobContext } from './jobs/registry.js';
+import { modelSlotSettings } from './config/modelSlots.js';
+import { registerAccountSlots } from './kernel/operations/accountSlots.js';
 import { withWorkspaceTx } from './kernel/workspace/index.js';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -291,6 +293,9 @@ async function main() {
   // 共享 event bus — meeting-notes publish, CEO subscribe (g1 auto-enqueue 等跨模块联动)
   // mn.relation.changed / meeting.analyzed 经 kernel_outbox 投递，CEO 的 L4 dirty 订阅才收得到（ADR-006 P6.8）
   const sharedEventBus = createMeetingNotesEventBus();
+  // The engine can resume queued runs immediately, before schedulers start.
+  const slots = modelSlotSettings();
+  if (slots) registerAccountSlots(createPool(), slots.account, slots.limit, slots.vault);
   const meetingNotesEngine = createMeetingNotesEngine(
     createMeetingNotesDeps({
       db: mnDbAdapter,

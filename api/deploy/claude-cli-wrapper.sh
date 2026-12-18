@@ -30,8 +30,10 @@ except Exception:
 PYEOF
 }
 
+SLOT_TOKEN="${MN_BELLA_SLOT_TOKEN:-}"
+unset MN_BELLA_SLOT_TOKEN
 BASE_URL="$(read_settings_env ANTHROPIC_BASE_URL)"
-TOKEN="$(read_settings_env ANTHROPIC_AUTH_TOKEN)"
+TOKEN="${SLOT_TOKEN:-$(read_settings_env ANTHROPIC_AUTH_TOKEN)}"
 [ -n "$BASE_URL" ] || { echo "[claude-cli-wrapper] FATAL: settings.json 缺 ANTHROPIC_BASE_URL（bella 网关）" >&2; exit 3; }
 case "$BASE_URL" in
   "$REQUIRED_BASE_PREFIX"|"$REQUIRED_BASE_PREFIX/"*|"$REQUIRED_BASE_PREFIX:443"|"$REQUIRED_BASE_PREFIX:443/"*) ;;
@@ -50,6 +52,12 @@ for a in "$@"; do
   prev="$a"
 done
 MODEL="${MODEL:-${MN_STAGED_CLAUDE_MODEL:-}}"
+if [ -n "$SLOT_TOKEN" ]; then
+  case "$MODEL" in
+    glm-5.3-flash|GLM-5.3-Flash) ;;
+    *) echo "[claude-cli-wrapper] pooled account model denied" >&2; exit 4 ;;
+  esac
+fi
 case "$MODEL" in
   glm-5.3-flash|GLM-5.3-Flash|deepseek-v4.1-flash) ;;
   *) echo "[claude-cli-wrapper] FATAL: 目标模型不符（got: ${MODEL:-<missing>}，要求 glm-5.3-flash 或归档降级 deepseek-v4.1-flash）" >&2; exit 4 ;;

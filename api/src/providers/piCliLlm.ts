@@ -1,4 +1,5 @@
-import { withModelSlot } from '../kernel/operations/accountSlots.js';
+import { withBellaModelSlot } from '../kernel/operations/accountSlots.js';
+import { piBellaEnv } from './piBellaEnv.js';
 // pi CLI（`pi -p`）作为普通 LLM provider —— staged 的 LLM 引擎（MN_STAGED_LLM=pi-cli）
 //
 // 为什么：2026-12-15 用户决策——本机跑的会议分析优先用 pi（bella / GLM-5.3-Flash，与 API 主通道
@@ -53,15 +54,22 @@ const ISOLATION_FLAGS = [
 
 const defaultExec: PiCliExec = (bin, args, stdin, env, timeoutMs) =>
   new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const cwd = env.MN_PI_BELLA_TOKEN ? env.PI_CODING_AGENT_DIR : undefined;
+    const child = spawn(bin, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`pi CLI timeout ${timeoutMs}ms`)); }, timeoutMs);
+    let timedOut = false;
+    let stdinFailed = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    // An early provider failure can close stdin during a large write. Keep the slot until close.
+    child.stdin.on('error', () => { stdinFailed = true; });
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
     child.on('error', (e) => { clearTimeout(timer); reject(e); });
     child.on('close', (code) => {
       clearTimeout(timer);
+      if (timedOut) return reject(new Error(`pi CLI timeout ${timeoutMs}ms`));
+      if (stdinFailed && code === 0) return reject(new Error('pi CLI stdin failed'));
       // 非 0 退出也不再 reject：由 generate() 统一解析（429/529 识别需要 stderr/stdout 尾部）
       resolve({ code, stdout: out, stderr: err });
     });
@@ -163,7 +171,7 @@ export class PiCliLLMProvider extends LLMProvider {
     model: string,
     prompt: string,
     params: GenerationParams | undefined,
-  ): Promise<{ res: ClaudeCliExecResult; j: PiEvents | null }> {
+  ): Promise<{ res: ClaudeCliExecResult; j: PiEvents | null; pooled: boolean }> {
     const prefix = params?.cachePrefix;
     const usePrefix = !!prefix && prompt.startsWith(prefix);
     const system = [params?.systemPrompt ?? '', usePrefix ? prefix! : ''].filter(Boolean).join('\n\n');
@@ -171,21 +179,36 @@ export class PiCliLLMProvider extends LLMProvider {
 
     const dir = mkdtempSync(join(tmpdir(), 'mn-pi-cli-'));
     try {
+      const provider = this.piProvider();
       const args = ['-p', '--mode', 'json', ...ISOLATION_FLAGS,
         // 默认不传 --thinking：实测 glm-5.3-flash 在 pi 下 --thinking off 会返回空正文；
         // MN_STAGED_PI_THINKING 显式设置时才透传（off/minimal/low/...）
         ...(piCliThinking() ? ['--thinking', piCliThinking()!] : []),
-        '--provider', this.piProvider(), '--model', model];
+        '--provider', provider, '--model', model];
       if (system) {
         const f = join(dir, 'system.txt');
         writeFileSync(f, system);
         args.push('--append-system-prompt', f);
       }
       const timeout = piCliTimeoutMs();
-      const output = withModelSlot(() => this.exec(piCliBin(), args, stdin || ' ', piCliChildEnv(), timeout));
-      return Promise.resolve(output).then((o) => {
+      return withBellaModelSlot(provider, model, async credential => {
+        const env = credential ? piBellaEnv(dir, model, credential.token, credential.baseUrl) : piCliChildEnv();
+        let o: Awaited<ReturnType<PiCliExec>>;
+        try {
+          o = await this.exec(piCliBin(), args, stdin || ' ', env, timeout);
+        } catch (error) {
+          if (!credential) throw error;
+          if (!String((error as Error)?.message).startsWith('pi CLI timeout')) throw new Error('pi CLI process failed');
+          // A timeout follows the single empty-response retry, never a batch model switch.
+          o = { code: null, stdout: '', stderr: '' };
+        }
         const res = typeof o === 'string' ? { code: 0, stdout: o, stderr: '' } : o;
-        return { res, j: parsePiEvents(res.stdout) };
+        return { res, j: parsePiEvents(res.stdout), pooled: !!credential };
+      }, ({ res, j }) => {
+        if (res.code === 0 && j?.text?.trim() && !j.failed && !j.aborted) return false;
+        const surf = this.errorSurface(res.code, res.stderr, res.stdout, j);
+        return !!detectGatewayStatus(surf) || quotaCode.test(surf) || surf.includes('account_quota')
+          || (!surf.trim() && !j?.failed && !j?.text?.trim());
       }).finally(() => rmSync(dir, { recursive: true, force: true }));
     } catch (e) {
       rmSync(dir, { recursive: true, force: true });
@@ -220,13 +243,16 @@ export class PiCliLLMProvider extends LLMProvider {
   }
 
   private async attemptOnce(model: string, prompt: string, params: GenerationParams | undefined) {
-    const { res, j } = await withPiSlot(() => this.callOnce(model, prompt, params));
+    const { res, j, pooled } = await withPiSlot(() => this.callOnce(model, prompt, params));
     const surf = this.errorSurface(res.code, res.stderr, res.stdout, j);
     const gw = detectGatewayStatus(surf);
     const gateway = gw ? ` (HTTP ${gw})` : '';
+    if (pooled && res.code === null) {
+      return { ok: false as const, model, j, surf, error: new Error('pi CLI 中断或超时') };
+    }
     if (res.code !== 0) {
       return { ok: false as const, model, j, surf,
-        error: new Error(`pi CLI exit ${res.code}${gateway}${stderrTail(res.stderr)}`) };
+        error: new Error(`pi CLI exit ${res.code}${gateway}${pooled ? '' : stderrTail(res.stderr)}`) };
     }
     if (j?.aborted) {
       return { ok: false as const, model, j, surf,

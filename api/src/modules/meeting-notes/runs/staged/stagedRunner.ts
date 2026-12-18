@@ -36,6 +36,7 @@ import { snapshotFactWork } from './stageFactWork.js';
 import { runStage3, type Stage3Result } from './stage3.js';
 import { stage3BranchesFromEnv, stage3WarmupFromEnv, stage3WarmupDelayFromEnv } from './prompts/interpret.js';
 import { stagedLlmProviderFromEnv, withProviderOverride } from './stagedLlm.js';
+import { assertMeetingWorkspace } from '../../../../kernel/operations/accountSlots.js';
 import { splitDecorators } from '../../axes/decoratorStack.js';
 import { observeIdentitySource } from '../../review/observeIdentitySource.js';
 import { emitRelationChanged, emitMeetingAnalyzed } from '../../l3/propagation.js';
@@ -123,6 +124,7 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
   // ── Stage 0 ──────────────────────────────────────────────
   await ctx.writeStep('ingest', 0.1, 'staged · Stage 0 准备上下文');
   const { asset, roster, stage0 } = await prepareStagedInput(deps, ctx.meetingId);
+  assertMeetingWorkspace(asset.workspace_id);
   const sourceHash = createHash('sha256').update(asset.content).digest('hex');
 
   await mergeStagedMetadata(deps, ctx.runId, {
