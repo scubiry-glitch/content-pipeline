@@ -1,0 +1,151 @@
+import type { StageEndpoint, StageRelation } from '../../content-library/index.js';
+import type { restoreFactWork } from '../runs/staged/stageFactWork.js';
+import type { DeliveryPolicy, DeliveryScope } from './deliveryGrowth.js';
+import type { Participation } from './deliveryScopes.js';
+
+const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
+const compact = (s: string) => norm(s).replace(/\s+/g, '');
+
+export function verifiedParticipant(
+  f: ReturnType<typeof restoreFactWork>[number],
+  runId: string | undefined,
+  relations: StageRelation[],
+  endpoints: StageEndpoint[],
+): Participation | undefined {
+  if (!f.participant || !runId) return;
+  // The signed activity fixes the original fact and utterance. Only its
+  // subject endpoint can identify the institution. A stale link is not
+  // equivalent to a historical fact with no identity.
+  const source = relations.filter(
+    (x) =>
+      x.workspaceId === f.workspace &&
+      x.meetingId === f.meeting &&
+      x.runId === runId &&
+      'stage.fact:' + x.id === f.key,
+  );
+  if (source.length !== 1) return;
+  const [fact] = source;
+  const entity = fact.subjectEntityId;
+  if (entity != null) {
+    const subjects = endpoints.filter(
+      (e) =>
+        e.workspaceId === f.workspace &&
+        e.meetingId === f.meeting &&
+        e.id === fact.id &&
+        e.side === 'subject',
+    );
+    if (subjects.length !== 1) return;
+    const [e] = subjects;
+    if (
+      !entity ||
+      e.entity !== entity ||
+      !['company', 'organization'].includes(e.entityType) ||
+      e.name !== f.participant ||
+      e.quote !== f.quote ||
+      e.createdAt !== fact.createdAt ||
+      e.turns?.length !== 1 ||
+      e.turns[0] !== f.turn
+    )
+      return;
+  }
+
+  return {
+    ...(entity ? { entity } : {}),
+    workspace: f.workspace,
+    meeting: f.meeting,
+    at: f.at,
+    key: f.key,
+    quote: f.quote,
+    name: f.participant,
+    matter: f.deliverable,
+  };
+}
+
+type Identity = Pick<Participation, 'name' | 'entity'>;
+
+// Only a confirmed alias and the same stored entity together can redirect
+// participation after a rename. The registry does not date alias approval.
+function resolve<T extends Identity>(a: T, scopes: DeliveryScope[], policy: DeliveryPolicy) {
+  const key = norm(a.name);
+  const named = scopes.filter((s) => norm(s.name) === key);
+  const claims = policy.reservations.filter((r) => norm(r.name) === key);
+  if (named.length || !claims.length || !a.entity || policy.cutoff) return a;
+  const owner = claims[0].owner;
+  if (
+    !owner ||
+    !claims.some((r) => r.alias) ||
+    claims.some((r) => r.person || r.future || r.owner !== owner || r.role !== 'client')
+  )
+    return;
+  const target = scopes.find((s) => s.id === owner);
+  if (
+    !target ||
+    target.kind !== 'client' ||
+    target.status !== 'active' ||
+    (target.ownerEntity !== a.entity && target.entityId !== a.entity)
+  )
+    return;
+  return { ...a, name: target.name };
+}
+
+// An activity is evidence for participation only. A separate owner claim
+// can veto an ambiguous identity but cannot supply the second activity.
+export function pairedParticipants(
+  rows: Participation[],
+  institutions: { name: string; entity: string }[],
+  scopes: DeliveryScope[],
+  policy: DeliveryPolicy,
+  families: ReadonlyMap<string, string>,
+  allowed: (a: Participation) => boolean,
+) {
+  if (!rows.length) return [];
+  // Preserve conflicts under the original name even if one claimant can
+  // follow a confirmed alias to a different display name.
+  const raw = [...institutions, ...rows];
+  const resolved = rows.map((a) => resolve(a, scopes, policy));
+  const identities = raw.map((a) => resolve(a, scopes, policy) ?? a);
+  const groups = new Map<string, Participation[]>();
+  for (const [i, a] of resolved.entries()) {
+    if (!a) continue;
+    if (raw.some((b) => b.entity && b.entity !== a.entity && norm(b.name) === norm(rows[i].name))) continue;
+    const name = norm(a.name);
+    if (
+      identities.some(
+        (b) =>
+          b.entity &&
+          ((norm(b.name) === name && b.entity !== a.entity) ||
+            (b.entity === a.entity && norm(b.name) !== name)),
+      )
+    )
+      continue;
+    const scope = scopes.find((s) => norm(s.name) === name);
+    if (
+      scope &&
+      (scope.parentId ||
+        (scope.entityId && scope.entityId !== a.entity) ||
+        scopes.some((s) => s.parentId === scope.id))
+    )
+      continue;
+    if (!allowed(a) || !families.has(a.meeting)) continue;
+    const peers = groups.get(name) ?? [];
+    peers.push(a);
+    groups.set(name, peers);
+  }
+  const out: Participation[] = [];
+  for (const peers of groups.values()) {
+    for (const a of peers) {
+      if (
+        peers.some(
+          (b) =>
+            a.entity === b.entity &&
+            a.key !== b.key &&
+            families.get(a.meeting) !== families.get(b.meeting) &&
+            compact(a.quote) !== compact(b.quote) &&
+            compact(a.matter) !== compact(b.matter),
+        )
+      )
+        out.push(a);
+    }
+  }
+  return out;
+}

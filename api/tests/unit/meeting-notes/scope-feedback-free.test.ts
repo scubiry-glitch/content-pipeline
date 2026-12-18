@@ -421,11 +421,17 @@ it('finds a spoken party from another meeting before checking the target Stage s
   expect(result.first.gaps?.voices?.self).toEqual(result.first.gaps?.voices?.exchange);
   expect(result.first.earliest.covered).toBe(2);
   expect(JSON.stringify(result)).not.toMatch(/张三|李四|青禾|company-id|测绘/);
-  evidence.facts[1].runId = 'withdrawn';
   x.catalog[2].createdAt = '4';
+  expect((await replay()).first.gaps?.voices?.exchange).toMatchObject({
+    confirmedSubject: 1,
+    confirmedMissing: 1,
+    missing: 1,
+  });
+  evidence.facts[1].runId = 'withdrawn';
   expect((await replay()).first.gaps?.voices?.exchange).toMatchObject({
     links: 1,
     confirmedSubject: 0,
+    confirmedMissing: 0,
     missing: 1,
     hit: 0,
   });

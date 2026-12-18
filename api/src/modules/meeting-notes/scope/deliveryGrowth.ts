@@ -1,3 +1,4 @@
+import { pairedParticipants } from './pairedParticipants.js';
 import { commissionProjects } from './commissionProject.js';
 import { focusedCompanies } from './companyEvidence.js';
 import { corroboratedSeries, specificCompany } from './organizationSeries.js';
@@ -286,23 +287,9 @@ export function deliveryGrowth(
   for (const { role, peers } of byRole.values()) {
     for (const p of peers) if (peers.some((q) => independent(p, q))) add(p.meeting, role, roleName(p, role)!);
   }
-  // Require two independently sourced activities even for an existing scope.
-  const activities = new Map<string, typeof participants>();
-  for (const a of participants) {
-    const key = norm(a.name);
-    if (!allowed(a.meeting, 'owner', a.name)) continue;
-    if (scopes.some((s) => norm(s.name) === key && (s.parentId || s.entityId))) continue;
-    const peers = activities.get(key) ?? [];
-    peers.push(a);
-    activities.set(key, peers);
-  }
-  for (const peers of activities.values()) {
-    for (const a of peers) {
-      if (peers.some((b) =>
-        a.key !== b.key && families.get(a.meeting) !== families.get(b.meeting) &&
-        compact(a.quote) !== compact(b.quote) && compact(a.matter) !== compact(b.matter),
-      )) add(a.meeting, 'owner', a.name);
-    }
+  for (const a of pairedParticipants(participants, institutions, scopes, policy, families,
+    (p) => allowed(p.meeting, 'owner', p.name, p.entity))) {
+    add(a.meeting, 'owner', a.name, a.entity);
   }
   const names = new Map<string, Set<string>>();
   for (const a of institutions) {

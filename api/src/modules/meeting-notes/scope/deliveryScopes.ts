@@ -1,10 +1,11 @@
+import { verifiedParticipant } from './pairedParticipants.js';
 import { visibleActivityTurns } from './activityTurns.js';
 import { matchesAction } from '../runs/staged/actionVersion.js';
 import { companyEvidence, companyNames, type CompanyEvidence } from './companyEvidence.js';
 import { alignDeliveries, type LocatedDelivery } from './deliveryAlignment.js';
 import { organizationSeries, readSeriesActivity, type SeriesFact } from './organizationSeries.js';
 import { readOrganizationActions, type OrganizationAction } from './organizationActions.js';
-import type { StageRelation } from '../../content-library/index.js';
+import type { StageEndpoint, StageRelation } from '../../content-library/index.js';
 import { restoreFactWork } from '../runs/staged/stageFactWork.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
 import { eligibleSubject } from './scopeDiscovery.js';
@@ -83,6 +84,7 @@ export type DeliveryProof = {
 export type Participation = Pick<DeliveryProof, 'workspace' | 'meeting' | 'key' | 'at' | 'quote'> & {
   name: string;
   matter: string;
+  entity?: string;
 };
 export type DeliveryIndex = Map<
   string,
@@ -123,6 +125,7 @@ export function deliveryScopes(
   anchors: Awaited<ReturnType<typeof readActionAnchors>>,
   first: boolean,
   relations: StageRelation[] = [],
+  endpoints: StageEndpoint[] = [],
 ) {
   const result: DeliveryIndex = new Map();
   for (const d of docs) {
@@ -228,11 +231,8 @@ export function deliveryScopes(
     const participants: Participation[] = [];
     if (run.promptVersion === 'stage3@v10' || run.promptVersion === 'stage3@v11') {
       for (const f of facts) {
-        if (!f.participant) continue;
-        participants.push({
-          workspace: ws, meeting: d.id, at: run.at, key: f.key, quote: f.quote,
-          name: f.participant, matter: f.deliverable,
-        });
+        const participant = verifiedParticipant(f, run.runId, relations, endpoints);
+        if (participant) participants.push(participant);
       }
     }
     const row = alignDeliveries(
@@ -267,12 +267,13 @@ export async function readDeliveries(
   const owners = await readOrganizationActions(db, ws, selected);
   let series: SeriesFact[] = [];
   let company: CompanyEvidence[] = [];
+  let endpoints: StageEndpoint[] = [];
   if (selected.length >= 2) {
     const { readStageRelations, readStageEndpoints } = await import('../../content-library/index.js');
     const headings = new Map(
       selected.map((r) => [r.meeting, (r.title ?? '').normalize('NFKC').toLowerCase()]),
     );
-    const endpoints = await readStageEndpoints(db, ws, [...headings.keys()]);
+    endpoints = await readStageEndpoints(db, ws, [...headings.keys()]);
     const named = endpoints.filter(
       (e) =>
         e.side === 'subject' &&
@@ -342,6 +343,9 @@ export async function readDeliveries(
   const relations = roleIds.length
     ? await (await import('../../content-library/index.js')).readStageRelations(db, ws, roleIds)
     : [];
+  if (selected.length < 2 && relations.some((r) => r.subjectEntityId)) {
+    endpoints = await (await import('../../content-library/index.js')).readStageEndpoints(db, ws, roleIds);
+  }
   const facts = mandateIds.length ? await readProjectFacts(db, ws, mandateIds) : new Map();
   const bodies = ids.length
     ? await db.query(
@@ -365,6 +369,7 @@ export async function readDeliveries(
     await readActionAnchors(db, ws, mandateIds),
     first,
     relations,
+    endpoints,
   );
   for (const c of company) {
     const row = result.get(c.meeting) ?? { projects: [], clients: [] };

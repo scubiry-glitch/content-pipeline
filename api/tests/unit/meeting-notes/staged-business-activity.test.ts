@@ -1,3 +1,4 @@
+import type { StageEndpoint } from '../../../src/modules/content-library/index.js';
 import { it, expect } from 'vitest';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { parseStage3Output } from '../../../src/modules/meeting-notes/runs/staged/stage3.js';
@@ -43,6 +44,7 @@ function event(
   };
   const doc = { workspace, id, text: quote, when: id + '0', nodes: [] };
   const fact = {
+    subjectEntityId: null as string | null,
     workspaceId: workspace,
     meetingId: id,
     runId: ctx.runId,
@@ -58,7 +60,22 @@ function event(
   return { run, doc, fact, meeting };
 }
 type Event = ReturnType<typeof event>;
-function index(rows: Event[], first = true) {
+function endpoints(rows: Event[]): StageEndpoint[] {
+  return rows.flatMap(({ fact: f }) =>
+    f.subjectEntityId
+      ? [
+          {
+            ...f,
+            entity: f.subjectEntityId,
+            name: f.subject,
+            side: 'subject' as const,
+            entityType: 'company' as const,
+          },
+        ]
+      : [],
+  );
+}
+function index(rows: Event[], first = true, subjects = endpoints(rows)) {
   return deliveryScopes(
     workspace,
     rows.map((x) => x.doc),
@@ -66,12 +83,14 @@ function index(rows: Event[], first = true) {
     [],
     first,
     rows.map((x) => x.fact),
+    subjects,
   );
 }
 function tags(
   rows: Event[],
   p: NonNullable<Parameters<typeof planTags>[7]> = policy,
   scopes: Parameters<typeof planTags>[2] = [],
+  subjects = endpoints(rows),
 ) {
   return planTags(
     rows.map((x) => x.meeting),
@@ -80,7 +99,7 @@ function tags(
     [],
     new Map(),
     undefined,
-    index(rows),
+    index(rows, true, subjects),
     p,
   );
 }
@@ -101,7 +120,7 @@ it('identifies recurring participation without inventing a delivery or project',
   expect(tags([a, event('2', '巡演1期', name + '确认了巡演1期！')])).toEqual([]);
 });
 it('uses only available evidence on arrival, and later backfills the first meeting', () => {
-  const rows = [event('1'), event('2')];
+  const rows = [identified('1'), identified('2')];
   const run = () => {
     const proposals = { first: [] as Proposal[], back: [] as Proposal[] };
     arrivalCatalog(
@@ -307,4 +326,69 @@ it('keeps an anchored clause as participation through both arrival and backfill'
     expect(index(rows, first).get('1')).toMatchObject({ proofs: [], participants: [{ name }] });
   }
   expect(tags(rows)).toMatchObject([{ kind: 'client', name, meetings: ['1', '2'] }]);
+});
+
+const identified = (id: string, entity = 'org') => {
+  const row = event(id);
+  row.fact.subjectEntityId = entity;
+  return row;
+};
+const savedParty = {
+  id: 'd',
+  name,
+  kind: 'client' as const,
+  status: 'active',
+  deliveryOrigin: true,
+  ownerEntity: 'org',
+};
+it('pins a new activity group to its verified subject and reuses only the same unambiguous party', () => {
+  const rows = [identified('1'), identified('2')];
+  expect(tags(rows)).toMatchObject([{ kind: 'client', name, ownerEntity: 'org', meetings: ['1', '2'] }]);
+  expect(tags(rows, policy, [savedParty])).toMatchObject([{ id: 'd', meetings: ['1', '2'] }]);
+  expect(
+    tags(rows, policy, [{ ...savedParty, deliveryOrigin: false, ownerEntity: undefined, entityId: 'org' }]),
+  ).toMatchObject([{ id: 'd' }]);
+  expect(tags(rows, policy, [{ ...savedParty, ownerEntity: 'other' }])).toEqual([]);
+  expect(
+    tags(rows, policy, [savedParty, { ...savedParty, id: 'branch', name: '分支', parentId: 'd' }]),
+  ).toEqual([]);
+  expect(tags(rows, { ...policy, deny: new Set(['2:d']) }, [savedParty])).toEqual([]);
+  expect(tags(rows, { ...policy, cutoff: '21' })).toEqual([]);
+  expect(tags(rows, { ...policy, families: new Map([['2', '1']]) })).toEqual([]);
+  expect(tags([rows[0], event('2')])).toEqual([]);
+  expect(tags([...rows, identified('3', 'other')])).toEqual([]);
+  expect(tags([rows[0], identified('2', 'other')])).toEqual([]);
+});
+it('requires the exact local subject endpoint and never downgrades broken identities to name-only evidence', () => {
+  const rows = [identified('1'), identified('2')],
+    [a, b] = endpoints(rows);
+  for (const patch of [
+    { workspaceId: 'foreign' },
+    { entity: 'other' },
+    { meetingId: '2' },
+    { turns: [2] },
+    { quote: 'wrong' },
+    { createdAt: '12' },
+    { entityType: 'project' as const },
+    { side: 'object' as const },
+    { name: '其他' },
+  ]) {
+    expect(tags(rows, policy, [], [{ ...a, ...patch }, b])).toEqual([]);
+  }
+  expect(tags(rows, policy, [], [])).toEqual([]);
+  expect(tags(rows, policy, [], [a, a, b])).toEqual([]);
+});
+it('uses a verified alias only on backfill with a unique matching entity and respects its exclusions', () => {
+  const rows = [identified('1'), identified('2')];
+  const renamed = { ...savedParty, name: '青禾艺术剧社' };
+  const alias = { name, owner: renamed.id, role: 'client', alias: true };
+  const p = { ...policy, reservations: [alias] };
+  expect(tags(rows, p, [renamed])).toMatchObject([{ id: 'd', name: renamed.name, meetings: ['1', '2'] }]);
+  expect(tags([...rows, identified('3', 'other')], p, [renamed])).toEqual([]);
+  expect(tags(rows, { ...p, cutoff: '99' }, [renamed])).toEqual([]);
+  expect(tags(rows, { ...p, deny: new Set(['1:d']) }, [renamed])).toEqual([]);
+  expect(tags(rows, p, [{ ...renamed, ownerEntity: 'other' }])).toEqual([]);
+  expect(tags(rows, p, [{ ...renamed, ownerEntity: undefined }])).toEqual([]);
+  expect(tags(rows, { ...p, reservations: [{ ...alias, alias: false }] }, [renamed])).toEqual([]);
+  expect(tags(rows, { ...p, reservations: [alias, { ...alias, owner: 'other' }] }, [renamed])).toEqual([]);
 });

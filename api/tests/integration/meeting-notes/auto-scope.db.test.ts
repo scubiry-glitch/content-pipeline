@@ -63,6 +63,9 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     await insert(randomUUID(), other);
     expect((await reconcileTags(db, w)).added).toBe(0);
     await insert(b, w);
+    // Two copies must not create an automatic group. Only a separate meeting can.
+    expect((await reconcileTags(db, w)).added).toBe(0);
+    await db.query("UPDATE assets SET content=content||'。复核次月运输计划。' WHERE workspace_id=$1 AND id=$2", [w,b]);
     expect((await reconcileTags(db, w)).added).toBe(6);
     expect((await reconcileTags(db, w)).changes).toBe(0);
     const project = (await db.query("SELECT id FROM mn_scopes WHERE workspace_id=$1 AND kind='project'", [w]))
@@ -356,6 +359,12 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       (await db.query('SELECT * FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id=$2', [w, meeting]))
         .rowCount;
     await reconcileTags(db, w);
+    // The original client witness was manually excluded and the other is
+    // deleted. The lone mandate can corroborate the project only.
+    expect((await db.query('SELECT scope_id FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id=$2',
+      [w,meeting])).rows).toEqual([{ scope_id: project }]);
+    await db.query('UPDATE assets SET is_deleted=false WHERE workspace_id=$1 AND id=$2', [w,b]);
+    await reconcileTags(db,w);
     expect(await countTags()).toBe(2);
     expect((await reconcileTags(db, w)).changes).toBe(0);
     await db.query('UPDATE mn_commitments SET retracted_at=now() WHERE workspace_id=$1 AND id=$2', [w, node]);
@@ -680,6 +689,9 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect(await countRoles()).toBe(0);
     // A first-analysis participation fact does not need a delivery or a nightly extraction.
     const participants = [randomUUID(), randomUUID()];
+    const troupe = randomUUID(), namesake = randomUUID();
+    await db.query("INSERT INTO content_entities VALUES($1,'organization','青禾剧社','{}'),($2,'company','青禾剧社','{}')",
+      [troupe,namesake]);
     const linkedParticipants = async () => (await db.query(
       `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
        WHERE m.workspace_id=$1 AND s.name='青禾剧社' AND s.kind='client' AND m.meeting_id=ANY($2::uuid[])`,
@@ -688,7 +700,7 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     for (const [i,meeting] of participants.entries()) {
       const runId = randomUUID(), subject = '青禾剧社', matter = ['巡演档期','乐队预算'][i];
       const quote = subject+'确认了'+matter+'。';
-      const fact = {subject,predicate:'确认',object:matter,quote,anchorTurns:[1],confidence:1};
+      const fact = {subject,subjectEntityId:troupe,predicate:'确认',object:matter,quote,anchorTurns:[1],confidence:1};
       const factWork = snapshotFactWork({workspace:w, meeting, runId}, buildStage0({content:quote}), [{
         ...fact,subject:{name:subject,refId:null},activity:{cue:'确认',matter},
       }]);
@@ -704,6 +716,32 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       expect(await linkedParticipants()).toBe(i===0?0:2);
     }
     expect((await reconcileTags(db,w)).changes).toBe(0);
+    const troupeGroup = (await db.query(
+      "SELECT id,metadata->>'ownerEntity' AS owner FROM mn_scopes WHERE workspace_id=$1 AND name='青禾剧社'", [w],
+    )).rows;
+    expect(troupeGroup).toEqual([{id:troupeGroup[0].id,owner:troupe}]);
+    for (const entity of [namesake, troupe]) {
+      await db.query(`UPDATE content_facts SET context=jsonb_set(context,'{subjectEntityId}',to_jsonb($2::text))
+        WHERE asset_id=$1 AND EXISTS (SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$3)`,
+        [participants[1],entity,w]);
+      await reconcileTags(db,w);
+      expect(await linkedParticipants()).toBe(entity === troupe ? 2 : 0);
+    }
+    await db.query('SAVEPOINT rename_party');
+    const directory = randomUUID(), groupId = troupeGroup[0].id;
+    await db.query("UPDATE mn_scopes SET name='青禾艺术剧社' WHERE workspace_id=$1 AND id=$2", [w,groupId]);
+    await db.query(`INSERT INTO kernel_registry_entries(id,workspace_id,name,state,kind,role,external_key)
+      VALUES($1,$2,'青禾艺术剧社','confirmed','scope','client',$3)`,[directory,w,'mn_scope:'+groupId]);
+    const byGroup = async () => (await db.query(
+      'SELECT meeting_id FROM mn_scope_members WHERE workspace_id=$1 AND scope_id=$2',[w,groupId])).rowCount;
+    await reconcileTags(db,w);
+    expect(await byGroup()).toBe(0);
+    await db.query("INSERT INTO kernel_registry_aliases VALUES($1,$2,'青禾剧社')", [directory,w]);
+    await reconcileTags(db,w);
+    expect(await byGroup()).toBe(2);
+    expect((await reconcileTags(db,w)).changes).toBe(0);
+    expect((await db.query("SELECT id FROM mn_scopes WHERE workspace_id=$1 AND name='青禾剧社'",[w])).rowCount).toBe(0);
+    await db.query('ROLLBACK TO SAVEPOINT rename_party');
     for (const hidden of [true,false]) {
       await db.query('UPDATE assets SET is_hidden=$3 WHERE workspace_id=$1 AND id=$2',[w,participants[0],hidden]);
       await reconcileTags(db,w);

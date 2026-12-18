@@ -22,6 +22,7 @@ const counts = () => ({
   meetings: 0,
   links: 0,
   confirmedSubject: 0,
+  confirmedMissing: 0,
   missing: 0,
   stale: 0,
   hierarchy: 0,
@@ -124,6 +125,7 @@ export function spokenParties(
         count.links++;
         if (p.confirmed) count.confirmedSubject++;
         const identity = p.identity;
+        if (p.confirmed && identity.state === 'missing') count.confirmedMissing++;
         if (identity.state !== 'canonical' && identity.state !== 'alias') {
           count[identity.state]++;
           continue;
