@@ -409,7 +409,8 @@ export async function auditBusiness(
             const implementations = await readImplementations(db, ws, ids);
             const facts = await readStageRelations(db, ws, ids);
             const endpoints = await readStageEndpoints(db, ws, ids);
-            return followupReport({ ...study, people, days, actions, implementations, facts, endpoints }, () => readEvolution(db, ws, ids), loadFeedback);
+            const registry = { workspace: timing.deliveryPolicy.workspace, reservations: timing.deliveryPolicy.reservations };
+            return followupReport({ ...study, people, days, actions, implementations, facts, endpoints, registry }, () => readEvolution(db, ws, ids), loadFeedback);
           }
           if (methodsOnly === 'assignment-control') {
             if (!modelRoot) throw Error('assignment control requires a local encoder');

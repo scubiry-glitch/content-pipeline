@@ -16,11 +16,12 @@ import { assignedActions, type AssignmentInput } from './meeting-assignment-cont
 import { feedbackFreeReport } from './meeting-feedback-free.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
-import { sourceRanking } from './meeting-source-ranking.js';
+import { sourceRanking, type RegistryInput } from './meeting-source-ranking.js';
 import type { Sample } from './meeting-witness-transfer.js';
 import { implementationQuotes, type Implementation, type Witness } from './meeting-implementation.js';
 
 type Input = AssignmentInput &
+  RegistryInput &
   Partial<Pick<Sample, 'facts' | 'endpoints'>> & {
     implementations?: Implementation[];
     days: ReadonlyMap<string, string>;

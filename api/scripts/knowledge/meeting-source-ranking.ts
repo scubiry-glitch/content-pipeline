@@ -4,19 +4,31 @@ import {
   visibleActivityTurns,
 } from '../../src/modules/meeting-notes/scope/activityTurns.js';
 import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
+import {
+  stagePartyDirectory,
+  type PartyRegistry,
+} from '../../src/modules/meeting-notes/scope/classificationIdentity.js';
 import { eligibleSubject } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import { veto } from '../../src/modules/meeting-notes/scope/projectProof.js';
 import { uniqueRuns, type Study } from './meeting-action-control.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 import type { Sample } from './meeting-witness-transfer.js';
 
-type Input = Study & Partial<Pick<Sample, 'facts' | 'endpoints'>>;
+export type RegistryInput = { registry?: PartyRegistry };
+type Input = Study & RegistryInput & Partial<Pick<Sample, 'facts' | 'endpoints'>>;
 type Doc = EvolutionInput['docs'][number];
 type Reference = { meeting: string; prior: string };
 type Feedback = Pick<Parameters<typeof freezeStack>[0], 'refs' | 'deny'>;
 type Claim = { quote: string; turn: number };
 type Speech = (Claim & { meeting: string })[];
-type Party = { turn: number; name: string; quote: string; entity: string; kind: 'client' | 'project' };
+type Party = {
+  label: string;
+  turn: number;
+  name: string;
+  quote: string;
+  entity: string;
+  kind: 'client' | 'project';
+};
 type Source = { doc: Doc; lines: string[]; terms: Set<string> };
 type Match = { id: string; score: number; turns: Set<number> };
 type Result = { full: Match[]; masked: Match[]; recent: string[]; prior: Set<string> };
@@ -75,6 +87,7 @@ function claimsFor(x: Input, d: Doc, r: Input['runs'][number]) {
       names.add(name);
       if (e.side !== 'subject' || !['company', 'organization', 'project'].includes(e.entityType)) continue;
       parties.push({
+        label: e.name,
         turn: hit.turn,
         name,
         entity: e.entity,
@@ -179,7 +192,14 @@ export function sourceRanking(x: Input, docs: Map<string, Doc>, early: Speech, l
     };
     const base = freezeStack(empty, [{ name: 'base', rows: x.base[first ? 'first' : 'back'] }], first);
     const picks: { meeting: string; scope: string; source: string }[] = [];
-    const novel = new Set<string>();
+    const identity = {
+      canonical: new Set<string>(),
+      alias: new Set<string>(),
+      stale: new Set<string>(),
+      hierarchy: new Set<string>(),
+      conflict: new Set<string>(),
+      missing: new Set<string>(),
+    };
     for (const { doc: d } of sources) {
       const r = runs.get(d.id);
       if (!r?.at || r.at < d.when || (first && !x.triggers.has(d.id))) continue;
@@ -210,6 +230,7 @@ export function sourceRanking(x: Input, docs: Map<string, Doc>, early: Speech, l
       const best = top(masked);
       if (!best || best.turns.size < 2) continue;
       const prior = pool.find((s) => s.doc.id === best.id)!;
+      const resolve = stagePartyDirectory(x.workspace, x.catalog, x.registry, first ? d.when : undefined);
       for (const a of parties) {
         if (!best.turns.has(a.turn)) continue;
         if (parties.some((b) => a.name === b.name && (a.entity !== b.entity || a.kind !== b.kind))) continue;
@@ -219,15 +240,10 @@ export function sourceRanking(x: Input, docs: Map<string, Doc>, early: Speech, l
           )
         )
           continue;
-        const same = x.catalog.filter(
-          (s) =>
-            s.workspace === x.workspace &&
-            (!first || (s.createdAt && s.createdAt < d.when)) &&
-            compact(s.name) === a.name,
-        );
-        if (!same.length && a.kind === 'client') novel.add(d.id);
-        if (same.length !== 1 || same[0].kind !== a.kind || same[0].status !== 'active') continue;
-        picks.push({ meeting: d.id, scope: same[0].id, source: best.id });
+        const match = resolve(a.kind, a.label, a.entity, d.id);
+        if (a.kind === 'client') identity[match.state].add(d.id);
+        if (match.state === 'canonical' || match.state === 'alias')
+          picks.push({ meeting: d.id, scope: match.id, source: best.id });
       }
     }
     const frozen = freezeStack(empty, [{ name: 'direct', rows: picks }], first);
@@ -245,7 +261,10 @@ export function sourceRanking(x: Input, docs: Map<string, Doc>, early: Speech, l
         joint: assess(combined, edges, 'full'),
         full: assess(results, edges, 'full'),
         masked: assess(results, edges, 'masked'),
-        absentFromDirectory: novel.size,
+        identity: Object.fromEntries(
+          Object.entries(identity).map(([state, meetings]) => [state, meetings.size]),
+        ),
+        absentFromDirectory: identity.missing.size,
         direct: grade.score(grade.kept),
       };
     };

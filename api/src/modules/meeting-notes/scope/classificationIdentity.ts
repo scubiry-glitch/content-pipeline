@@ -55,3 +55,74 @@ export function classificationIdentity(scopes: Entry[], policy?: DeliveryPolicy)
     return target;
   };
 }
+
+export type PartyRegistry = Pick<DeliveryPolicy, 'workspace' | 'reservations'>;
+type PartyEntry = Entry & {
+  workspace: string;
+  createdAt?: string;
+  parentId?: string | null;
+  ownerEntity?: string;
+  entityId?: string | null;
+  commissionKey?: string;
+};
+
+// A repeated Stage subject identifies a participant, not a department. Resolve
+// it against the same reservations as classification, before any label feedback.
+// A registry timestamp dates the record, not a rename or an alias approval.
+export function stagePartyDirectory(
+  workspace: string,
+  catalog: PartyEntry[],
+  registry: PartyRegistry | undefined,
+  cutoff?: string,
+) {
+  const here = catalog.filter((s) => s.workspace === workspace);
+  const entries = here.filter((s) => cutoff === undefined || (s.createdAt && s.createdAt < cutoff));
+  const reservations = registry?.workspace === workspace ? registry.reservations : [];
+  const names = byName(entries),
+    claims = byName(reservations);
+  const resolve = classificationIdentity(entries, {
+    workspace,
+    reservations,
+    cutoff,
+    deny: new Set(),
+    manualProjects: new Map(),
+    families: new Map(),
+  });
+  return (kind: Kind, label: string, entity: string, meeting: string) => {
+    const n = key(label);
+    if (!n || !entity || !workspace || registry?.workspace !== workspace || cutoff === '')
+      return { state: 'conflict' } as const;
+    const primary = names.get(n) ?? [];
+    const claimed = claims.get(n) ?? [];
+    const old = claimed.find((c) => !c.alias && c.owner && c.role === kind);
+    if (
+      !primary.length &&
+      old &&
+      claimed.every((c) => c.owner === old.owner && c.role === kind && !c.alias)
+    ) {
+      const owner = entries.find((s) => s.id === old.owner && s.kind === kind && s.status === 'active');
+      if (owner && (!cutoff || (old.registeredAt && old.registeredAt < cutoff)))
+        return { state: 'stale' } as const;
+    }
+    const match = resolve(kind, label, meeting, true);
+    if (
+      !match ||
+      entries.some((t) => t.id !== match.id && (t.entityId === entity || t.ownerEntity === entity))
+    )
+      return { state: 'conflict' } as const;
+    if (!match.id) return { state: 'missing' } as const;
+    const s = entries.find((t) => t.id === match.id);
+    if (
+      !s ||
+      s.commissionKey ||
+      s.deliveryOrigin ||
+      (s.entityId && s.entityId !== entity) ||
+      (s.ownerEntity && s.ownerEntity !== entity)
+    )
+      return { state: 'conflict' } as const;
+    if (s.parentId || entries.some((t) => t.parentId === s.id)) return { state: 'hierarchy' } as const;
+    if (!primary.length && s.entityId !== entity && s.ownerEntity !== entity)
+      return { state: 'conflict' } as const;
+    return { state: primary.length ? 'canonical' : 'alias', id: s.id } as const;
+  };
+}

@@ -735,7 +735,7 @@ it('selects a prior transcript from independent Stage turns with the actor withh
     entity: 'e',
     name,
   };
-  const data = { ...x, facts, endpoints: [endpoint] };
+  const data = { ...x, facts, endpoints: [endpoint], registry: { workspace, reservations: [] } };
   const r = await follow(data);
   expect(r.first.all.audit.shortlist).toMatchObject({ included: 1, exact: 1 });
   expect(r.source.first).toMatchObject({
@@ -748,6 +748,37 @@ it('selects a prior transcript from independent Stage turns with the actor withh
     const change = { ...data, facts: [{ ...facts[0], ...patch }, facts[1]] };
     expect((await follow(change)).source.first.direct.covered).toBe(0);
   }
+  const claim = { name, role: 'client', owner: 'org', registeredAt: '09' };
+  const canonical = { ...catalog, id: 'org', name: '青禾制造', kind: 'client' as const, entityId: 'e' };
+  const renamed = { ...data, catalog: [canonical], registry: { workspace, reservations: [claim] } };
+  const stale = await follow(renamed);
+  expect(stale.source.back).toMatchObject({
+    absentFromDirectory: 0,
+    identity: { stale: 1 },
+    direct: { covered: 0 },
+  });
+  const elsewhere = await follow({ ...data, catalog: [canonical] });
+  expect(elsewhere.source.back).toMatchObject({
+    absentFromDirectory: 0,
+    identity: { conflict: 1 },
+    direct: { covered: 0 },
+  });
+  const alias = { ...renamed, registry: { workspace, reservations: [{ ...claim, alias: true }] } };
+  expect((await follow(alias)).source.first.direct.covered).toBe(0);
+  expect((await follow(alias)).source.back).toMatchObject({ identity: { alias: 1 }, direct: { covered: 1 } });
+  expect((await follow(alias, ['b:org'])).source.back.direct.covered).toBe(0);
+  for (const directory of [
+    [{ ...canonical, entityId: 'other' }],
+    [{ ...canonical, status: 'archived' }],
+    [canonical, { ...canonical, id: 'branch', parentId: 'org', name: '东区' }],
+    [canonical, { ...canonical, id: 'other', name }],
+  ])
+    expect((await follow({ ...alias, catalog: directory })).source.back.direct.covered).toBe(0);
+  const taken = { ...data, registry: { workspace, reservations: [{ name, owner: null, person: true }] } };
+  expect((await follow(taken)).source.back.direct.covered).toBe(0);
+  expect((await follow({ ...data, catalog: [] })).source.back.absentFromDirectory).toBe(1);
+  const wrong = { ...data, registry: { workspace: 'foreign', reservations: [] } };
+  expect((await follow(wrong)).source.back.direct.covered).toBe(0);
   const noFacts = {
     ...data,
     facts: [],
