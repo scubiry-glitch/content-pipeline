@@ -1,4 +1,8 @@
 import {
+  assignmentReport,
+  type AssignmentInput,
+} from '../../../scripts/knowledge/meeting-assignment-control.js';
+import {
   materialReport,
   readCitations,
   type Citation,
@@ -386,4 +390,148 @@ it('rejects all excerpts from a partly copied source, without leaking copies fro
   expect(r.back.direct.gain.covered).toBe(0);
   x.docs[1].text += copied;
   expect((await material(x, docs)).first.direct.gain.covered).toBe(0);
+});
+
+function responsibilities(): AssignmentInput {
+  const x: AssignmentInput = { ...sample(), people: [] };
+  const key = '清泉中心';
+  x.catalog[0].name = key;
+  x.catalog.push({ ...catalog, id: 'q' });
+  x.actions = [];
+  x.docs = [];
+  x.runs = [];
+  x.people = ['alice', 'bob'].map((id) => ({ workspace, id, at: '01' }));
+  function add(id: string, when: string, work: string[]) {
+    const at = when + '2';
+    x.runs.push({ ...first, meeting: id, runId: id + '-run', at });
+    x.docs.push({ ...doc, id, when, family: id, text: work.join('。\n\n') + '。' });
+    work.forEach((task, i) =>
+      x.actions.push({
+        ...action,
+        meeting: id,
+        key: 'mn.commitment:' + id + i,
+        actor: i ? 'bob' : 'alice',
+        created: when + '0',
+        changed: when + '1',
+        task,
+        statement: task,
+        quote: task,
+        turns: [i + 1],
+      }),
+    );
+  }
+  add('a', '10', [key + '要求设备安装清单提交复核', '重新制定校车路线']);
+  add('c', '11', ['组织制定校车路线', '明早设备安装清单提交复核']);
+  add('b', '20', ['今日设备安装清单提交复核完成']);
+  return x;
+}
+const assignmentGrade = async (x: AssignmentInput, refs = projects, veto: string[] = []) => {
+  const r = await assignmentReport(
+    x,
+    async () => ({ refs, deny: new Set(veto) }),
+    async (xs) => xs.map(() => [[1]]),
+  );
+  return { first: r.first.lexical, back: r.back.lexical };
+};
+const projects = [ref, { ...ref, meetingId: 'c', scopeId: 'q' }, { ...ref, meetingId: 'b', boundAt: '22' }];
+it('compares assignments against a different owner of the same role and source before reading labels', async () => {
+  const x = responsibilities();
+  const r = await assignmentReport(
+    x,
+    async () => {
+      x.actions.length = 0;
+      return { refs: projects, deny: new Set() };
+    },
+    async (xs) => xs.map(() => [[1]]),
+  );
+  const a = r.first.lexical;
+  expect(a.assigned.assisted.project.hit).toBe(1);
+  expect(a.assigned.direct.project.hit).toBe(1);
+  expect(a.swapped.assisted.project.conflict).toBe(1);
+  expect(a.hidden.assisted.project.conflict).toBe(1);
+  expect(a.assignedVsSwapped).toMatchObject({ assignedOnly: 1 });
+  expect(a.confirmedMisbindings).toBeNull();
+  expect(JSON.stringify(r)).not.toMatch(/alice|bob|清泉中心|设备安装/);
+});
+it('keeps identity, evidence time, family, and decision versus commitment separate', async () => {
+  for (const reason of [
+    'foreign',
+    'late',
+    'duplicate',
+    'family',
+    'role',
+    'invisible',
+    'copy',
+    'trigger',
+    'occupied',
+  ]) {
+    const x = responsibilities();
+    if (reason === 'foreign') x.people[0].workspace = 'other';
+    if (reason === 'late') x.people[0].at = '15';
+    if (reason === 'duplicate') x.people.push(x.people[0]);
+    if (reason === 'family') x.docs[0].family = 'b';
+    if (reason === 'role') Object.assign(x.actions[1], { task: undefined, key: 'mn.decision:1' });
+    if (reason === 'invisible') x.docs[0].text = '<!--' + x.docs[0].text + '-->';
+    if (reason === 'copy') x.actions[0].quote = x.docs[0].text = x.actions[4].quote;
+    if (reason === 'trigger') x.triggers = new Set();
+    if (reason === 'occupied') x.base.first.push({ meeting: 'b', scope: 'q' });
+    const r = (await assignmentGrade(x, projects)).first;
+    expect(r.assigned.selected, reason).toBe(0);
+  }
+});
+it('freezes the strongest source even if its project is denied, opposed or learned too late', async () => {
+  const x = responsibilities();
+  const later = projects.map((r) => (r.meetingId === 'a' ? { ...r, boundAt: '20' } : r));
+  const { first: f, back } = await assignmentGrade(x, later);
+  expect(f.assigned.assisted.covered).toBe(0);
+  expect(f.assigned.direct.covered).toBe(1);
+  expect(back.assigned.assisted.project.hit).toBe(1);
+  const rejected = (await assignmentGrade(x, projects, ['b:p'])).first.assigned;
+  expect(rejected.assisted.covered + rejected.direct.covered).toBe(0);
+  expect(rejected.veto).toBe(1);
+  expect(
+    (await assignmentGrade(x, [...projects, { ...ref, scopeId: 'q' }])).first.assigned.assisted.covered,
+  ).toBe(0);
+});
+
+it('compares paraphrases offline on matched sources with no roster name, project feedback or future runs', async () => {
+  const x = responsibilities();
+  x.actions[4].rawName = '今日';
+  const order: string[] = [];
+  const r = await assignmentReport(
+    x,
+    async () => {
+      order.push('feedback');
+      return { refs: projects, deny: new Set() };
+    },
+    async (texts) => {
+      order.push('encode');
+      expect(texts.join('')).not.toMatch(/今日|alice|bob/);
+      return texts.map((t) => [t.includes('明早') || t.includes('校车') ? [0, 1] : [1, 0]]);
+    },
+  );
+  expect(order).toEqual(['encode', 'feedback']);
+  expect(r.first.semantic.assigned.assisted.project.hit).toBe(1);
+  expect(r.first.lexical.hidden.assisted.project.conflict).toBe(1);
+  expect(r.first.semantic.hidden.assisted.project.hit).toBe(1);
+  expect(r.first.semantic.assignedVsSwapped.sameSource).toBe(0);
+  expect(JSON.stringify(r)).not.toMatch(/安装|清泉|alice|bob/);
+});
+it('fixes equal exposure by turn distance before comparing task similarity', async () => {
+  const x = responsibilities();
+  const quote = '设备安装清单提交复核完成备查';
+  x.docs[0].text += '\n\n' + quote + '。';
+  x.actions.unshift({
+    ...x.actions[1],
+    key: 'mn.commitment:extra',
+    turns: [3],
+    statement: quote,
+    task: quote,
+    quote,
+  });
+  const { first } = await assignmentGrade(x);
+  expect(first.anyOwner.assisted.project.hit).toBe(1);
+  expect(first.swapped.assisted.project.conflict).toBe(1);
+  expect(first.hidden.assisted.project.conflict).toBe(1);
+  expect(first.reach.pairs).toBe(2);
 });

@@ -301,6 +301,7 @@ async function main() {
       ['--original-clients', 'original-clients'],
       ['--material-link', 'material-link'],
       ['--action-control', 'action-control'],
+      ['--assignment-control', 'assignment-control'],
       ['--witness-transfer', 'witness-transfer'],
       ['--reference-sources', 'reference-sources'],
       ['--activity-replay', 'activity-replay'],

@@ -86,6 +86,7 @@ export function pairSpeech(
   first: boolean,
   local?: Local,
   record?: (meeting: string, at: string, quote: string) => void,
+  records?: { a: Study['actions'][number]; at: string; turn: number }[],
 ) {
   const result: Pair[] = [];
   const runs = uniqueRuns(x, first);
@@ -130,7 +131,9 @@ export function pairSpeech(
     for (const a of actions) {
       const hit = locate(a.quote, a.turns),
         example = norm(a.quote);
-      if (!hit || veto.test(hit.context) || seen.has(example)) continue;
+      if (!hit || veto.test(hit.context)) continue;
+      records?.push({ at: r.at, a, turn: hit.turn });
+      if (seen.has(example)) continue;
       record?.(d.id, r.at, example);
       const index = visible.findIndex((t) => t.n === hit.turn);
       if (index >= 0) positions.add(index);
