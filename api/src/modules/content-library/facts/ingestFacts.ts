@@ -197,12 +197,16 @@ export async function ingestFacts(
 
     try {
       if (factId) {
-        await tx.query(
+        const result = await tx.query(
           `INSERT INTO content_facts (id, asset_id, subject, predicate, object, context, confidence, is_current)
            VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, true)
-           ON CONFLICT (id) DO NOTHING`,
+           ON CONFLICT (id) DO NOTHING RETURNING id`,
           [factId, assetId, subject, predicate, object, JSON.stringify(context), confidence],
         );
+        if ((result.rowCount ?? result.rows.length) === 0) {
+          skipped += 1;
+          continue;
+        }
       } else {
         await tx.query(
           `INSERT INTO content_facts

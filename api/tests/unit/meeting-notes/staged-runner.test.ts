@@ -40,7 +40,9 @@ function baseDeps(query: any) {
   } as any;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('runStagedMode · Stage 0', () => {
   it('加载转写 → 构建 Stage 0 → 把统计写进 mn_runs.metadata.staged.stage0', async () => {
@@ -111,7 +113,7 @@ describe('runStagedMode · Stage 0', () => {
     const result = await stagedRunner.runStagedMode(deps, { runId: 'run-p', meetingId: M, writeStep: async () => {} });
     const calls = query.mock.calls.filter(([sql]) => sql.includes("'stageMandates'"));
     expect(calls).toHaveLength(1);
-    const params = calls[0][1];
+    const params = calls[0][1] ?? [];
     expect(params.slice(0, 3)).toEqual(['ws-1', M, 'run-p']);
     expect(JSON.parse(params[3]).items).toHaveLength(1);
     expect(params[3]).not.toContain('红帆厂');
@@ -268,6 +270,7 @@ describe('runStagedMode · Stage 0', () => {
       if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql)) {
         return { rows: [{ id: M, title: '周会', content: '张三：我们决定先做华东试点。\n李四：我不同意，渠道没准备好。\n张三：会上核对后，辰光工坊已交付灯光图纸，资料齐全。', metadata: {}, workspace_id: 'ws-1' }] };
       }
+      if (/INSERT INTO content_facts/.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
       if (/INSERT INTO mn_tensions/.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
       if (/INSERT INTO mn_relations/.test(sql)) return { rows: [{ id: 'rel' }], rowCount: 1 };
       return { rows: [], rowCount: 0 };
@@ -417,3 +420,48 @@ describe('runEngine · staged 分支', () => {
     expect(typeof (spy.mock.calls[0][1] as any).wikiRoot).toBe('string'); // G4.2：runEngine 按 workspace 解析 wiki 根
   });
 });
+
+it.each(['unrelated', 'failed', 'conflict', 'cleanup', 'knowledge'])(
+  'Stage 3 仅在知识分路事实完整写入后保留参与快照 %s',
+  async (failure) => {
+    const quote = '辰光工坊确认了首批图纸。';
+    let meta: any;
+    const deps = baseDeps(async (sql: string, params: any[]) => {
+      if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql))
+        return { rows: [{ id: M, title: '周会', content: quote, metadata: {}, workspace_id: 'ws-1' }] };
+      if (/DELETE FROM content_facts/.test(sql) && failure === 'cleanup') throw Error('cleanup failed');
+      if (/INSERT INTO content_facts/.test(sql)) {
+        if (failure === 'failed') throw Error('write failed');
+        return { rows: [], rowCount: failure === 'conflict' ? 0 : 1 };
+      }
+      if (/UPDATE mn_runs/i.test(sql) && /staged/.test(sql))
+        meta = JSON.parse(params[1]).stage3 ?? meta;
+      return { rows: [], rowCount: 0 };
+    });
+    vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
+    vi.stubEnv('MN_STAGED_STAGE2', '0');
+    vi.stubEnv('MN_STAGED_STAGE5', '0');
+    try {
+      deps.llm.completeWithSystem = vi.fn(async (system: string, user: string) => {
+        if (!system.includes('解读层分析器')) return '{}';
+        if (failure === 'unrelated' && user.includes('本路任务：张力轴')) throw Error('other branch failed');
+        if (!user.includes('deliverable')) return '{}';
+        if (failure === 'knowledge') throw Error('knowledge failed');
+        return JSON.stringify({ facts: [{
+          subject: { name: '辰光工坊' }, predicate: '确认', object: '首批图纸',
+          activity: { kind: 'client', cue: '确认', matter: '首批图纸' }, quote, anchorTurns: [1],
+        }] });
+      });
+      await stagedRunner.runStagedMode(deps, { runId: 'stage3-proof', meetingId: M, writeStep: async () => {} });
+      expect(meta).toBeDefined();
+      if (failure === 'unrelated') {
+        expect(meta.failedGroups).toBe(1);
+        expect(meta.errors).toHaveLength(1);
+        expect(meta.factWork).toMatchObject([{ role: 'participant' }]);
+        expect(meta.factWorkCounts.retained).toBe(1);
+      } else expect(meta.factWork).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);

@@ -7,7 +7,7 @@ import { alignDeliveries, type LocatedDelivery } from './deliveryAlignment.js';
 import { organizationSeries, readSeriesActivity, type SeriesFact } from './organizationSeries.js';
 import { readOrganizationActions, type OrganizationAction } from './organizationActions.js';
 import type { StageEndpoint, StageRelation } from '../../content-library/index.js';
-import { restoreFactWork } from '../runs/staged/stageFactWork.js';
+import { factWorkVersions, restoreFactWork, supportsActivity } from '../runs/staged/stageFactWork.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
 import { eligibleSubject } from './scopeDiscovery.js';
 import { conditionalItems, restoreMandates, type WorkContext } from '../runs/staged/stageMandates.js';
@@ -47,7 +47,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  r.metadata->'stageActionVersions' AS "actionVersions", r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
  r.metadata#>>'{staged,stage3,persisted,items,facts}' AS "persistedFacts",
  r.metadata#>>'{staged,stage3,promptVersion}' AS "promptVersion",
- CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9','stage3@v10','stage3@v11','stage3@v12')
+ CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' = ANY($3::text[])
  THEN r.metadata#>'{staged,stage3,factWork}' END AS work,
  (a.metadata#>>'{analysis,_generated,runId}'=r.id::text
  AND r.metadata#>>'{staged,stage5,analysis}'='written'
@@ -60,7 +60,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  AND a.confidentiality IN ('public','internal') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
  AND r.finished_at>=a.created_at)
  SELECT * FROM runs WHERE first OR last`,
-      [ws, ids],
+      [ws, ids, factWorkVersions],
     )
   ).rows;
 }
@@ -232,7 +232,7 @@ export function deliveryScopes(
     }
     // Participation has no direction. Never let it corroborate a transfer.
     const participants: Participation[] = [];
-    if (run.promptVersion === 'stage3@v10' || run.promptVersion === 'stage3@v11' || run.promptVersion === 'stage3@v12') {
+    if (supportsActivity(run.promptVersion)) {
       for (const f of facts) {
         const participant = verifiedParticipant(f, run.runId, relations, endpoints);
         if (participant) participants.push(participant);

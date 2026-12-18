@@ -230,7 +230,7 @@ describe('Stage 3 · 解析与校验', () => {
 });
 
 function fakeLLM(fail: string[] = []) {
-  return vi.fn(async (_system: string, user: string) => {
+  return vi.fn(async (_system: string, user: string, _opts?: unknown) => {
     const task = user.split('## 本路任务：')[1] ?? '';
     const out: Record<string, unknown> = {};
     if (/people/.test(task)) { if (fail.includes('people')) throw new Error('people down'); Object.assign(out, PEOPLE); }

@@ -693,7 +693,6 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     // Same evidence lifecycle, distinct roles. v10 had no explicit institution kind.
     const activityPair = async (kind:'project'|'client', subject:string, subjectEntityId:string, matters:[string,string]) => {
       const pair = [randomUUID(),randomUUID()];
-      const promptVersion = kind === 'project' ? 'stage3@v12' : 'stage3@v10';
       const linked = async () => (await db.query(
         `SELECT m.meeting_id FROM mn_scope_members m JOIN mn_scopes s ON s.id=m.scope_id AND s.workspace_id=$1
          WHERE m.workspace_id=$1 AND s.name=$3 AND s.kind=$4 AND m.meeting_id=ANY($2::uuid[])`,
@@ -702,16 +701,29 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       for (const [i,meeting] of pair.entries()) {
         const runId = randomUUID(), matter = matters[i];
         const quote = subject+'确认了'+matter+'。';
-        const fact = {subject,subjectEntityId,predicate:'确认',object:matter,quote,anchorTurns:[1],confidence:1};
-        const factWork = snapshotFactWork({workspace:w,meeting,runId,promptVersion}, buildStage0({content:quote}), [{
+        const mixed = kind === 'project' && i === 1;
+        const promptVersion = mixed ? 'stage3@v13' : kind === 'project' ? 'stage3@v12' : 'stage3@v10';
+        const content = mixed ? [
+          'Get达人', '📑 智能总结', '尚未整理。', '原文',
+          '🟢 说话人1 [00:00:01] 如果有时间再讨论。\n🟣 说话人2 [00:00:02] ' + quote,
+        ].join('\n\n') : quote;
+        const fact = {subject,subjectEntityId,predicate:'确认',object:matter,quote,anchorTurns:[mixed ? 5 : 1],confidence:1};
+        const factWork = snapshotFactWork({workspace:w,meeting,runId,promptVersion}, buildStage0({content}), [{
           ...fact,subject:{name:subject,refId:null},activity:{...(kind==='project'?{kind}:{}),cue:'确认',matter},
         }]);
         expect(factWork.length).toBe(1);
-        await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)",[meeting,w,quote]);
-        const saved = await ingestFacts(db,w,[{...fact,id:randomUUID()}],{
+        await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'例会',$3)",[meeting,w,content]);
+        const factId = randomUUID();
+        const write = () => ingestFacts(db,w,[{...fact,id:factId}],{
           assetId:meeting,sourceTag:'staged',replaceSourceTags:[],baseContext:{runId,meetingId:meeting},
         });
+        const saved = await write();
         expect(saved.inserted).toBe(1);
+        if (mixed) {
+          const repeated = await write();
+          expect(repeated.inserted).toBe(0);
+          expect(repeated.skipped).toBe(1);
+        }
         await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())",
           [runId,w,meeting,JSON.stringify({staged:{stage3:{promptVersion,factWork}}})]);
         await reconcileTags(db,w);

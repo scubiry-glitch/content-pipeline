@@ -6,6 +6,13 @@ import type { S3Fact } from './stage3.js';
 import { eligibleSubject } from '../../scope/scopeDiscovery.js';
 import { meetingNames } from '../../scope/subjectGrowth.js';
 
+// Keep historical signing formats separate. Unknown versions never enable a new role.
+const projectVersions = ['stage3@v12', 'stage3@v13'];
+const clauseVersions = ['stage3@v11', ...projectVersions];
+const activityVersions = ['stage3@v10', ...clauseVersions];
+export const factWorkVersions = ['stage3@v8', 'stage3@v9', ...activityVersions];
+export const supportsActivity = (v?: string) => activityVersions.includes(v ?? '');
+
 const workRole = z.enum(['project', 'provider', 'recipient']);
 const roles = workRole.options;
 const storedRole = z.enum([...roles, 'participant', 'projectActivity']);
@@ -64,7 +71,7 @@ const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).di
 // The model supplies the role and all literal spans. Recover the surrounding
 // sentence only to check the excerpt, never to add parties or complete a claim.
 export function factSentence(text: string, quote: string, version?: string) {
-  return evidenceSentence(text, quote, version === 'stage3@v11' || version === 'stage3@v12');
+  return evidenceSentence(text, quote, clauseVersions.includes(version ?? ''));
 }
 
 export function evidenceSentence(text: string, quote: string, allowClause: boolean) {
@@ -157,13 +164,24 @@ function signer(ctx: Identity, stage: Stage0Result) {
   const source = digest(stage.turns.map((t) => t.text));
   return (work: SignedClaim, f: Triple): Stored | undefined => {
     const { cue, deliverable } = work;
-    if ('role' in work && work.role === 'projectActivity' && ctx.promptVersion !== 'stage3@v12') return;
+    if ('role' in work && work.role === 'projectActivity' && !projectVersions.includes(ctx.promptVersion ?? '')) return;
     if (!ctx.workspace || !ctx.meeting || !ctx.runId || !Array.isArray(f.turns) || f.turns.length !== 1)
       return;
     const [turn] = f.turns;
     const { subject, predicate, object, quote } = f;
     if (!Number.isInteger(turn) || turn < 1 || !quote) return;
-    const text = stage.turns[turn - 1]?.text;
+    const original = stage.turns[turn - 1];
+    if (!original || original.n !== turn || original.text.includes('<!--') || original.text.includes('-->')) return;
+    // Keep the unique absolute offset for the signature. Scope the sentence
+    // and its vetoes to just the recorded voice that made this statement.
+    let text = original.text;
+    if (original.speechSpans) {
+      const start = text.indexOf(quote);
+      if (start < 0 || start !== text.lastIndexOf(quote)) return;
+      const matches = original.speechSpans.filter((s) => s.from <= start && start + quote.length <= s.to);
+      if (matches.length !== 1) return;
+      text = text.slice(matches[0].from, matches[0].to);
+    }
     if (!factSentence(text, quote, ctx.promptVersion)) return;
     const value = quote.normalize('NFKC').toLowerCase();
     if (
@@ -205,7 +223,7 @@ function signer(ctx: Identity, stage: Stage0Result) {
         ctx.workspace,
         ctx.meeting,
         ctx.runId,
-        ...(ctx.promptVersion === 'stage3@v11' || ctx.promptVersion === 'stage3@v12'
+        ...(clauseVersions.includes(ctx.promptVersion ?? '')
           ? [ctx.promptVersion]
           : []),
         source,
@@ -240,7 +258,7 @@ export function captureFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fac
     if (!f.quote) continue;
     counts.quoted++;
     // Only historical activity was implicitly institutional.
-    if (f.activity && ctx.promptVersion === 'stage3@v12' && !f.activity.kind) continue;
+    if (f.activity && projectVersions.includes(ctx.promptVersion ?? '') && !f.activity.kind) continue;
     if (f.activity && f.subject.refId?.startsWith('P:')) continue;
     if (
       f.activity?.kind === 'project' &&

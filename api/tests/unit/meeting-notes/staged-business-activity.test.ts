@@ -497,3 +497,58 @@ it('checks the project subject endpoint before reusing a name', () => {
   typed[1].entity = 'other';
   expect(tags(rows, policy, [], typed)).toEqual([]);
 });
+
+it('同一段落分人核对具名参与，保留原始段号，摘要和跨发言拼接不能作证', () => {
+  const activity = { kind: 'client', cue: '确认', matter: '汇演档期' };
+  const quote = name + '确认了汇演档期。';
+  const body = [
+    'Get达人', '📑 智能总结', quote, '原文',
+    '🟢 说话人1 [00:00:01] 如果他们能到场再商量。\n🟣 说话人2 [00:00:02] ' + quote,
+  ].join('\n\n');
+  const row = event('1', activity.matter, quote, activity, name, 'stage3@v12');
+  const stage0 = buildStage0({ content: body });
+  const sign = (turn: number) => snapshotFactWork(row.run, stage0, [{
+    subject: { name, refId: null }, predicate: '确认', object: activity.matter,
+    quote, confidence: 1, anchorTurns: [turn], activity: { ...activity, kind: 'client' },
+  }]);
+  expect(sign(3)).toEqual([]);
+  const originally = stage0.turns[4].speechSpans!;
+  expect(originally).toHaveLength(2);
+  const work = sign(5);
+  expect(work).toHaveLength(1);
+  row.run.work = work;
+  row.doc.text = body;
+  row.fact.turns = [5];
+  expect(index([row]).get('1')?.participants).toMatchObject([{ name, matter: activity.matter }]);
+  const start = stage0.turns[4].text.indexOf(quote);
+  stage0.turns[4].speechSpans = [
+    { from: start, to: start + name.length, speaker: 'p1' },
+    { from: start + name.length, to: start + quote.length, speaker: 'p2' },
+  ];
+  expect(sign(5)).toEqual([]);
+});
+
+it('知识分路的参与和交付示例都能逐条解析、签名并按版本还原', async () => {
+  const { buildStage3BranchTask, STAGE3_PROMPT_VERSION } = await import(
+    '../../../src/modules/meeting-notes/runs/staged/prompts/interpret.js'
+  );
+  const task = buildStage3BranchTask({ branches: ['knowledge'] });
+  const samples = task.split('\n').filter((line) => line.startsWith('{"subject":')).map((line) => JSON.parse(line));
+  expect(samples).toHaveLength(3);
+  expect(samples.map((s) => s.activity?.kind ?? 'work')).toEqual(['client', 'project', 'work']);
+  const { restoreFactWork } = await import('../../../src/modules/meeting-notes/runs/staged/stageFactWork.js');
+  for (const s of samples) {
+    expect([s.activity, s.work].filter(Boolean)).toHaveLength(1);
+    const stage0 = buildStage0({ content: s.quote });
+    const ctx = { workspace, meeting: 'a', runId: 'r', promptVersion: STAGE3_PROMPT_VERSION };
+    const { output } = parseStage3Output(JSON.stringify({ facts: [s] }), ['knowledge'], { stage0, skeletonIds: {} });
+    const proof = snapshotFactWork(ctx, stage0, output.facts);
+    expect(proof).toHaveLength(1);
+    const row = { ...s, workspaceId: workspace, meetingId: 'a', runId: 'r', id: 'f',
+      subject: s.subject.name, turns: s.anchorTurns, createdAt: '2' };
+    expect(restoreFactWork(ctx, stage0, proof, [row], '1', '3')).toHaveLength(1);
+    expect(restoreFactWork({ ...ctx, promptVersion: 'stage3@v12' }, stage0, proof, [row], '1', '3')).toEqual([]);
+  }
+  const next = milestone('2', '二期验收', project, STAGE3_PROMPT_VERSION);
+  expect(tags([milestone('1'), next])).toMatchObject([{ kind: 'project', name: project, meetings: ['1', '2'] }]);
+});

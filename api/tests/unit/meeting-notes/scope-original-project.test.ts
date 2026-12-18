@@ -4,6 +4,7 @@ import {
   readOriginalProjects,
 } from '../../../src/modules/meeting-notes/scope/originalProject.js';
 import { completeProjects } from '../../../src/modules/meeting-notes/scope/projectProof.js';
+import { factWorkVersions } from '../../../src/modules/meeting-notes/runs/staged/stageFactWork.js';
 import type { DeliveryPolicy } from '../../../src/modules/meeting-notes/scope/deliveryGrowth.js';
 const workspace = 'one',
   title = '2026-06-08 关于北岸防洪的验收讨论.txt';
@@ -90,7 +91,9 @@ it('does not admit a future project into the arrival catalog', async () => {
     expect(sql).toContain('workspace_id=$1');
     expect(sql).toContain('is_hidden IS NOT TRUE');
     expect(sql).toContain('confidentiality IN');
-    expect(params).toEqual([workspace, ['m']]);
+    expect(params).toEqual(
+      sql.includes('FROM mn_runs') ? [workspace, ['m'], factWorkVersions] : [workspace, ['m']],
+    );
   }
 });
 it.each([{ workspace: 'other' }, { meeting: 'other' }, { title: '' }, { at: '19' }, { runId: '' }])(

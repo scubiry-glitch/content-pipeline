@@ -394,10 +394,17 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
         decorators: splitDecorators(ctx.strategySpec ?? null),
       });
       stage3 = s3;
+      // Unrelated model branches may fail independently. Never sign a partial
+      // fact batch, a failed write, or a run with unaccounted errors.
+      const completeFacts =
+        s3.stats.okBranches.includes('knowledge') &&
+        s3.persisted?.errors.length === 0 &&
+        s3.persisted.items.facts === s3.output.facts.length &&
+        s3.errors.length === s3.stats.failedGroups;
       await mergeStagedMetadata(deps, ctx.runId, {
         stage3: {
           promptVersion: s3.promptVersion,
-          ...(s3.persisted && s3.stats.okBranches.includes('knowledge') && !s3.errors.length
+          ...(completeFacts
             ? captureFactWork(
                 { workspace: String(asset.workspace_id ?? ''), meeting: ctx.meetingId, runId: ctx.runId, promptVersion: s3.promptVersion },
                 stage0, s3.output.facts,

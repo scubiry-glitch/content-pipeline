@@ -234,3 +234,11 @@ describe('P0.7 改造等价性快照 · staged Stage 3', () => {
     });
   });
 });
+
+it('稳定 ID 冲突未写入的事实记为跳过', async () => {
+  const db = { query: async () => ({ rows: [], rowCount: 0 }) };
+  const result = await ingestFacts(db, WS, [
+    { id: MEETING_ID, subject: '青禾剧社', predicate: '确认', object: '汇演档期' },
+  ], { assetId: MEETING_ID, sourceTag: 'staged', replaceSourceTags: [] });
+  expect(result).toEqual({ inserted: 0, skipped: 1, deleted: 0, errors: [] });
+});

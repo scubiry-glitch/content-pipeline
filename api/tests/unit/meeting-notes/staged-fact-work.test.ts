@@ -155,7 +155,12 @@ it('reads active Stage facts via the public contract only for the selected succe
   const db = {
     query: async (sql: string, params?: unknown[]) => {
       queries.push(sql);
-      expect(params).toEqual(['w', ['1']]);
+      if (sql.includes('FROM mn_runs')) {
+        expect(sql).toContain('ANY($3::text[])');
+        expect(params).toEqual(['w', ['1'], [
+          'stage3@v8', 'stage3@v9', 'stage3@v10', 'stage3@v11', 'stage3@v12', 'stage3@v13',
+        ]]);
+      } else expect(params).toEqual(['w', ['1']]);
       expect(sql).toContain('a.workspace_id=$1');
       expect(sql).toContain('a.is_deleted IS NOT TRUE');
       if (sql.includes('FROM mn_runs'))
