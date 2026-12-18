@@ -465,3 +465,72 @@ it('keeps copied, single-speaker and hidden speech separate and ignores unavaila
   x.docs[0].family = 'now';
   expect((await replay()).first.gaps?.voices?.exchange.links).toBe(0);
 });
+
+function quantityInput() {
+  const fixture = gapInput();
+  const { evidence, x, refs } = fixture;
+  const set = (i: number, quote: string) => {
+    evidence.facts[i].quote = quote;
+    evidence.texts.set(x.docs[i].id, { text: quote + '。' });
+  };
+  set(0, '甲计划订购了青禾集团的12套桥梁图纸');
+  set(1, '青禾集团完成了首批12套桥梁图纸的验收');
+  set(2, '青禾集团完成了首批12套桥梁图纸的检查');
+  set(3, '青禾集团完成了首批13套桥梁图纸的检查');
+  refs[3].scopeId = '1';
+  return { ...fixture, set };
+}
+it('freezes independent numeric and masked context choices before reading project references', async () => {
+  const { x, refs, evidence } = quantityInput();
+  const report = await feedbackFreeReport(
+    x,
+    async () => {
+      evidence.texts.clear();
+      evidence.facts.length = 0;
+      return { refs, deny: new Set() };
+    },
+    evidence,
+  );
+  for (const mode of ['speech', 'stage'] as const) {
+    const first = report.first.gaps?.quantities[mode],
+      back = report.back.gaps?.quantities[mode];
+    expect(first?.exact).toMatchObject({ retrieved: 1, same: 1, different: 0 });
+    expect(first?.masked.same).toBe(1);
+    expect(back?.exact.same).toBe(1);
+    expect(back?.masked.different).toBe(1);
+    expect(back?.paired).toMatchObject({ total: 1, exact: 1, masked: 0 });
+    expect(back?.named.hit).toBe(1);
+    expect(JSON.stringify(back)).not.toContain('桥梁');
+  }
+});
+it('requires the same unit and rejects identical excerpts, ties, hidden or ungrounded Stage evidence', async () => {
+  const { evidence, set, replay } = quantityInput();
+  set(0, '甲计划订购了青禾集团的12份桥梁图纸');
+  expect((await replay()).first.gaps?.quantities.speech.exact.retrieved).toBe(0);
+  set(0, evidence.facts[1].quote);
+  expect((await replay()).first.gaps?.quantities.speech.masked.retrieved).toBe(0);
+  set(0, evidence.facts[1].quote.replace('12', '15'));
+  expect((await replay()).first.gaps?.quantities.speech.masked.retrieved).toBe(0);
+  set(0, '甲计划已验收首批12套桥梁图纸');
+  set(3, evidence.facts[0].quote);
+  expect((await replay()).back.gaps?.quantities.speech.exact.retrieved).toBe(0);
+  evidence.facts[1].runId = 'wrong';
+  const first = (await replay()).first.gaps?.quantities;
+  expect(first?.stage.exact.retrieved).toBe(0);
+  expect(first?.speech.exact.same).toBe(1);
+  evidence.texts.set('old', { text: '<!--' + evidence.facts[0].quote + '。-->' });
+  expect((await replay()).first.gaps?.quantities.speech.exact.retrieved).toBe(0);
+});
+it('keeps ambiguous, missing, late and excluded references out of the paired score', async () => {
+  const { x, refs, replay } = quantityInput();
+  expect((await replay(['now:0'])).first.gaps?.quantities.stage.named.veto).toBe(1);
+  refs.push({ meetingId: 'old', scopeId: '1', kind: 'project' });
+  expect((await replay()).first.gaps?.quantities.stage.paired.total).toBe(0);
+  refs.splice(0, 1);
+  expect((await replay()).first.gaps?.quantities.stage.exact.different).toBe(1);
+  x.catalog[1].createdAt = '9';
+  expect((await replay()).first.gaps?.quantities.stage.paired.total).toBe(0);
+  expect((await replay()).back.gaps?.quantities.stage.exact.different).toBe(1);
+  refs.splice(-1);
+  expect((await replay()).first.gaps?.quantities.stage.exact.unknown).toBe(1);
+});

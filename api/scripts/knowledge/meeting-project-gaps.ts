@@ -1,3 +1,4 @@
+import { quantityControl } from './meeting-quantity-control.js';
 import { prepareTransfer } from './meeting-transfer-control.js';
 import type { StageEndpoint, StageRelation } from '../../src/modules/content-library/index.js';
 import { spokenParties } from './meeting-spoken-parties.js';
@@ -206,7 +207,10 @@ function retrieve(
         peers.filter((p) => p.t.at < q.at),
       );
   }
-  return { rows, completion, transfer: prepareTransfer(docs, rows, spoken, first) };
+  return {
+    rows, completion, transfer: prepareTransfer(docs, rows, spoken, first),
+    quantities: quantityControl(docs, rows, speech, spoken, first),
+  };
 }
 
 // Retrospective only. Even when the right prior meetings are given, the
@@ -385,6 +389,7 @@ export function prepareGaps(
     }
     const voices = (initial ? early : late)?.(covered, refs, deny);
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
-    return { ...result, completion, voices, transfer };
+    const quantities = (initial ? first : back).quantities(covered, refs, deny);
+    return { ...result, completion, voices, transfer, quantities };
   };
 }
