@@ -21,10 +21,10 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: scopeId, in: query, required: false, schema: {type: string, format: uuid}}
     get:
-      summary: 按需预览原承诺、本场及此前汇报的节选，不调用模型
+      summary: 按需预览原承诺、本场、此前汇报和关联背景，不调用模型
       security: [{SessionCookie: []}]
       responses:
-        '200': {description: data 含 meetingId、sourceVersion、items、more、canReview、canRecord、comparison（可空，含预览 packet 及本地证据索引） 和外层 meta。已有记录与候选独立展示}
+        '200': {description: data 含 meetingId、sourceVersion、items、more、canReview、canRecord、comparison（可空，含预览 packet 及本地证据索引）、projects（最多三个历史项目的原话入口）和外层 meta。items 中 history 为直接汇报，context 仅是关联背景，decisionReplaced 标记原决定被取代，omittedReports 表示其余未展示汇报场数}
         '400': {description: 参数无效}
         '403': {description: 需要成员会话}
         '404': {description: 本场在当前范围不可用}

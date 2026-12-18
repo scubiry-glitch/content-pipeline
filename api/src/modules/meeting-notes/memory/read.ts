@@ -40,9 +40,9 @@ export async function readFrames(
   const ids = visible.map((r) => r.id);
   const actions = await db.query(
     `SELECT c.id,c.meeting_id::text AS mid,c.source,c.text,c.person_id,c.anchor_turns,c.evidence_refs,c.updated_at,c.state,
- d.title,d.observed
+ d.title,d.observed,d.decision_id
  FROM mn_commitments c LEFT JOIN LATERAL(
- SELECT min(x.title) AS title,max(greatest(x.updated_at,r.updated_at)) AS observed FROM mn_relations r
+ SELECT min(x.title) AS title,min(x.id::text) AS decision_id,max(greatest(x.updated_at,r.updated_at)) AS observed FROM mn_relations r
  JOIN mn_decisions x ON x.workspace_id=$1 AND x.id=r.dst_id AND x.meeting_id=c.meeting_id
  AND x.confidentiality IN ('public','internal') AND x.node_status='active' AND x.retracted_at IS NULL
  WHERE r.workspace_id=$1 AND r.src_type='mn.commitment' AND r.src_id=c.id AND r.rel='implements'
@@ -57,16 +57,32 @@ export async function readFrames(
  FROM mn_relations r WHERE r.workspace_id=$1 AND r.meeting_id::text=ANY($2::text[]) AND
  ((r.src_type='mn.meeting' AND r.src_id=r.meeting_id AND r.dst_type='mn.commitment'
  AND r.rel IN ('progresses','completes','cancels')) OR
- (r.rel='about' AND r.status='active' AND r.dst_type='content.entity' AND r.src_type='mn.commitment'))
+ (r.rel='about' AND r.status='active' AND r.dst_type='content.entity' AND r.src_type IN ('mn.commitment','mn.decision')))
  ORDER BY r.id`,
     [ws, ids],
   );
+  // Source and target must survive the same visibility checks. Only read the direction
+  // recorded by Stage (later -> earlier). Never infer an edge from a shared title.
+  const links = await db.query(
+    `SELECT r.meeting_id::text AS mid,r.src_id,r.dst_id,r.rel,r.evidence,
+    greatest(r.updated_at,d.updated_at) AS observed
+    FROM mn_relations r LEFT JOIN mn_decisions d
+    ON r.src_type='mn.decision' AND d.workspace_id=$1 AND d.id=r.src_id AND d.meeting_id=r.meeting_id
+    AND d.node_status='active' AND d.retracted_at IS NULL AND d.confidentiality IN ('public','internal')
+    WHERE r.workspace_id=$1 AND r.meeting_id::text=ANY($2::text[]) AND r.status='active' AND r.layer='L2'
+    AND ((r.rel='same_as' AND r.src_type='mn.commitment' AND r.dst_type='mn.commitment')
+      OR (r.rel IN ('based_on','reaffirms','supersedes') AND r.dst_type='mn.decision' AND d.id IS NOT NULL))
+    ORDER BY r.id`,
+    [ws, ids],
+  );
+  const byLink = new Map<string, any[]>();
   const turns = new Map(visible.map((m) => [m.id, buildStage0({ content: m.content ?? '' }).turns]));
   const byMeeting = new Map<string, any[]>(),
     bySource = new Map<string, any[]>();
   for (const [rows, key, map] of [
     [actions.rows, 'mid', byMeeting],
     [relations.rows, 'mid', bySource],
+    [links.rows, 'mid', byLink],
   ] as const)
     for (const row of rows) {
       const group = map.get(row[key]) ?? [];
@@ -84,6 +100,11 @@ export async function readFrames(
           .filter((r) => allowed(r.updated_at, cutoff))
           .map((c) => {
             const line = lines.get(c.id);
+            const decisionId = allowed(c.observed, cutoff) ? c.decision_id : undefined;
+            const about = (key: string) =>
+              (bySource.get(key) ?? [])
+                .filter((r) => r.rel === 'about' && allowed(r.updated_at, cutoff))
+                .map((r) => r.dst_id);
             return {
               id: c.id,
               source: c.source,
@@ -92,11 +113,11 @@ export async function readFrames(
               owner: c.person_id,
               anchors: c.anchor_turns,
               refs: c.evidence_refs,
-              decision: allowed(c.observed, cutoff) ? c.title : undefined,
+              decision: decisionId ? c.title : undefined,
+              decisionId,
               line: line && line.known <= cutoff ? line.key : undefined,
-              entities: (bySource.get(c.id) ?? [])
-                .filter((r) => r.rel === 'about' && allowed(r.updated_at, cutoff))
-                .map((r) => r.dst_id),
+              entities: about(c.id),
+              decisionEntities: decisionId ? about(decisionId) : [],
             };
           });
         return {
@@ -110,6 +131,15 @@ export async function readFrames(
           people: links(m.people),
           actions,
           entities: actions.flatMap((a) => a.entities),
+          links: (byLink.get(m.id) ?? [])
+            .filter((r) => allowed(r.observed, cutoff))
+            .map((r) => ({
+              from: r.src_id,
+              to: r.dst_id,
+              kind: r.rel,
+              known: time(r.observed),
+              refs: r.evidence,
+            })),
           events: (bySource.get(m.id) ?? [])
             .filter((r) => r.src_type === 'mn.meeting' && allowed(r.updated_at, cutoff))
             .map((r) => ({
@@ -118,6 +148,7 @@ export async function readFrames(
               rel: r.rel,
               status: r.status,
               human: r.created_by === 'human',
+              refs: r.evidence,
               turn: r.evidence?.[0]?.turn,
               quote: r.evidence?.[0]?.quote,
             })),
@@ -144,8 +175,22 @@ export async function meetingMemory(
   const frames = input.snapshot(),
     now = frames.find((x) => x.id === id);
   if (!now) return;
-  const result = projectMemory({ ...now, known: Infinity }, frames);
+  const result = projectMemory({ ...now, known: Infinity }, frames, 8, 'continuous');
+  const examples = result.projects ?? [];
+  const names = examples.length
+    ? (
+        await db.query(
+          `SELECT id,name FROM mn_scopes
+    WHERE workspace_id=$1 AND kind='project' AND status='active' AND id=ANY($2::uuid[])`,
+          [ws, examples.map((p) => p.id)],
+        )
+      ).rows
+    : [];
   return {
+    projects: examples.flatMap((p) => {
+      const name = names.find((row) => row.id === p.id)?.name;
+      return name ? [{ name, sourceId: p.sourceId, turn: p.turn }] : [];
+    }),
     meetingId: id,
     more: result.more || input.truncated,
     items: result.items.map((item) => ({

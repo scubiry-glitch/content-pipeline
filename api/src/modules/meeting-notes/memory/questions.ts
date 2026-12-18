@@ -101,6 +101,7 @@ export function projectReach(
   ws: string,
   manual: Map<string, string>,
   snapshot?: (at: number) => Frame[],
+  mode: 'memory' | 'continuous' = 'memory',
 ) {
   const visible = frames.filter((f) => f.ws === ws);
   const s = {
@@ -142,9 +143,10 @@ export function projectReach(
       entities: [],
       people: [],
     };
-    const items = projectMemory(now, past, Number.MAX_SAFE_INTEGER).items;
+    const result = projectMemory(now, past, Number.MAX_SAFE_INTEGER, mode);
+    const items = result.items;
     const tasks = items.map((c) => lookup.get(c.sourceId));
-    const projects = [...new Set(tasks.filter(Boolean))];
+    const projects = result.projects?.map((p) => p.id) ?? [...new Set(tasks.filter(Boolean))];
     const ref = manual.get(f.id)!;
     const previous = past.filter((h) => h.projects.includes(ref));
     if (!previous.length) s.noPrior++;

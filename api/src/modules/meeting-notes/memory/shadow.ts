@@ -12,6 +12,8 @@ export async function shadowSummary(db: DatabaseAdapter, ws: string, id: string,
   const overlap = items.filter((x) => stage.has(x.id)).length;
   return {
     comparisonSize: competingTasks(items)?.ids.length ?? 0,
+    reportCount: items.filter((x) => x.history.length).length,
+    backgroundCount: items.filter((x) => x.context?.length).length,
     candidates: items.length,
     overlap,
     additional: items.length - overlap,
@@ -39,6 +41,9 @@ export async function shadowNote(
         '，其中共 ' +
         result.ambiguous +
         ' 条需消歧' +
+        (result.reportCount || result.backgroundCount
+          ? '，含直接汇报 ' + result.reportCount + ' 项、关联背景 ' + result.backgroundCount + ' 项'
+          : '') +
         (result.comparisonSize ? '，可在跨会跟进中对照 ' + result.comparisonSize + ' 项' : '') +
         (result.more ? '（仅部分）' : '')
       );

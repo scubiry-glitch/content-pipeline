@@ -1,3 +1,4 @@
+import { backgroundLabels } from './continuity.js';
 import type { Candidate } from './projection.js';
 import { verifyPrediction, type Packet } from './understanding.js';
 
@@ -7,7 +8,11 @@ type Group = { ids: string[]; turns: number[]; sources: number[]; packet: Packet
 // A neighbouring turn is context only. Select competitors before showing any model result.
 export function competingTasks(items: Visible[]): Group | null {
   const eligible = items.filter(
-    (x) => !x.closed && !x.baseline.length && x.origin.some((l) => l.kind === 'source' && l.text.length >= 4),
+    (x) =>
+      !x.decisionReplaced &&
+      !x.closed &&
+      !x.baseline.length &&
+      x.origin.some((l) => l.kind === 'source' && l.text.length >= 4),
   );
   for (const lead of eligible) {
     for (const n of lead.matchTurns ?? []) {
@@ -32,7 +37,11 @@ export function competingTasks(items: Visible[]): Group | null {
               ...x.history
                 .slice(-2)
                 .reverse()
-                .map((h) => '此前汇报 ' + h.quote),
+                .map((h) => '此前汇报 ' + h.quote.slice(0, 55)),
+              ...(x.context ?? [])
+                .filter((c) => c.kind !== 'supersedes')
+                .slice(-1)
+                .map((c) => '背景·' + backgroundLabels[c.kind] + ' ' + c.quote.slice(0, 65)),
               x.decision && '决策 ' + x.decision,
               '任务 ' + x.action,
             ]

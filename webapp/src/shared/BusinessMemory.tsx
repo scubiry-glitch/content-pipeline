@@ -5,7 +5,16 @@ import { LedgerHistory } from './LedgerHistory';
 import { meetingTranscriptTurnLink } from './appLinks';
 import './business-memory.css';
 
+const backgroundLabels = {
+  same_as: '同一事项再次提及',
+  related_report: '关联事项的汇报',
+  storyline: '同线其他事项',
+  based_on: '后续决策依据',
+  reaffirms: '后续重申',
+  supersedes: '后续决策已取代原决定',
+} as const;
 const via = {
+  context: '关联背景',
   report: '此前汇报',
   decision: '关联决策',
   origin: '原会发言',
@@ -24,6 +33,12 @@ const changes = {
 };
 type Line = { turn: number; text: string };
 type Cite = { turn: number; quote: string };
+type Prior = Cite & {
+  meetingId: string;
+  at: number;
+  relocated?: boolean;
+  kind?: keyof typeof backgroundLabels;
+};
 type Item = {
   id: string;
   sourceId: string;
@@ -31,7 +46,10 @@ type Item = {
   action: string;
   via: keyof typeof via;
   decision?: string;
-  history: (Cite & { meetingId: string })[];
+  history: Prior[];
+  context?: Prior[];
+  omittedReports?: number;
+  decisionReplaced?: boolean;
   origin: (Line & { kind: string })[];
   current: Line[];
   ownerPresent: boolean;
@@ -49,6 +67,7 @@ type Comparison = {
   packet: { current: string[]; options: { source: string; detail: string }[] };
 };
 type View = {
+  projects?: { name: string; sourceId: string; turn: number }[];
   comparison?: Comparison | null;
   items: Item[];
   sourceVersion: string;
@@ -66,7 +85,7 @@ type Result = {
 type Props = { id: string; scopeId?: string | null };
 function excerpt(id: string, label: string, turn: number, text: string) {
   return (
-    <p key={id + '-' + turn}>
+    <p key={id + '-' + turn + '-' + label}>
       <Link to={meetingTranscriptTurnLink(id, turn)}>
         {label} · 第{turn}轮
       </Link>
@@ -150,6 +169,17 @@ function Panel({ id, scopeId }: Props) {
               : '未找到有可核对原话的候选。'}
             {view.more && ' 本次仅展示部分结果。'}
           </p>
+          {!!view.projects?.length && (
+            <p>
+              历史项目原话（供核对）　
+              {view.projects.map((p, i) => (
+                <span key={p.sourceId}>
+                  {i > 0 ? ' · ' : ''}
+                  <Link to={meetingTranscriptTurnLink(p.sourceId, p.turn)}>{p.name}</Link>
+                </span>
+              ))}
+            </p>
+          )}
           {group && view.canReview && (
             <details>
               <summary>同一段汇报涉及多项旧任务，比较 {group.ids.length} 项</summary>
@@ -192,10 +222,13 @@ function Panel({ id, scopeId }: Props) {
             const reading = result?.id === item.id ? result.reading : undefined;
             const flags = [
               via[item.via],
+              item.via !== 'report' && !!item.history.length && '有此前汇报',
+              item.via !== 'context' && !!item.context?.length && '有关联背景',
               item.ownerPresent && '负责人参会',
               item.sharedProject && '同项目',
               item.sharedEntity && '同主体',
               item.projectGap ? '仅一场已归项目' : item.ambiguous && '归属待辨',
+              item.decisionReplaced && '原决定已被取代',
               item.closed && '已结项',
               !!item.baseline.length && '已有关系记录',
             ].filter(Boolean);
@@ -212,11 +245,32 @@ function Panel({ id, scopeId }: Props) {
                 {item.origin.map((l) =>
                   excerpt(item.sourceId, l.kind === 'source' ? '原会' : '后续发言', l.turn, l.text),
                 )}
-                {item.history.map((h) => excerpt(h.meetingId, '此前汇报', h.turn, h.quote))}
+                {!!item.context?.length && <p>关联背景只供核对，不代表本任务已取得进展。</p>}
+                {[...item.history, ...(item.context ?? [])]
+                  .sort((a, b) => a.at - b.at)
+                  .map((h) =>
+                    excerpt(
+                      h.meetingId,
+                      [
+                        new Date(h.at).toLocaleDateString('zh-CN'),
+                        h.kind ? '背景 · ' + backgroundLabels[h.kind] : '此前汇报',
+                        h.relocated && '引文已重新定位',
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                      h.turn,
+                      h.quote,
+                    ),
+                  )}
+                {!!item.omittedReports && (
+                  <p>另有 {item.omittedReports} 场汇报未展开，可在承诺履历中核对。</p>
+                )}
                 {item.current.map((l) => excerpt(id, '本场', l.turn, l.text))}
                 {view.canReview && (
                   <>
-                    <p>确认后将本项任务、关联决策及以上发言节选发送给配置的模型，最多两次。结果仅供复核。</p>
+                    <p>
+                      确认后将本项任务、关联决策及以上原话和关联背景节选发送给配置的模型，最多两次。结果仅供复核。
+                    </p>
                     <button type="button" disabled={busy} onClick={() => run(item)}>
                       确认发送并核对
                     </button>

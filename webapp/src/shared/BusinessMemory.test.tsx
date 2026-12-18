@@ -98,16 +98,14 @@ it('先展示实际发送的竞争任务，对照一次后仅显示建议和原�
       },
     },
   };
-  read
-    .mockResolvedValueOnce({ data })
-    .mockResolvedValueOnce({
-      data: {
-        change: 'progresses',
-        commitmentId: 'c1',
-        origin: { turn: 2, quote: '请校对原图' },
-        report: { turn: 7, quote: '校对到一半' },
-      },
-    });
+  read.mockResolvedValueOnce({ data }).mockResolvedValueOnce({
+    data: {
+      change: 'progresses',
+      commitmentId: 'c1',
+      origin: { turn: 2, quote: '请校对原图' },
+      report: { turn: 7, quote: '校对到一半' },
+    },
+  });
   const r = create(
     <MemoryRouter>
       <BusinessMemory id="new" />
@@ -127,4 +125,44 @@ it('先展示实际发送的竞争任务，对照一次后仅显示建议和原�
   expect(read.mock.calls[1][3]).toEqual({ sourceVersion: 'new', compare: true, confirmed: true });
   expect(JSON.stringify(r.toJSON())).toContain('建议关联');
   expect(JSON.stringify(r.toJSON())).not.toContain('确认记入进展');
+});
+it('按时间展示来源与直接汇报，项目证据只跳回原会', async () => {
+  const read = vi.mocked(knowledgeRequest);
+  read.mockReset();
+  read.mockResolvedValueOnce({
+    data: {
+      projects: [{ name: '北区工程', sourceId: 'old', turn: 2 }],
+      items: [
+        {
+          id: 'a',
+          sourceId: 'old',
+          at: 1,
+          action: '提交灯光图纸',
+          via: 'context',
+          current: [],
+          origin: [],
+          baseline: [],
+          history: [{ at: 3, meetingId: 'middle', turn: 4, quote: '已交付第一批', relocated: true }],
+          context: [{ kind: 'storyline', at: 2, meetingId: 'earlier', turn: 1, quote: '下周再讨论设计' }],
+          omittedReports: 2,
+        },
+      ],
+    },
+  });
+  const r = create(
+    <MemoryRouter>
+      <BusinessMemory id="new" />
+    </MemoryRouter>,
+  );
+  await act(async () => {
+    await r.root.findByType('button').props.onClick();
+  });
+  const out = JSON.stringify(r.toJSON());
+  expect(out).toContain('北区工程');
+  expect(out).toContain('同线其他事项');
+  expect(out).toContain('引文已重新定位');
+  expect(out).toContain('有此前汇报');
+  expect(out.indexOf('下周再讨论设计')).toBeLessThan(out.indexOf('已交付第一批'));
+  expect(out).not.toContain('确认记入进展');
+  expect(read).toHaveBeenCalledTimes(1);
 });

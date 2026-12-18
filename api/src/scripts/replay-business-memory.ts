@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 import { Client } from 'pg';
 import { z } from 'zod';
+import { auditContinuity } from '../modules/meeting-notes/memory/continuityReplay.js';
 import { studyMemory } from '../modules/meeting-notes/memory/study.js';
 import { replayBusinessMemory } from '../modules/meeting-notes/memory/replay.js';
 
 async function main() {
   const args = z
     .tuple([z.string().min(1), z.string().uuid()])
-    .rest(z.literal('--g12'))
+    .rest(z.enum(['--g12', '--g13']))
     .parse(process.argv.slice(2));
   if (args.length > 3) throw Error('Invalid arguments');
   const cfg = z
@@ -40,7 +41,11 @@ async function main() {
     const ws = z.string().uuid().parse(scope.rows[0].workspace_id);
     await client.query("SELECT set_config('app.workspace_id',$1,true)", [ws]);
     const result =
-      args[2] === '--g12' ? await studyMemory(client, ws) : await replayBusinessMemory(client, ws);
+      args[2] === '--g13'
+        ? await auditContinuity(client, ws)
+        : args[2] === '--g12'
+          ? await studyMemory(client, ws)
+          : await replayBusinessMemory(client, ws);
     console.log(JSON.stringify(result));
   } finally {
     await client.query('ROLLBACK').catch(() => {});

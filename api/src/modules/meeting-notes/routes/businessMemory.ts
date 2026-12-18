@@ -220,7 +220,12 @@ export function registerBusinessMemory(app: FastifyInstance, deps: Deps) {
             const items = view.items.filter((x) => group.ids.includes(x.id));
             const ids = [
               id,
-              ...items.flatMap((x) => [x.id, x.sourceId, ...x.history.map((h) => h.meetingId)]),
+              ...items.flatMap((x) => [
+                x.id,
+                x.sourceId,
+                ...x.history.map((h) => h.meetingId),
+                ...(x.context ?? []).map((c) => c.meetingId),
+              ]),
             ];
             const data = compareReading(group, await ask(trialPrompt, group.packet, ids));
             await run(checked);
@@ -236,6 +241,7 @@ export function registerBusinessMemory(app: FastifyInstance, deps: Deps) {
               item.id,
               item.sourceId,
               ...(packet.history ? item.history.map((h) => h.meetingId) : []),
+              ...(packet.background ? (item.context ?? []).map((c) => c.meetingId) : []),
             ]),
           );
           await run(selected);
