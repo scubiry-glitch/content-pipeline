@@ -155,8 +155,6 @@
 }
 
 .kb-story-panel { min-width: 0; font-size: 14px; }
-.kb-story-panel > [aria-label="泳道维度"] { flex-wrap: wrap; margin-bottom: 12px; }
-.kb-story-panel > [aria-label="泳道维度"] button { min-height: 34px; }
 .kb-story-panel > .kb-story-facts { margin: 8px 0 10px; }
 .kb-story-evidence {
   list-style: none;
@@ -303,13 +301,93 @@
 }
 .kb-related-line a { white-space: nowrap; }
 
-.kb-lane-switch { display: flex; justify-content: flex-end; margin: -6px 0 6px; }
-.kb-story-browser .kb-lane-switch button {
-  font-size: 13px;
-  padding: 6px 4px;
+.kb-spine-tools, .kb-spine-modes, .kb-spine-selection {
+  display: flex;
+  align-items: center;
+}
+.kb-spine-tools {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -2px 0 12px;
+  container-type: inline-size;
+}
+.kb-spine-modes {
+  margin-left: auto;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--kb-radius);
+  background: var(--kb-surface-2);
+  box-shadow: inset 0 0 0 1px var(--kb-line-soft);
+}
+.kb-spine-tools select { font-size: 12px; min-height: 34px; cursor: pointer; }
+.kb-spine-modes button, .kb-spine-selection button {
+  border: none;
   background: transparent;
-  border: 0;
-  color: var(--kb-accent);
+  color: var(--kb-ink-2);
+  font-size: 13px;
   cursor: pointer;
 }
-.kb-lane-switch button:hover { text-decoration: underline; }
+.kb-spine-modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+.kb-spine-modes button:hover { color: var(--kb-ink); background: var(--kb-surface-hover); }
+.kb-spine-modes button[aria-pressed="true"] {
+  color: var(--kb-accent);
+  background: var(--kb-surface);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 1px var(--kb-line-soft);
+}
+.kb-spine-selection {
+  justify-content: space-between;
+  margin: 0 0 10px;
+  padding: 3px 6px;
+  border-radius: var(--kb-radius-sm);
+  background: var(--kb-accent-soft);
+}
+.kb-spine-selection button {
+  padding: 6px;
+  color: var(--kb-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kb-spine-selection button:last-child { flex: none; display: grid; place-items: center; }
+.kb-story-browser .kb-spine-dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  margin: 2px 0 -10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.kb-spine-dot::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--kb-surface), 0 0 0 4px var(--kb-line);
+}
+.kb-spine-dot:hover::before, .kb-spine-dot[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 2px var(--kb-surface), 0 0 0 4px currentColor;
+}
+.kb-topo-node:focus-visible { outline: 2px solid var(--kb-accent); outline-offset: 2px; }
+@container (max-width: 412px) {
+  .kb-spine-modes button { padding-inline: 8px; min-height: 34px; }
+  .kb-spine-tools select { max-width: 34%; min-height: 38px; }
+  .kb-spine-tools select + .kb-spine-modes button svg { display: none; }
+}
+@container (max-width: 290px) {
+  .kb-spine-tools select { max-width: 100%; }
+  .kb-spine-modes button svg { display: none; }
+}

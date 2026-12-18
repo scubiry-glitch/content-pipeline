@@ -12,6 +12,7 @@ import type { StoryContext } from './storiesApi';
 import { useStorylineIndex } from './useStorylineIndex';
 import { perspectiveSummary, StorylinePicker } from './StorylinePerspectives';
 import { StorylineIndexTree } from './StorylineIndexTree';
+import { spineMode } from './SpineViews';
 import { StorylineReader } from './StorylineReader';
 import './storyline-workspace.css';
 
@@ -98,7 +99,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     if (!cards?.some((item) => item.key === key)) next.delete('q');
     next.set('line', key);
     if (next.get('tab') !== 'execution') next.delete('tab');
-    for (const field of ['issue', 'ledger', 'version', 'view']) next.delete(field);
+    if (!spineMode(next.get('view'))) next.delete('view');
+    for (const field of ['issue', 'ledger', 'version']) next.delete(field);
     setParams(next);
   };
 

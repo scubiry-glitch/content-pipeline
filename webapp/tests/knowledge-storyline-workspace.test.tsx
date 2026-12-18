@@ -208,7 +208,12 @@ it('切换分析、泳道和证据使用同一条线，刷新或后退时显示�
   await act(async () => view('分析').props.onClick());
   expect(url.searchParams.get('tab')).toBe('analysis');
   await act(async () => view('脉络').props.onClick());
-  const lane = () => button('泳道分析');
+  const controls = () => button('脉络视图').findAllByType('button');
+  expect(controls().map(b => b.props['aria-label'])).toEqual(['时间线', '因果图', '泳道图']);
+  expect(button('时间线').props['aria-pressed']).toBe(true);
+  await act(async () => button('因果图').props.onClick());
+  expect(url.searchParams.get('view')).toBe('causal');
+  const lane = () => button('泳道图');
   await act(async () => lane().props.onClick());
   expect(url.searchParams.get('view')).toBe('lanes');
   expect(url.searchParams.get('line')).toBe('b');
@@ -413,8 +418,8 @@ it('页内导航独立于目录，收起目录后仍可带着当前线进入执�
   expect(focusQuery.get('scopeId')).toBe('p');
   expect(focusQuery.has('line')).toBe(false);
   const tabs = button('故事线视图').findAllByType('button');
-  expect(tabs.map(t => t.children[0])).toEqual(['脉络', '执行跟踪', '分析', '证据 1']);
-  await act(async () => tabs[1].props.onClick());
+  expect(tabs.map(t => t.children[0])).toEqual(['脉络', '分析', '执行跟踪', '证据 1']);
+  await act(async () => tabs[2].props.onClick());
   expect(url.searchParams.get('tab')).toBe('execution');
   const req = calls.find(u => u.pathname.endsWith('/storylines/b/execution'))!;
   expect(req.searchParams.get('scopeId')).toBe('p');
@@ -468,4 +473,19 @@ it('空记录与不匹配的响应明确区分，重试后只展示当前线', a
   executionFixture = null;
   await act(async () => root.root.findAllByType('button').find(b => b.children[0] === '重试')!.props.onClick());
   expect(result()).toContain('本线暂无可见执行记录');
+});
+
+it('记住上次的脉络视图，显式泳道链接优先且切线不丢视图', async () => {
+  const memory = new Map<string,string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => memory.get(k), setItem: (k: string,v: string) => memory.set(k,v) });
+  await render('/kb/storylines?line=a');
+  await act(async () => button('因果图').props.onClick());
+  act(() => root.unmount());
+  await render('/kb/storylines?line=b');
+  expect(button('因果图').props['aria-pressed']).toBe(true);
+  act(() => root.unmount());
+  await render('/kb/storylines?line=b&view=lanes');
+  expect(button('泳道图').props['aria-pressed']).toBe(true);
+  await act(async () => entries().find(n => n.props['data-story-key'] === 'a')!.props.onClick());
+  expect(button('泳道图').props['aria-pressed']).toBe(true);
 });

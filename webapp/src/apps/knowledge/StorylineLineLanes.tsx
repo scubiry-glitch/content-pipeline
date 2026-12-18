@@ -435,6 +435,7 @@ function dotTitle(dot: MemberDot): string {
 }
 
 interface Selection {
+  pointKey?: string;
   heading: string;
   items: StorylineMemberItem[];
 }
@@ -450,11 +451,15 @@ export function StorylineLineLanes({
   label,
   members,
   laneBy = 'kind',
+  selectedKey,
+  onSelectEvent,
   onOpenNode,
 }: {
   label: string;
   members: readonly StorylineMemberItem[];
   laneBy?: LaneDimension;
+  selectedKey?: string | null;
+  onSelectEvent?: (key: string | null) => void;
   /** 打开成员的节点详情；不传时面板只展示不跳转 */
   onOpenNode?: (kind: string, id: string) => void;
 }) {
@@ -467,6 +472,10 @@ export function StorylineLineLanes({
 
   const [hover, setHover] = useState<Hover | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
+  // 上方跨视图选中条关闭时，同步清除点选面板。整道选择仍由泳道图管理。
+  useEffect(() => {
+    if (selectedKey === null) setSelection(previous => previous?.pointKey ? null : previous);
+  }, [selectedKey]);
   // 点人高亮：选中某个责任人后，他负责的点照常显示，其余变淡；任何维度都可用
   const [focusOwner, setFocusOwner] = useState<string | null>(null);
   const [showAllOwners, setShowAllOwners] = useState(false);
@@ -487,23 +496,29 @@ export function StorylineLineLanes({
     const items = dotsNear(lane, d.x).sort(byDate);
     const days = [...new Set(items.map((m) => day(m.at)))];
     const when = days.length === 1 ? days[0] : `${days[0]} ～ ${days[days.length - 1]}`;
-    setSelection({ heading: `${shortLabel(lane.label, 16)} · ${when} · ${items.length} 条`, items });
-  }, []);
+    onSelectEvent?.(memberKey(d.member));
+    setSelection({ pointKey: memberKey(d.member), heading: `${shortLabel(lane.label, 16)} · ${when} · ${items.length} 条`, items });
+  }, [onSelectEvent]);
 
   const selectLane = useCallback((lane: Lane) => {
+    onSelectEvent?.(null);
     setSelection({
       heading: `${lane.label} · 全部 ${lane.count} 条`,
       items: lane.dots.flatMap((d) => d.members).sort(byDate),
     });
-  }, []);
+  }, [onSelectEvent]);
 
   const selectedKeys = useMemo(() => new Set((selection?.items ?? []).map(memberKey)), [selection]);
+  const clearSelection = () => {
+    setSelection(null);
+    onSelectEvent?.(null);
+  };
   const onKey = (run: () => void) => (e: ReactKeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       run();
     } else if (e.key === 'Escape') {
-      setSelection(null);
+      clearSelection();
     }
   };
 
@@ -603,7 +618,7 @@ export function StorylineLineLanes({
                   </text>
                   {lane.dots.map((d, di) => {
                     const badgeLeft = d.x > RIGHT - 44;
-                    const selected = d.members.some((m) => selectedKeys.has(memberKey(m)));
+                    const selected = d.members.some((m) => selectedKey === memberKey(m) || selectedKeys.has(memberKey(m)));
                     const pinned = d.members.some((m) => m.pinned);
                     const hitLabel =
                       d.members.length > 1
@@ -642,6 +657,7 @@ export function StorylineLineLanes({
                           role="button"
                           tabIndex={0}
                           aria-label={hitLabel}
+                          aria-pressed={selected}
                           data-member={memberKey(d.member)}
                           onMouseEnter={() => setHover({ members: d.members, x: d.x, y: cy })}
                           onFocus={() => setHover({ members: d.members, x: d.x, y: cy })}
@@ -661,7 +677,7 @@ export function StorylineLineLanes({
       </div>
       <LanesLegend members={members} />
       {selection ? (
-        <SelectionPanel selection={selection} onClose={() => setSelection(null)} onOpenNode={onOpenNode} />
+        <SelectionPanel selection={selection} onClose={clearSelection} onOpenNode={onOpenNode} />
       ) : null}
     </div>
   );
@@ -933,32 +949,11 @@ export function LaneDimensionSwitch({
   value: LaneDimension;
   onChange: (next: LaneDimension) => void;
 }) {
-  const options: Array<[LaneDimension, string]> = [
-    ['kind', '证据类型'],
-    ['scope', '项目 / 相关方'],
-    ['owner', '责任人'],
-  ];
   return (
-    <div role="group" aria-label="泳道维度" style={{ display: 'inline-flex', gap: 4 }}>
-      {options.map(([v, text]) => (
-        <button
-          key={v}
-          type="button"
-          aria-pressed={value === v}
-          onClick={() => onChange(v)}
-          style={{
-            fontSize: 11.5,
-            padding: '2px 8px',
-            borderRadius: 6,
-            border: '1px solid var(--kb-line, #E4E0D5)',
-            background: value === v ? 'var(--kb-surface-2, #F7F4EC)' : 'transparent',
-            color: value === v ? 'var(--kb-ink-2, #3B4046)' : 'var(--kb-ink-3, #6b7280)',
-            cursor: 'pointer',
-          }}
-        >
-          {text}
-        </button>
+    <select aria-label="泳道维度" value={value} onChange={e => onChange(e.target.value as LaneDimension)}>
+      {(['kind', 'scope', 'owner'] as const).map(key => (
+        <option key={key} value={key}>{DIMENSION_LABEL[key]}</option>
       ))}
-    </div>
+    </select>
   );
 }

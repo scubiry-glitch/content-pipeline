@@ -20,6 +20,10 @@ import {
 import type { Detail as RichStorylineDetail } from './storiesApi';
 
 export interface CausalSpineProps {
+  /** 管理页省略 mode 时保留原来的合并阅读。 */
+  mode?: 'timeline' | 'causal';
+  selectedKey?: string | null;
+  onSelectEvent?: (key: string | null) => void;
   detail: Pick<StorylineDetailData, 'label' | 'members'>;
   edges: UnifiedCausalEdge[];
   stages: UnifiedStage[];
@@ -154,6 +158,9 @@ function daysLabel(days: number | null): string {
 }
 
 export function CausalSpine({
+  mode,
+  selectedKey,
+  onSelectEvent,
   detail,
   edges,
   stages,
@@ -316,10 +323,22 @@ export function CausalSpine({
     rowRefs.current.get(key)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
+  const selectedNode = topoNodes.find(n => (foldedTo.get(n.id) ?? n.id) === selectedKey);
+  const selectNode = (id: string) => {
+    const key = foldedTo.get(id) ?? id;
+    if (!onSelectEvent) return scrollToRow(key);
+    if (rowIndex.has(key)) onSelectEvent(key === selectedKey ? null : key);
+    else {
+      const ref = normalized.refs.get(id);
+      if (ref?.kind) onOpenNode?.(ref.kind, ref.id);
+    }
+  };
+
   // 因果链需要 ≥2 条带日期的证据；这只影响因果区，不影响时间线本身
   const showGuide = dated.length < 2;
   // 一条带日期的都没有时，未记录日期的成员直接展开，否则时间线会是空的
-  const undatedExpanded = undatedOpen || dated.length === 0;
+  const undatedExpanded = undatedOpen || dated.length === 0 ||
+    undated.some(m => m.kind + ':' + m.id === selectedKey);
 
   /** 行内结构标记：汇入 / 长程汇入 / 分叉 / 自身相邻出边 */
   const renderMarks = (key: string, rowIdx: number) => {
@@ -489,7 +508,7 @@ export function CausalSpine({
   const renderMemberRow = (m: StorylineMemberItem, rowIdx: number, isLast: boolean) => {
     const key = `${m.kind}:${m.id}`;
     const dot = KIND_DOT_COLOR[m.kind] ?? 'var(--kb-accent)';
-    const hovered = hoverId === key;
+    const hovered = hoverId === key || selectedKey === key;
     return (
       <li
         key={key}
@@ -515,19 +534,26 @@ export function CausalSpine({
           {mmdd(m.at ?? null)}
         </time>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          <span
-            title={formatPivotCellLabel('nodeType', m.kind)}
-            style={{
-              width: 11,
-              height: 11,
-              borderRadius: '50%',
-              background: dot,
-              border: '2px solid var(--kb-surface)',
-              boxShadow: '0 0 0 2px var(--kb-line)',
-              marginTop: 13,
-              flexShrink: 0,
-            }}
-          />
+          {onSelectEvent ? (
+            <button type="button" className="kb-spine-dot" style={{ color: dot }}
+              aria-label={'选中事件 ' + (m.title || m.id)} aria-pressed={selectedKey === key}
+              title={formatPivotCellLabel('nodeType', m.kind) + ' · 选中后可切换视图查看'}
+              onClick={() => onSelectEvent(selectedKey === key ? null : key)} />
+          ) : (
+            <span
+              title={formatPivotCellLabel('nodeType', m.kind)}
+              style={{
+                width: 11,
+                height: 11,
+                borderRadius: '50%',
+                background: dot,
+                border: '2px solid var(--kb-surface)',
+                boxShadow: '0 0 0 2px var(--kb-line)',
+                marginTop: 13,
+                flexShrink: 0,
+              }}
+            />
+          )}
           {!isLast && (
             <span
               aria-hidden="true"
@@ -603,8 +629,11 @@ export function CausalSpine({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {mode === 'causal' && hasTopology && topology.edges.every(e => e.confidence === 'temporal') && (
+        <small style={{ color: 'var(--kb-ink-2)' }}>连线仅根据时间先后推断，因果关系仍需原文验证。</small>
+      )}
       {/* 1. 因果拓扑速读：按拓扑档位三选一 */}
-      {hasTopology && topology.kind === 'chain' && (
+      {mode !== 'timeline' && hasTopology && topology.kind === 'chain' && (
         <section style={cardStyle} aria-label="因果链速读">
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3)', marginBottom: 8 }}>因果链速读</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12.5 }}>
@@ -619,12 +648,13 @@ export function CausalSpine({
                   )}
                   <button
                     type="button"
-                    onClick={() => scrollToRow(id)}
+                    onClick={() => selectNode(id)}
+                    aria-pressed={onSelectEvent ? selectedNode?.id === id : undefined}
                     onMouseEnter={() => setHoverId(id)}
                     onMouseLeave={() => setHoverId(null)}
                     title={ref?.title ?? id}
                     style={{
-                      background: 'none',
+                      background: selectedNode?.id === id ? 'var(--kb-accent-soft)' : 'none',
                       border: 'none',
                       padding: 0,
                       cursor: 'pointer',
@@ -645,7 +675,7 @@ export function CausalSpine({
         </section>
       )}
 
-      {hasTopology && topology.kind !== 'chain' && (
+      {mode !== 'timeline' && hasTopology && topology.kind !== 'chain' && (
         <section style={cardStyle} aria-label="因果拓扑速读">
           <div
             style={{
@@ -669,7 +699,9 @@ export function CausalSpine({
           <TopoRead
             topology={topology}
             nodes={topoNodes}
-            hoverId={hoverId}
+            hoverId={hoverId ?? selectedNode?.id}
+            selectedId={selectedNode?.id}
+            onSelect={onSelectEvent ? selectNode : undefined}
             onHover={setHoverId}
             onOpenGraph={onOpenGraph}
             edgesOverride={topology.kind === 'mesh' && !allEdgesOpen ? mainPathEdges : undefined}
@@ -697,7 +729,7 @@ export function CausalSpine({
       )}
 
       {/* 待复核因果边：环 / 时序违例 */}
-      {topology.cycleEdges.length > 0 && (
+      {mode !== 'timeline' && topology.cycleEdges.length > 0 && (
         <section style={cardStyle} aria-label="待复核因果边">
           <button
             type="button"
@@ -741,18 +773,20 @@ export function CausalSpine({
       )}
 
       {/* 因果区空态：只占因果位，不吃掉时间线 */}
-      {!hasTopology && showGuide && (
+      {mode !== 'timeline' && !hasTopology && (showGuide || mode === 'causal') && (
         <section style={cardStyle} aria-label="因果链速读">
           <div style={{ fontSize: 12, color: 'var(--kb-ink-3)', marginBottom: 6 }}>因果链速读</div>
           <div style={{ color: 'var(--kb-ink-3)', fontSize: 13 }}>
-            需要 ≥2 条带日期的证据才能推断因果链。
+            {showGuide ? '需要 ≥2 条带日期的证据才能推断因果链。' : '暂无可展示的因果关系，可切换到时间线查看事件。'}
           </div>
         </section>
       )}
 
-
+      {mode === 'causal' && hasTopology && selectedKey && !selectedNode && (
+        <small role="status">选中事件尚未关联到图中的节点。</small>
+      )}
       {/* 2. 脊线 */}
-      <section style={cardStyle} aria-label="时间线与因果">
+      {mode !== 'causal' && <section style={cardStyle} aria-label="时间线与因果">
         <div
           style={{
             display: 'flex',
@@ -903,7 +937,7 @@ export function CausalSpine({
             </ol>
           </div>
         )}
-      </section>
+      </section>}
 
       {/* 3. 跨线交接：默认收起，只留计数 chip */}
       {handoffTotal > 0 && (
@@ -955,12 +989,12 @@ export function CausalSpine({
         </section>
       )}
 
-      <Link
+      {mode !== 'timeline' && <Link
         to="/kb/graph"
         style={{ alignSelf: 'flex-start', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', textDecoration: 'none' }}
       >
         在图谱树中查看完整网络 ›
-      </Link>
+      </Link>}
     </div>
   );
 }

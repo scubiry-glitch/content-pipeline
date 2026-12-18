@@ -416,20 +416,18 @@ describe('线泳道维度', () => {
     expect(dotsNear(lane, 130).map((x) => x.id)).toEqual(['c']);
   });
 
-  it('维度切换器：三个按钮（证据类型 / 项目 / 相关方 / 责任人），点击回调新维度并标记按下态', () => {
+  it('泳道分组使用下拉框，切换时回调新维度', () => {
     const onChange = vi.fn();
     let tree: any;
     act(() => {
       tree = create(<LaneDimensionSwitch value="kind" onChange={onChange} />);
     });
-    const buttons = tree.root.findAll((n: any) => n.type === 'button');
-    expect(buttons.map((b: any) => b.props.children)).toEqual(['证据类型', '项目 / 相关方', '责任人']);
-    expect(buttons[0].props['aria-pressed']).toBe(true);
-    expect(buttons[1].props['aria-pressed']).toBe(false);
-    expect(buttons[2].props['aria-pressed']).toBe(false);
-    act(() => buttons[1].props.onClick());
+    const select = tree.root.findByType('select');
+    expect(select.props.value).toBe('kind');
+    expect(select.findAllByType('option').map((b: any) => b.props.children)).toEqual(['证据类型', '项目 / 相关方', '责任人']);
+    act(() => select.props.onChange({ target: { value: 'scope' } }));
     expect(onChange).toHaveBeenCalledWith('scope');
-    act(() => buttons[2].props.onClick());
+    act(() => select.props.onChange({ target: { value: 'owner' } }));
     expect(onChange).toHaveBeenCalledWith('owner');
   });
 });

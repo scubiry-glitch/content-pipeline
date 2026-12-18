@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { Settings2 } from 'lucide-react';
 import { nodeLink } from '../../shared/appLinks';
 import { PerspectiveEvidence } from './StorylinePerspectives';
-import { CausalSpine } from './CausalSpine';
+import { savedMode, spineMode, SpineViews, type SpineMode } from './SpineViews';
 import { growthNames } from './graphApi';
 import { knowledgeApi, KnowledgeRequestError } from './knowledgeApi';
 import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
@@ -14,7 +14,6 @@ import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import { storiesApi, type Card, type Detail, type StoryContext } from './storiesApi';
 import { StorylineAxisPanel } from './StorylineAxisPanel';
 import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
-import { LaneDimensionSwitch, StorylineLineLanes, type LaneDimension } from './StorylineLineLanes';
 import { mergeNote, tidyStorylineMembers } from './storylineMembers';
 import {
   sortStorylineMembersByTime,
@@ -48,20 +47,26 @@ export function StorylineReader({ card, context, onSelect }: Props) {
   const [synthesis, setSynthesis] = useState<StorylineSynthesisView | null>(null);
   const [generating, setGenerating] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [laneBy, setLaneBy] = useState<LaneDimension>(() => {
-    try {
-      const saved = localStorage.getItem('kb_lane_by');
-      return saved === 'scope' || saved === 'owner' ? saved : 'kind';
-    } catch {
-      return 'kind';
-    }
-  });
-  const laneMode = params.get('view') === 'lanes';
+  // 显式视图链接优先，初次打开时固定回退值，避免后退时被后来保存的偏好覆盖。
+  const [initialMode] = useState(savedMode);
+  const [lastMode, setLastMode] = useState(initialMode);
+  const explicit = spineMode(params.get('view'));
+  const mode = explicit ?? initialMode;
   const detailTab = params.get('tab');
-  const tab = laneMode ? 'spine' : detailTab === 'execution' || detailTab === 'analysis' || detailTab === 'evidence' ? detailTab : 'spine';
-  const setTab = (next: string) => {
+  const tab = !explicit && (detailTab === 'execution' || detailTab === 'analysis' || detailTab === 'evidence')
+    ? detailTab : 'spine';
+  const setMode = (next: SpineMode) => {
+    try { localStorage.setItem('kb_spine_view', next); } catch { /* URL 仍可用 */ }
     const updated = new URLSearchParams(params);
-    if (next === 'lanes') updated.set('view', 'lanes');
+    updated.set('view', next);
+    updated.delete('tab');
+    setParams(updated);
+  };
+  const setTab = (next: string) => {
+    if (next === tab) return;
+    if (tab === 'spine') setLastMode(mode);
+    const updated = new URLSearchParams(params);
+    if (next === 'spine') updated.set('view', lastMode);
     else updated.delete('view');
     if (next !== 'execution') {
       for (const field of ['issue', 'version', 'ledger']) updated.delete(field);
@@ -170,7 +175,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
       </header>
       <div role="group" aria-label="故事线视图" className="kb-story-views">
         {[
-          ['spine', '脉络'], ['execution', '执行跟踪'], ['analysis', '分析'],
+          ['spine', '脉络'], ['analysis', '分析'], ['execution', '执行跟踪'],
           ['evidence', members ? `证据 ${shown.length}` : '证据'],
         ].map(([key, label]) => (
           <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}>
@@ -188,19 +193,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
       {tab !== 'execution' && !failed && !members && <ContentSkeleton variant="detail" rows={6} label="正在加载故事线详情…" showBar />}
       {tab !== 'execution' && members && (
         <div className="kb-story-panel">
-          {tab === 'spine' && <div className="kb-lane-switch">
-            <button type="button" aria-label="泳道分析" aria-pressed={laneMode}
-              onClick={() => setTab(laneMode ? 'spine' : 'lanes')}>{laneMode ? '返回时间线' : '泳道分析'}</button>
-          </div>}
-          {laneMode ? (
-            <>
-              <LaneDimensionSwitch value={laneBy} onChange={(next) => {
-                setLaneBy(next);
-                try { localStorage.setItem('kb_lane_by', next); } catch { /* 仅本次生效 */ }
-              }} />
-              <StorylineLineLanes label={card.label} members={shown} laneBy={laneBy} onOpenNode={openNode} />
-            </>
-          ) : tab === 'analysis' ? (
+          {tab === 'analysis' ? (
             <>
               <StorylineAnalysisPanel richDetail={rich} memberCount={card.memberCount} synthesis={synthesis}
                 generating={generating} generateNote={note} onGenerate={generate} />
@@ -209,7 +202,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
           ) : tab === 'evidence' ? (
             <StorylineEvidence shown={shown} folded={members.length - shown.length} evidenceUrl={evidenceUrl} />
           ) : (
-            <CausalSpine detail={{ label: card.label, members }} displayMembers={shown} edges={edges} stages={stages}
+            <SpineViews mode={mode} onChange={setMode} detail={{ label: card.label, members }} displayMembers={shown} edges={edges} stages={stages}
               richDetail={rich} onOpenNode={openNode} onOpenStoryline={onSelect} />
           )}
         </div>

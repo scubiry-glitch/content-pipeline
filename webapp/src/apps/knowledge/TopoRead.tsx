@@ -2,7 +2,7 @@
 // 因果拓扑速读：纯 SVG 分层小图，不引第三方图库。
 // chain 档不画图（由调用方渲染文字链），这里只服务 branchy / mesh。
 // 视觉只用 knowledge-studio.css 的 --kb-* token，节点 pill 对齐图谱树的胶囊风格。
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { CausalTopology, ClassifiedCausalEdge } from './storylinesModel';
 
 export interface TopoNode {
@@ -21,6 +21,8 @@ export interface TopoReadProps {
   /** 与脊线共享的 hover key（节点 id）；null 表示未悬停 */
   hoverId?: string | null;
   onHover?: (id: string | null) => void;
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
   onOpenGraph?: () => void;
   /** mesh 档只画主链时由调用方传入子集 */
   edgesOverride?: readonly ClassifiedCausalEdge[];
@@ -59,6 +61,8 @@ export function TopoRead({
   nodes,
   hoverId,
   onHover,
+  selectedId,
+  onSelect,
   onOpenGraph,
   edgesOverride,
 }: TopoReadProps) {
@@ -95,6 +99,18 @@ export function TopoRead({
     return { pos, width, height };
   }, [nodes, topology.layerOf]);
 
+  // 大图按原比例滚动，切换视图时将选中节点带入图内可见区域。
+  const viewport = useRef<HTMLDivElement>(null);
+  const point = selectedId ? layout.pos.get(selectedId) : undefined;
+  useEffect(() => {
+    const el = viewport.current;
+    if (!point || !el) return;
+    if (point.x < el.scrollLeft || point.x + point.w > el.scrollLeft + el.clientWidth)
+      el.scrollLeft = point.x - (el.clientWidth - point.w) / 2;
+    if (point.y < el.scrollTop || point.y + point.h > el.scrollTop + el.clientHeight)
+      el.scrollTop = point.y - (el.clientHeight - point.h) / 2;
+  }, [point?.x, point?.y, selectedId]);
+
   const connected = useMemo(() => {
     if (!hoverId) return new Set<string>();
     const set = new Set<string>();
@@ -109,14 +125,14 @@ export function TopoRead({
 
   return (
     <div>
-      <div style={{ overflowX: 'auto' }}>
+      <div ref={viewport} style={{ overflow: 'auto', maxHeight: onSelect ? '65vh' : undefined }}>
         <svg
           width={layout.width}
           height={layout.height}
           viewBox={`0 0 ${layout.width} ${layout.height}`}
-          role="img"
+          role={onSelect ? 'group' : 'img'}
           aria-label="因果拓扑速读"
-          style={{ display: 'block', maxWidth: '100%' }}
+          style={{ display: 'block', maxWidth: onSelect ? 'none' : '100%' }}
         >
           <defs>
             <marker id="topo-arrow-main" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -174,6 +190,16 @@ export function TopoRead({
               <g
                 key={n.id}
                 className="kb-topo-node"
+                role={onSelect ? 'button' : undefined}
+                tabIndex={onSelect ? 0 : undefined}
+                aria-label={n.title}
+                aria-pressed={onSelect ? selectedId === n.id : undefined}
+                onClick={onSelect && (() => onSelect(n.id))}
+                onKeyDown={onSelect && (e => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault();
+                  onSelect(n.id);
+                })}
                 opacity={dimmed(n.id) ? 0.3 : 1}
                 onMouseEnter={() => onHover?.(n.id)}
                 onMouseLeave={() => onHover?.(null)}
