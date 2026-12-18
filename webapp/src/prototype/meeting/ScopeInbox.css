@@ -162,11 +162,12 @@
 }
 .sr-sources > div {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
+  flex-direction: column;
+  gap: 2px;
   padding: 4px 0;
 }
 .sr-sources a {
   padding: 6px 0;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

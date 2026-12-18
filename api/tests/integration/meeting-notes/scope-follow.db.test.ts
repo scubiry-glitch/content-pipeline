@@ -183,6 +183,7 @@ it('单场自动补建议只读，尊重暂缓、试点和已生成的建议', a
   const url = '/meetings/' + b + '/scope-recommendations';
   const before = await review(b);
   const hints = await get(url);
+  expect(hints.sourceTitles[a]).toBe('会议0');
   expect(hints.items).toContainEqual(
     expect.objectContaining({ kind: 'project', scopeId: p, name: '甲厂项目', sources: [a] }),
   );

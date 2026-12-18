@@ -43,3 +43,16 @@ export async function snapshots(db: SuggestDb, ws: string, id?: string, q = '', 
   );
   return result.rows;
 }
+
+// 只补展示用的标题，不改变审核版本或建议的来源顺序。
+export async function sourceTitles(db: SuggestDb, ws: string, current: string, sources: string[]) {
+  const ids = [...new Set(sources.filter(id => id !== current))];
+  if (!ids.length) return {};
+  const { rows } = await db.query(
+    `SELECT v.id, v.title FROM v_mn_meeting v
+     JOIN assets a ON a.id=v.id AND a.workspace_id=$1
+     WHERE v.workspace_id=$1 AND v.id=ANY($2::text[]) AND ${visibleAsset('a')}`,
+    [ws, ids],
+  );
+  return Object.fromEntries(rows.filter(r => r.title?.trim()).map(r => [r.id, r.title.trim()]));
+}

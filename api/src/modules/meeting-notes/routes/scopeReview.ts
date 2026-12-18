@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { authenticate } from '../../../middleware/auth.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { filters, inbox, reviewOf } from '../scope/review.js';
-import { snapshots } from '../scope/reviewRead.js';
+import { snapshots, sourceTitles } from '../scope/reviewRead.js';
 import { decisionSchema, decideScope, ReviewError, uuid } from '../scope/decision.js';
 import { SuggestionError } from '../scope/suggestRepository.js';
 import type { MeetingNotesRouteCtx } from './context.js';
@@ -56,7 +56,8 @@ export function registerReviewRoutes(fastify: FastifyInstance, { engine }: Meeti
         if (!rows.length) throw new ReviewError(404, 'NOT_FOUND');
         const review = reviewOf(rows[0]);
         if (!reviewWritesEnabled()) review.allowedActions = [];
-        return review;
+        const titles = await sourceTitles(db, ws, id!, review.evidence.map(e => e.meetingId));
+        return { ...review, sourceTitles: titles };
       });
       const degraded =
         mode === 'review' && data.suggestions.some((s: { evidenceIds: string[] }) => !s.evidenceIds.length);

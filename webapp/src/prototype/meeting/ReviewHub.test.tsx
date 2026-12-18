@@ -65,6 +65,7 @@ it('打开单场自动补齐建议，只有点击确认才写入', async () => {
     data: {
       reviewVersion: 'v1',
       state: 'ok',
+      sourceTitles: { a: '试制进度会' },
       items: [
         {
           kind: 'project',
@@ -81,7 +82,7 @@ it('打开单场自动补齐建议，只有点击确认才写入', async () => {
   api.scopeDecision.mockResolvedValue({ data: { bindings: [] } });
   const onChange = vi.fn();
   const view = await render(<ScopeInbox id="m" onChange={onChange} />);
-  expect(view.text()).toContain('试制');
+  expect(view.text()).toContain('试制进度会');
   expect(view.text()).not.toContain('会议详情');
   expect(view.text()).not.toContain('周会');
   expect(view.text()).toContain('待核实');
@@ -140,6 +141,7 @@ it('共同参会人的来源按会议去重折叠，保留本场原文与有定�
         kind: 'project', id: 's', name: '试制', rank: 1, score: 0.75,
         reasons: [{ signal: 'people', text: '共同参会人' }], evidenceIds: ['a','b','c','d','e'],
       }],
+      sourceTitles: { other: '项目复盘会', second: '  ' },
       evidence: [
         { id: 'a', meetingId: 'other', anchors: [] },
         { id: 'b', meetingId: 'other', anchors: [] },
@@ -152,6 +154,8 @@ it('共同参会人的来源按会议去重折叠，保留本场原文与有定�
   const view = await render(<ScopeInbox id="m" />);
   expect(view.text()).not.toContain('无精确引文');
   expect(view.text()).toContain('关联会议 · 2 场');
+  expect(view.text()).toContain('项目复盘会');
+  expect(view.text()).toContain('未命名会议');
   expect(view.text()).toContain('本场原文');
   expect(view.text()).toContain('保留精确引文');
   expect(view.text()).toContain('turn=0');

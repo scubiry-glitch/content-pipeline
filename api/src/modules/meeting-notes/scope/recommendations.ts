@@ -1,5 +1,5 @@
 import { ReviewError } from './decision.js';
-import { snapshots } from './reviewRead.js';
+import { snapshots, sourceTitles } from './reviewRead.js';
 import { kinds, reviewOf } from './review.js';
 import { refreshScopeSuggestions, type SuggestDb } from './suggestRepository.js';
 import { knowledgeLines } from './suggestTriggers.js';
@@ -44,5 +44,6 @@ export async function recommendations(db: SuggestDb, ws: string, id: string) {
       ),
       sources: [...new Set(r.reasons.flatMap((t) => (t.signal === 'mention' ? [id] : (t.sources ?? []))))],
     }));
-  return { reviewVersion: review.reviewVersion, state: items.length ? 'ok' : 'empty', items };
+  const titles = await sourceTitles(db, ws, id, items.flatMap(item => item.sources));
+  return { sourceTitles: titles, reviewVersion: review.reviewVersion, state: items.length ? 'ok' : 'empty', items };
 }

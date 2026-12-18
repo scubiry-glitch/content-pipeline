@@ -219,7 +219,7 @@ export function ReviewPanel({ id, onChange, inline = false }: { id: string; onCh
                         {inline ? <MonoMeta>自动建议 · 第 {o.rank} 位</MonoMeta> : <small>自动建议 · 第 {o.rank} 位 · 待核实</small>}
                       </div>
                       <p>{o.reasons.join('、')}</p>
-                      <ScopeEvidence id={id} sources={o.sources.map(meetingId => ({ meetingId }))} />
+                      <ScopeEvidence id={id} titles={fresh?.sourceTitles} sources={o.sources.map(meetingId => ({ meetingId }))} />
                       {data.allowedActions.some((a) => a.kind === kind && a.action === 'assign') && (
                         <div>
                           <button data-action="accept" onClick={() => perform({ kind, action: 'assign' }, o.scopeId, o.name)}>
@@ -237,7 +237,7 @@ export function ReviewPanel({ id, onChange, inline = false }: { id: string; onCh
                           : <small>自动建议 · 第 {s.rank} 位 · 排序分 {s.score.toFixed(2)} · 待核实</small>}
                       </div>
                       <p>{s.reasons.map((r) => r.text).join('、') || '缺少可核实的理由'}</p>
-                      <ScopeEvidence id={id} sources={data.evidence.filter(e => s.evidenceIds.includes(e.id))} />
+                      <ScopeEvidence id={id} titles={data.sourceTitles} sources={data.evidence.filter(e => s.evidenceIds.includes(e.id))} />
                       <div>{controls(kind, s.id)}</div>
                     </article>
                   ))}

@@ -3,7 +3,7 @@ import { meetingTranscriptTurnLink } from '../../shared/appLinks';
 
 type Source = { meetingId: string; anchors?: number[]; excerpt?: string | null };
 
-export function ScopeEvidence({ id, sources }: { id: string; sources: Source[] }) {
+export function ScopeEvidence({ id, sources, titles }: { id: string; sources: Source[]; titles?: Record<string, string> }) {
   const meetings = new Set<string>();
   const citations = new Map<string, Source>();
   for (const source of sources) {
@@ -19,7 +19,7 @@ export function ScopeEvidence({ id, sources }: { id: string; sources: Source[] }
     <>
       {[...citations].map(([key, source]) => (
         <Link key={key} to={meetingTranscriptTurnLink(source.meetingId, source.anchors?.[0])}>
-          {source.excerpt?.trim() || (source.meetingId === id ? '本场原文' : '关联会议原文')}
+          {source.excerpt?.trim() || (source.meetingId === id ? '本场原文' : titles?.[source.meetingId]?.trim() || '关联会议原文')}
           {source.anchors?.length ? '' : '（查看全文）'}
         </Link>
       ))}
@@ -28,9 +28,9 @@ export function ScopeEvidence({ id, sources }: { id: string; sources: Source[] }
         <details className="sr-sources">
           <summary>{`关联会议 · ${meetings.size} 场`}</summary>
           <div>
-            {[...meetings].map((meetingId, i) => (
+            {[...meetings].map(meetingId => (
               <Link key={meetingId} to={meetingTranscriptTurnLink(meetingId)}>
-                会议 {i + 1} 原文
+                {titles?.[meetingId]?.trim() || '未命名会议'}
               </Link>
             ))}
           </div>

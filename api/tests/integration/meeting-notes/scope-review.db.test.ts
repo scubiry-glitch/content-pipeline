@@ -194,6 +194,7 @@ it('03/08 来源撤销、跨区目标、批量及指定刷新', async () => {
     [suggestion, b, ws, p, JSON.stringify([{ signal: 'people', text: '秘密', sources: [e], weight: 1 }])],
   );
   const data = await review(b);
+  expect(data.sourceTitles[e]).toBe('会议4');
   expect(data.evidence[0]).toMatchObject({ meetingId: e, anchors: [], excerpt: null });
   expect(JSON.stringify(data)).not.toContain('秘密');
   await sql('UPDATE assets SET is_hidden=true WHERE id=$1', [e]);

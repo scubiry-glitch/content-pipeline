@@ -321,6 +321,7 @@ type ReviewState = {
   }[];
 };
 type ScopeReview = ReviewState & {
+  sourceTitles?: Record<string, string>;
   meeting: MeetingSummary;
   analysis: AnalysisStatus;
   allowedActions: ScopeAction[];
@@ -366,7 +367,7 @@ export const meetingNotesApi = {
     jget<ResponseView<{total:number;items:(Summary & {aliases:string[]})[]}>>(
       '/subjects?' + new URLSearchParams({kind, q, offset:String(offset)}), signal),
   scopeRecommendations: (id: string, signal: AbortSignal) =>
-    jget<ResponseView<{reviewVersion:string; state:'ok'|'paused'|'empty'; items:{
+    jget<ResponseView<{reviewVersion:string; sourceTitles?:Record<string,string>; state:'ok'|'paused'|'empty'; items:{
       kind:ScopeKindReview; scopeId:string;name:string;rank:number;score:number;reasons:string[];sources:string[]
     }[]}>>('/meetings/' + id + '/scope-recommendations',signal),
   scopeInbox: (filter: string, q: string, offset: number, signal: AbortSignal) =>
