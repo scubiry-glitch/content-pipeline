@@ -14,12 +14,6 @@
   margin: 6px 0;
   color: var(--ink, #213731);
 }
-.sr-inline {
-  max-width: 760px;
-  margin: 0 auto;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
 .sr-dialog {
   margin: auto;
   box-sizing: border-box;

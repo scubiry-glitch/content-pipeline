@@ -82,6 +82,10 @@ it('打开单场自动补齐建议，只有点击确认才写入', async () => {
   const onChange = vi.fn();
   const view = await render(<ScopeInbox id="m" onChange={onChange} />);
   expect(view.text()).toContain('试制');
+  expect(view.text()).not.toContain('会议详情');
+  expect(view.text()).not.toContain('周会');
+  expect(view.text()).toContain('待核实');
+  expect(view.text()).toContain('未归属');
   expect(api.scopeDecision).not.toHaveBeenCalled();
   await view.click('确认归属');
   expect(onChange).toHaveBeenCalledTimes(1);
@@ -99,5 +103,29 @@ it('独立主体入口可直接切换项目并查看履历', async () => {
   await view.click('项目');
   await view.click('试制');
   expect(api.subjectHistory).toHaveBeenCalledWith('p', 'project', '', expect.anything());
+  await view.close();
+});
+
+it('单场同时展示已锁定的归属、待核实建议和暂缓状态', async () => {
+  api.scopeReview.mockResolvedValue({
+    meta: { display_state: 'ok' },
+    data: {
+      meeting: { title: '周会' },
+      analysis: { state: 'succeeded' },
+      reviewVersion: 'v2',
+      allowedActions: [],
+      bindings: [{ kind: 'project', scopeId: 'p', name: '试制', locked: true, origin: 'manual' }],
+      suggestions: [{
+        kind: 'project', id: 's', name: '研发', rank: 1, score: 0.75, reasons: [], evidenceIds: [],
+      }],
+      evidence: [],
+      conflicts: [],
+      deferredKinds: ['client'],
+    },
+  });
+  const view = await render(<ScopeInbox id="m" />);
+  for (const label of ['已归属', '已锁定', '试制', '待核实', '研发', '已暂缓', '查看原文']) {
+    expect(view.text()).toContain(label);
+  }
   await view.close();
 });

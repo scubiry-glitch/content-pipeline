@@ -8,7 +8,9 @@ import { meetingDetailLink, meetingTranscriptTurnLink } from '../../shared/appLi
 
 import { useViewCache } from '../../shared/viewCache';
 import { ReplaceGroup } from './SuggestionReview';
+import { Chip, MonoMeta } from './_atoms';
 import './ScopeInbox.css';
+import './ScopeInline.css';
 
 const labels = {
   needs_review: '待处理',
@@ -34,7 +36,7 @@ const states = {
 const actions = { accept: '采纳', reject: '驳回', assign: '手选', replace: '改选', defer: '暂缓', resume: '恢复' };
 type Attempt = { key: string; body: ScopeDecision };
 
-export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void }) {
+export function ReviewPanel({ id, onChange, inline = false }: { id: string; onChange: () => void; inline?: boolean }) {
   const [revision, reload] = useState(0);
   const result = useRead(useCallback((signal: AbortSignal) => api.scopeReview(id, signal), [id, revision]));
   const data = result?.data?.data;
@@ -109,6 +111,7 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
       .map((a) => (
         <button
           key={a.action}
+          data-action={a.action}
           onClick={() => (a.action === 'replace' || a.action === 'assign' ? edit(a) : perform(a))}
         >
           {actions[a.action]}
@@ -146,10 +149,11 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
         )
       ) : (
         <>
-          <h3>{data.meeting.title || '未命名会议'}</h3>
-          <p>
-            {states[data.analysis.state]}
-            {data.analysis.stale ? ' · 旧结果已过期' : ''} · <Link to={meetingDetailLink(id)}>会议详情</Link> ·{' '}
+          {!inline && <h3>{data.meeting.title || '未命名会议'}</h3>}
+          <p className="sr-analysis">
+            <span>{states[data.analysis.state]}
+            {data.analysis.stale ? ' · 旧结果已过期' : ''}</span>
+            {!inline && <> · <Link to={meetingDetailLink(id)}>会议详情</Link> · </>}
             <Link to={meetingTranscriptTurnLink(id)}>查看原文</Link>
           </p>
           {!!data.conflicts.length && <p role="alert">存在归属冲突，请先核对分组或人工排除记录。</p>}
@@ -163,16 +167,26 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
               const fresh = hints?.data?.data;
               const stale = fresh && fresh.reviewVersion !== data.reviewVersion;
               const options = needsHint && !stale ? (fresh?.items.filter((r) => r.kind === kind) ?? []) : [];
+              const pending = candidates.length + options.length;
+              const deferred = data.deferredKinds.includes(kind);
               return (
-                <section key={kind}>
+                <section key={kind} className="sr-group">
                   <h4>
                     {kinds[kind]}
-                    {data.deferredKinds.includes(kind) ? ' · 已暂缓' : ''}
+                    {inline ? (
+                      <>
+                        {deferred && <Chip tone="ghost">已暂缓</Chip>}
+                        {!!bound.length && <Chip tone="teal">已归属</Chip>}
+                        {!!pending && <Chip tone="amber">{pending} 项待核实</Chip>}
+                        {!pending && !bound.length && !deferred && <Chip tone="ghost">未归属</Chip>}
+                      </>
+                    ) : deferred ? ' · 已暂缓' : ''}
                   </h4>
                   {bound.map((b) => (
-                    <p key={b.scopeId}>
-                      {b.name} · {{ manual: '人工确认', automatic: '自动归属', unknown: '来源未记录' }[b.origin]}
-                      {b.locked ? ' · 已锁定' : ''}{' '}
+                    <p key={b.scopeId} className="sr-binding">
+                      <span>{b.name}</span>{inline ? null : ' · '}
+                      <span>{{ manual: '人工确认', automatic: '自动归属', unknown: '来源未记录' }[b.origin]}
+                      {b.locked ? ' · 已锁定' : ''}</span>{' '}
                       <Link to={'/kb/storylines?view=execution&scopeId=' + encodeURIComponent(b.scopeId)}>
                         查看故事线
                       </Link>
@@ -199,7 +213,10 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
                     ))}
                   {options.map((o) => (
                     <article key={o.scopeId}>
-                      <strong>{o.name}</strong> <small>自动建议 · 第 {o.rank} 位 · 待核实</small>
+                      <div className="sr-candidate">
+                        <strong>{o.name}</strong>{' '}
+                        {inline ? <MonoMeta>自动建议 · 第 {o.rank} 位</MonoMeta> : <small>自动建议 · 第 {o.rank} 位 · 待核实</small>}
+                      </div>
                       <p>{o.reasons.join('、')}</p>
                       {o.sources.map((source, i) => (
                         <Link key={source} to={meetingTranscriptTurnLink(source)}>
@@ -208,7 +225,7 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
                       ))}
                       {data.allowedActions.some((a) => a.kind === kind && a.action === 'assign') && (
                         <div>
-                          <button onClick={() => perform({ kind, action: 'assign' }, o.scopeId, o.name)}>
+                          <button data-action="accept" onClick={() => perform({ kind, action: 'assign' }, o.scopeId, o.name)}>
                             确认归属
                           </button>
                         </div>
@@ -217,10 +234,11 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
                   ))}
                   {candidates.map((s) => (
                     <article key={s.id}>
-                      <strong>{s.name}</strong>{' '}
-                      <small>
-                        自动建议 · 第 {s.rank} 位 · 排序分 {s.score.toFixed(2)} · 待核实
-                      </small>
+                      <div className="sr-candidate">
+                        <strong>{s.name}</strong>{' '}
+                        {inline ? <MonoMeta>自动建议 · 第 {s.rank} 位 · 排序分 {s.score.toFixed(2)}</MonoMeta>
+                          : <small>自动建议 · 第 {s.rank} 位 · 排序分 {s.score.toFixed(2)} · 待核实</small>}
+                      </div>
                       <p>{s.reasons.map((r) => r.text).join('、') || '缺少可核实的理由'}</p>
                       {data.evidence
                         .filter((e) => s.evidenceIds.includes(e.id))
@@ -233,7 +251,7 @@ export function ReviewPanel({ id, onChange }: { id: string; onChange: () => void
                       <div>{controls(kind, s.id)}</div>
                     </article>
                   ))}
-                  <div>{controls(kind)}</div>
+                  <div className="sr-group-actions">{controls(kind)}</div>
                   {editing?.kind === kind && (
                     <ReplaceGroup
                       key={editing.suggestionId ?? kind}
@@ -298,7 +316,7 @@ function Inbox({ id, onChange, revision }: { id?: string; onChange?: () => void;
   if (id) {
     return (
       <div className="sr-inline sr-surface">
-        <ReviewPanel id={id} onChange={changed} />
+        <ReviewPanel inline id={id} onChange={changed} />
       </div>
     );
   }
