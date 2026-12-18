@@ -466,6 +466,7 @@ export async function auditBusiness(
       const actions = await readSeriesActivity(db, ws, ids);
       const people = await readAssignmentPeople(db, ws, actions);
       return feedbackFreeReport(args, load, {
+        intake: { triggers: memoryTriggers!, titles: initialTitles },
         attendees: await readAttendees(db, ws, ids, true),
         teams: teamAssignments({
           ...args, runs: captured, actions, people, triggers: memoryTriggers!,

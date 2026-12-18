@@ -1,3 +1,4 @@
+import { prepareOpportunity } from './meeting-intake.js';
 import { prepareRoster, speakerLabels } from './meeting-attendance-control.js';
 import type { readAttendees } from './meeting-relations.js';
 import type { Teams } from './meeting-team-control.js';
@@ -28,6 +29,7 @@ type Run = {
   persistedFacts?: string | null;
 };
 export type GapEvidence = {
+  intake?: Parameters<typeof prepareOpportunity>[3];
   attendees?: Awaited<ReturnType<typeof readAttendees>>;
   teams?: Teams;
   topics?: ReadonlyMap<string, TopicSource>;
@@ -383,6 +385,7 @@ export function prepareGaps(
   ids: ReadonlySet<string>,
   catalog: Project[],
   evidence: GapEvidence,
+  undated: number,
 ) {
   const targets = [...docs.values()].filter((d) => d.workspace === workspace && ids.has(d.id));
   const labels = new Map<string, Set<string>>();
@@ -398,6 +401,19 @@ export function prepareGaps(
   const speech = new Map([...original].map(([id, turns]) => [id, norm(turns.map((t) => t.text).join('\n'))]));
   const first = retrieve(workspace, targets, catalog, evidence, true, speech, original, labels);
   const back = retrieve(workspace, targets, catalog, evidence, false, speech, original, labels);
+  const opportunities = evidence.intake && {
+    first: prepareOpportunity(
+      workspace,
+      targets,
+      catalog,
+      evidence.intake,
+      speech,
+      first.rows,
+      true,
+      undated,
+    ),
+    back: prepareOpportunity(workspace, targets, catalog, evidence.intake, speech, back.rows, false, undated),
+  };
   const registry = evidence.registry;
   const early = registry && spokenParties(workspace, first.rows, original, catalog, registry, true);
   const late = registry && spokenParties(workspace, back.rows, original, catalog, registry, false);
@@ -421,6 +437,7 @@ export function prepareGaps(
     const voices = (initial ? early : late)?.(covered, refs, deny);
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
     const quantities = (initial ? first : back).quantities(covered, refs, deny);
-    return { ...result, completion, voices, transfer, quantities };
+    const opportunity = (initial ? opportunities?.first : opportunities?.back)?.(covered, refs);
+    return { ...result, completion, voices, transfer, quantities, opportunity };
   };
 }

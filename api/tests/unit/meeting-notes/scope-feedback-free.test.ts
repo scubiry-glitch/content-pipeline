@@ -202,12 +202,20 @@ it('keeps missing times in the denominator and breaks ties independently of the 
   const x = setup();
   x.docs[1].family = 'x';
   x.docs[2].when = '';
-  const r = await feedbackFreeReport(x, async () => feedback());
+  const evidence = {
+    ...gapInput().evidence,
+    intake: { triggers: new Set(['x']), titles: new Map<string, string>() },
+  };
+  const replay = () => feedbackFreeReport(x, async () => feedback(), evidence);
+  const r = await replay();
   expect(r.independent).toEqual({ total: 2, undated: 1, tied: 1 });
+  for (const pass of [r.first, r.back]) {
+    expect(pass.gaps?.opportunity).toMatchObject({ target: 2, uncovered: 2, undated: 1, shortfall: 1 });
+  }
   expect(r.first.earliest.covered).toBe(0);
   expect(r.back.earliest.covered).toBe(0);
   x.docs.reverse();
-  expect(await feedbackFreeReport(x, async () => feedback())).toEqual(r);
+  expect(await replay()).toEqual(r);
 });
 
 function gapInput() {
@@ -533,4 +541,94 @@ it('keeps ambiguous, missing, late and excluded references out of the paired sco
   expect((await replay()).back.gaps?.quantities.stage.exact.different).toBe(1);
   refs.splice(-1);
   expect((await replay()).first.gaps?.quantities.stage.exact.unknown).toBe(1);
+});
+
+it('sizes the independent shortfall only after vetoes, separating trigger, directory, speech and original heading', async () => {
+  const { x, evidence } = gapInput();
+  x.base.first = x.base.back = [
+    { meeting: 'now', scope: '1' },
+    { meeting: 'copy', scope: '0' },
+  ];
+  x.catalog[2].createdAt = '4';
+  const later = '青禾集团已经完成进场验收';
+  evidence.texts.get('later')!.text = later;
+  evidence.facts[3].quote = evidence.endpoints[3].quote = later;
+  const intake = {
+    triggers: new Set(['old', 'now', 'copy']),
+    titles: new Map([
+      ['old', '甲计划'],
+      ['now', '乙计划'],
+    ]),
+  };
+  const refs = [
+    { meetingId: 'now', scopeId: '2', kind: 'client' },
+    { meetingId: 'now', scopeId: '1', kind: 'project' },
+    { meetingId: 'old', scopeId: '0', kind: 'project' },
+    { meetingId: 'copy', scopeId: '0', kind: 'project' },
+  ];
+  const report = await feedbackFreeReport(
+    x,
+    async () => {
+      intake.triggers.clear();
+      intake.titles.clear();
+      evidence.texts.clear();
+      x.catalog[2].createdAt = '0';
+      return { refs, deny: new Set(['now:1']) };
+    },
+    { ...evidence, intake },
+  );
+  expect(report.first.gaps).toMatchObject({
+    opportunity: {
+      target: 3,
+      uncovered: 3,
+      noTrigger: 1,
+      noReference: 0,
+      notCreated: 1,
+      existingTotal: 1,
+      shortfall: 2,
+      ready: { title: 1, spokenOnly: 0, unnamed: 0 },
+      later: { spokenOnly: 1, repeat: 1, party: 1, crossParty: 0 },
+    },
+  });
+  expect(report.back.gaps).toMatchObject({
+    opportunity: {
+      target: 3,
+      uncovered: 3,
+      noTrigger: 0,
+      noReference: 1,
+      notCreated: 0,
+      existingTotal: 2,
+      shortfall: 1,
+      ready: { title: 1, spokenOnly: 1, unnamed: 0, quoted: 1, repeat: 1, party: 1, crossParty: 1 },
+    },
+  });
+  expect(report.first.earliest.covered).toBe(0);
+  expect(report.back.earliest.covered).toBe(0);
+  expect(JSON.stringify(report)).not.toMatch(/青禾集团|甲计划|乙计划/);
+});
+it('counts one opportunity for several answers and ignores aliases, hidden names and other versions as first witnesses', async () => {
+  const { x, evidence } = gapInput();
+  x.catalog[2].createdAt = '1';
+  evidence.texts.get('now')!.text = '<!--甲计划-->\n\n青禾本周验收。';
+  const intake = { triggers: new Set(['now']), titles: new Map<string, string>() };
+  const report = await feedbackFreeReport(
+    x,
+    async () => ({
+      refs: [
+        { meetingId: 'now', scopeId: '2', kind: 'client' },
+        { meetingId: 'now', scopeId: '0', kind: 'project' },
+      ],
+      deny: new Set<string>(),
+    }),
+    { ...evidence, intake },
+  );
+  expect(report.first.gaps).toMatchObject({
+    opportunity: {
+      both: 1,
+      uncovered: 1,
+      existingTotal: 3,
+      shortfall: 0,
+      ready: { unnamed: 1, title: 0, spokenOnly: 0, repeat: 0, quoted: 0 },
+    },
+  });
 });

@@ -42,7 +42,7 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
   const first = freeze('first'),
     back = freeze('back');
   const { independent, ids } = firstVersions(first.docs.values());
-  const gaps = evidence && prepareGaps(workspace, first.docs, ids, catalog, evidence);
+  const gaps = evidence && prepareGaps(workspace, first.docs, ids, catalog, evidence, independent.undated);
   const { refs, deny, sources = [] } = await load();
   const grade = freezeStack({ ...blind, refs, deny }, [], false);
   const denied = (id: string, scope: string) => deny.has(id + ':' + scope);

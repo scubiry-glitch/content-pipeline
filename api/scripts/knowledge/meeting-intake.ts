@@ -60,9 +60,12 @@ export function ingressRows(c: Pick<Cohort, 'input' | 'receipts' | 'catalog'>) {
 // remaining meetings even have an existing historical answer to recover.
 // Never let this diagnostic supply candidates or manufacture new groups.
 function coverageGaps(
-  frozen: ReturnType<typeof freezeStack>,
+  frozen: Pick<ReturnType<typeof freezeStack>, 'docs' | 'active' | 'refs'> & {
+    kept: ReadonlyMap<string, unknown>;
+  },
   target: number,
   triggers?: ReadonlySet<string>,
+  inspect?: (id: string, answers: Cohort['refs'], available: boolean) => void,
 ) {
   const { docs, kept, active, refs } = frozen;
   const result = {
@@ -103,9 +106,11 @@ function coverageGaps(
       return !triggers || (created && created < d.when);
     });
     if (!available.length) {
+      inspect?.(d.id, actual, false);
       result.notCreated++;
       continue;
     }
+    inspect?.(d.id, available, true);
     const kinds = new Set(available.map((r) => r.kind));
     result[kinds.size > 1 ? 'both' : kinds.has('project') ? 'projectOnly' : 'clientOnly']++;
     const n = Math.max(
@@ -196,5 +201,121 @@ export function intakeStudy(c: Cohort) {
     ).length,
     reconciled: reconciled.score(reconciled.kept),
     back: back.score(back.kept),
+  };
+}
+
+type Clock = { triggers: ReadonlySet<string>; titles: ReadonlyMap<string, string> };
+type Directory = (Parameters<typeof freezeStack>[0]['catalog'][number] & { parentId?: string | null })[];
+type RecordAt = { id: string; when: string; family?: string };
+const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
+const channels = () => ({
+  title: 0,
+  spokenOnly: 0,
+  unnamed: 0,
+  quoted: 0,
+  party: 0,
+  crossParty: 0,
+  repeat: 0,
+  project: 0,
+  client: 0,
+  leaf: 0,
+  described: 0,
+});
+
+// Snapshot the evidence before the reference loader runs. Only the scorer
+// below can see which (possibly later) name to look up. Never emit a tag.
+export function prepareOpportunity(
+  workspace: string,
+  targets: RecordAt[],
+  catalog: Directory,
+  intake: Clock,
+  speech: ReadonlyMap<string, string>,
+  rows: {
+    meeting: string;
+    example?: { quotes: string; at: string; subjects: { name: string; entity: string; quote: string }[] };
+  }[],
+  first: boolean,
+  undated: number,
+) {
+  const active = new Map(
+    catalog.filter((s) => s.workspace === workspace && s.status === 'active').map((s) => [s.id, { ...s }]),
+  );
+  const docs = new Map(targets.map((d) => [d.id, { ...d, workspace }]));
+  const triggers = first ? new Set(intake.triggers) : undefined;
+  const titles = new Map(targets.map((d) => [d.id, norm(intake.titles.get(d.id) ?? '')]));
+  const facts = new Map(rows.map((r) => [r.meeting, r.example]));
+  const children = catalog.filter((s) => s.workspace === workspace && s.parentId).map((s) => ({ ...s }));
+  const distinct = (a: string, b: string) => {
+    const clean = (q: string) => q.replace(/[\s\p{P}]/gu, '');
+    const x = clean(a),
+      y = clean(b);
+    return !x.includes(y) && !y.includes(x);
+  };
+  const target = Math.ceil(((docs.size + undated) * 95) / 100);
+  return (covered: ReadonlyMap<string, unknown>, refs: Cohort['refs']) => {
+    const kept = new Map([...covered].filter(([id]) => docs.has(id)));
+    const ready = channels(),
+      later = channels();
+    const count = (id: string, answers: Cohort['refs'], available: boolean) => {
+      const data = available ? ready : later;
+      const doc = docs.get(id)!;
+      const names = answers.flatMap((r) => {
+        const s = active.get(r.scopeId);
+        if (!s || s.kind !== r.kind) return [];
+        const n = norm(s.name);
+        if (n.length < 2) return [];
+        const title = titles.get(id)!.includes(n);
+        if (!title && !speech.get(id)?.includes(n)) return [];
+        return [{ s, n, title }];
+      });
+      data[names.some((x) => x.title) ? 'title' : names.length ? 'spokenOnly' : 'unnamed']++;
+      const example = facts.get(id);
+      if (example) {
+        if (names.some((x) => example.quotes.includes(x.n))) data.quoted++;
+        const parties = example.subjects.filter((p) =>
+          names.some(({ n, s }) => s.kind === 'client' && n === p.name),
+        );
+        if (parties.length) data.party++;
+        if (
+          parties.some((p) =>
+            targets.some((d) => {
+              const peer = facts.get(d.id);
+              if (!peer || (d.family ?? d.id) === (doc.family ?? id)) return false;
+              if (first && (!d.when || d.when >= doc.when || peer.at >= example.at)) return false;
+              return peer.subjects.some(
+                (o) => o.name === p.name && o.entity === p.entity && distinct(o.quote, p.quote),
+              );
+            }),
+          )
+        )
+          data.crossParty++;
+      }
+      if (names.some((x) => x.s.kind === 'project')) data.project++;
+      if (names.some((x) => x.s.kind === 'client')) data.client++;
+      if (
+        names.some(
+          (x) =>
+            !children.some(
+              (c) =>
+                c.parentId === x.s.id && (!first || !available || (c.createdAt && c.createdAt < doc.when)),
+            ),
+        )
+      )
+        data.leaf++;
+      if (names.some((x) => x.s.description?.trim())) data.described++;
+      if (
+        names.some(({ n }) =>
+          targets.some(
+            (d) =>
+              d.id !== id &&
+              (!first || (!!d.when && d.when < doc.when)) &&
+              (speech.get(d.id)?.includes(n) || titles.get(d.id)?.includes(n)),
+          ),
+        )
+      )
+        data.repeat++;
+    };
+    const stats = coverageGaps({ docs, kept, active, refs }, target, triggers, count);
+    return { ...stats, uncovered: stats.uncovered + undated, undated, target, ready, later };
   };
 }
