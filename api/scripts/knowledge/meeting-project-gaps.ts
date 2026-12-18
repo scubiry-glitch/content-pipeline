@@ -1,3 +1,4 @@
+import { prepareChoiceControl } from './meeting-choice-control.js';
 import { prepareOpportunity } from './meeting-intake.js';
 import { prepareRoster, speakerLabels } from './meeting-attendance-control.js';
 import type { readAttendees } from './meeting-relations.js';
@@ -417,12 +418,18 @@ export function prepareGaps(
   const registry = evidence.registry;
   const early = registry && spokenParties(workspace, first.rows, original, catalog, registry, true);
   const late = registry && spokenParties(workspace, back.rows, original, catalog, registry, false);
+  const mask = registry?.workspace === workspace ? registry.reservations.map((r) => r.name) : [];
+  const earlyChoice = prepareChoiceControl(workspace, first.rows, catalog, true, evidence.teams);
+  const lateChoice = prepareChoiceControl(workspace, back.rows, catalog, false, evidence.teams, mask);
   return (
     initial: boolean,
     covered: ReadonlyMap<string, unknown>,
     refs: Input['refs'],
     deny: Input['deny'],
+    sources: Parameters<typeof earlyChoice>[3] = [],
+    frozen = covered,
   ) => {
+    const choice = (initial ? earlyChoice : lateChoice)(frozen, refs, deny, sources);
     const result = score(initial ? first.rows : back.rows, covered, refs, deny);
     let completion;
     if (initial) {
@@ -438,6 +445,6 @@ export function prepareGaps(
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
     const quantities = (initial ? first : back).quantities(covered, refs, deny);
     const opportunity = (initial ? opportunities?.first : opportunities?.back)?.(covered, refs);
-    return { ...result, completion, voices, transfer, quantities, opportunity };
+    return { ...result, completion, voices, transfer, quantities, opportunity, choice };
   };
 }

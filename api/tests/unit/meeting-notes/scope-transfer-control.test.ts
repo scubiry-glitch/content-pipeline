@@ -437,3 +437,132 @@ it('requires the same pair to pass both identity and distinct-action checks', as
     stable: { hit: 0 },
   });
 });
+
+function comparison() {
+  const { docs, catalog, refs, evidence } = input();
+  const base = docs.slice(0, -1).map((d) => ({ meeting: d.id, scope: 'a' }));
+  const sample = { workspace: 'w', docs, catalog, base: { first: base, back: base } };
+  for (const d of docs.slice(1, -1)) {
+    evidence.runs.push({ ...evidence.runs[0], meeting: d.id, runId: d.id, at: d.when });
+    evidence.facts.push({
+      ...evidence.facts[0],
+      meetingId: d.id,
+      runId: d.id,
+      id: d.id,
+      createdAt: d.when,
+      quote: evidence.texts.get(d.id)!.text.slice(0, -1),
+    });
+  }
+  evidence.runs.push({ ...evidence.runs[0], meeting: 'far', runId: 'far', at: at(2) });
+  refs[2].boundAt = at(4);
+  refs[3].scopeId = 'b'; // A later copy cannot vote against the first upload.
+  refs[4].scopeId = 'b';
+  const deny = new Set(['target:a']);
+  const sources = [{ ...refs[4], workspace: 'w', source: 'replace' as const, previous: 'a' }];
+  const run = () => feedbackFreeReport(sample, async () => ({ refs, deny, sources }), evidence);
+  return { run, refs, evidence, deny, sources, catalog, base };
+}
+
+it('separates missing fact batches from zero similarity on the same two alternatives', async () => {
+  const x = comparison();
+  const r = await x.run();
+  for (const pass of [r.first, r.back]) {
+    const view = pass.gaps?.choice.project;
+    expect(view?.pairs).toBe(1);
+    expect(view?.observed).toMatchObject({ previous: 1, replacement: 0 });
+    expect(view?.zeroFilled).toMatchObject({ previous: 0, replacement: 1 });
+    expect(view?.availability.replacement).toBe(1);
+    expect(view?.directory).toMatchObject({ veto: 1, hit: 0 });
+    expect(pass.earliest.covered).toBe(3);
+    expect(JSON.stringify(view)).not.toContain('舞台');
+  }
+  x.evidence.facts.push({
+    ...x.evidence.facts[0],
+    meetingId: 'far',
+    runId: 'far',
+    id: 'far',
+    createdAt: at(2),
+    quote: '议定剧场票价',
+  });
+  const view = (await x.run()).back.gaps!.choice.project;
+  expect(view.observed.replacement).toBe(1);
+  expect(view.availability.tie).toBe(1);
+});
+
+it('holds out the target, late references and late facts before comparing alternatives', async () => {
+  const x = comparison();
+  x.refs[2].boundAt = at(6);
+  expect((await x.run()).first.gaps!.choice.project.observed.unavailable).toBe(1);
+  x.refs[2].boundAt = at(4);
+  x.evidence.runs.find((r) => r.meeting === 'near')!.at = at(6);
+  const r = await x.run();
+  expect(r.first.gaps!.choice.project.observed.unavailable).toBe(1);
+  expect(r.back.gaps!.choice.project.observed.previous).toBe(1);
+  x.sources[0].workspace = 'foreign';
+  expect((await x.run()).back.gaps!.choice.project.pairs).toBe(0);
+});
+
+it('masks directory names and refuses a source with rejected or ambiguous support', async () => {
+  const x = comparison();
+  x.catalog[0].name = '完成舞台灯光';
+  expect((await x.run()).back.gaps!.choice.project.observed.unavailable).toBe(1);
+  x.catalog[0].name = '甲方案';
+  x.deny.add('near:a');
+  expect((await x.run()).back.gaps!.choice.project.observed.unavailable).toBe(1);
+  x.deny.delete('near:a');
+  x.refs.push({ ...x.refs[2], scopeId: 'b' });
+  expect((await x.run()).back.gaps!.choice.project.observed.unavailable).toBe(1);
+});
+
+it('does not let the target veto open a new retrieval attempt or omit an unavailable comparison', async () => {
+  const x = comparison();
+  x.base.push({ meeting: 'target', scope: 'a' });
+  const r = (await x.run()).back.gaps!.choice.project;
+  expect(r.directory.veto).toBe(0);
+  expect(r.pairs).toBe(1);
+  x.evidence.runs[0].runId = '';
+  expect((await x.run()).back.gaps!.choice.project.observed.unavailable).toBe(1);
+});
+
+it('requires separate action quotes by the same actor in the same role on both sides', async () => {
+  const { docs, refs, catalog, base, runs, actions, people } = collaboration();
+  const x = {
+    docs,
+    catalog,
+    runs,
+    actions,
+    people,
+    workspace: 'w',
+    triggers: new Set<string>(),
+    base: { first: base, back: base },
+  };
+  const facts = docs.map((d) => ({
+    id: d.id,
+    workspaceId: 'w',
+    meetingId: d.id,
+    runId: d.id,
+    createdAt: d.when,
+    turns: [1],
+    quote: d.parts[0],
+    subject: '乐团',
+    predicate: '复核',
+    object: '设备',
+  }));
+  const run = () =>
+    feedbackFreeReport(
+      x,
+      async () => ({
+        refs,
+        deny: new Set(['target:a']),
+        sources: [{ ...refs[4], workspace: 'w', previous: 'a', source: 'replace' as const }],
+      }),
+      { runs, facts, endpoints: [], texts: new Map(docs.map((d) => [d.id, d])), teams: teamAssignments(x) },
+    );
+  expect((await run()).back.gaps!.choice.project.sameRole.unavailable).toBe(1);
+  actions[0].actor = 'engineer';
+  const r = (await run()).first.gaps!.choice.project;
+  expect(r.sameRole.replacement).toBe(1);
+  expect(r.withRole.hit).toBe(1);
+  people[2].at = at(7);
+  expect((await run()).first.gaps!.choice.project.sameRole.unavailable).toBe(1);
+});

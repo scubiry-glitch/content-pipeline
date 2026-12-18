@@ -124,6 +124,9 @@ it('queries same workspace, meeting, kind and reviewer without returning free te
     'q.decided_by=m.bound_by',
     "q.state='rejected'",
     "q.state='accepted'",
+    'old.workspace_id=$1',
+    'old.meeting_id=m.meeting_id',
+    'old.scope_id=q.scope_id',
   ])
     expect(sql).toContain(s);
   expect(sql).not.toContain('q.reasons');

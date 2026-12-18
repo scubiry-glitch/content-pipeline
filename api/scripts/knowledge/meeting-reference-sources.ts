@@ -17,6 +17,8 @@ type Source = Grade['refs'][number] & {
 
 // Reason strings alone do not attest to review. Check the corresponding
 // decision, including the operator. Never export the free-form reason.
+// The replacement is still reviewed if the original was later restored,
+// but it no longer provides an exclusive negative alternative.
 export async function readSources(db: Pick<Client, 'query'>, ws: string, ids: string[]): Promise<Source[]> {
   if (!ws) throw Error('missing workspace');
   return (
@@ -26,7 +28,10 @@ export async function readSources(db: Pick<Client, 'query'>, ws: string, ids: st
  WHEN q.state='accepted' THEN 'accept'
  WHEN m.reason='bound-at-upload' AND m.bound_by IS NOT NULL THEN 'upload'
  ELSE 'other' END AS source,
- CASE WHEN q.state='rejected' THEN q.scope_id END AS previous
+ CASE WHEN q.state='rejected' AND NOT EXISTS (
+   SELECT 1 FROM mn_scope_members old WHERE old.workspace_id=$1
+   AND old.meeting_id=m.meeting_id AND old.scope_id=q.scope_id
+ ) THEN q.scope_id END AS previous
  FROM mn_scope_members m
  JOIN mn_scopes s ON s.workspace_id=$1 AND s.id=m.scope_id
  LEFT JOIN mn_scope_suggestions q ON q.workspace_id=$1 AND q.meeting_id=m.meeting_id

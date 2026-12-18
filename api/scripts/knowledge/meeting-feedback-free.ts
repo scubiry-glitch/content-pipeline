@@ -107,7 +107,7 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
       if (safe.length) allowed.set(meeting, safe);
     }
     return {
-      ...(gaps && { gaps: gaps(pass === first, allowed, grade.refs, deny) }),
+      ...(gaps && { gaps: gaps(pass === first, allowed, grade.refs, deny, sources, pass.kept) }),
       raw: grade.score(pass.kept),
       rejected,
       afterVeto: grade.score(allowed),
