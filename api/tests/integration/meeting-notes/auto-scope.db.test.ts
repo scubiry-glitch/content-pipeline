@@ -1299,6 +1299,36 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect(await readTags()).toEqual([{scope_id:leaf}]);
     await db.query("UPDATE assets SET metadata=metadata-'titleSource' WHERE workspace_id=$1 AND id=$2",[w,review]);
     expect(await readTags()).toEqual([]);
+    // Confirmed primary names need no free-text description. No membership
+    // may survive removal of the independent utterances or the registry entry.
+    const directClient = randomUUID(), talk = randomUUID(), primaryClientRecord = randomUUID();
+    const talkText = [
+      '说话人 1 00:00:00\n今天请山岚工坊 协调舞台图纸。',
+      '说话人 2 00:00:30\n山岚工坊 确认之后我们安排运输。',
+      '说话人 1 00:01:30\n明天山岚工坊 会签收设备。',
+    ].join('\n');
+    await db.query(`INSERT INTO mn_scopes(id,workspace_id,kind,name,created_at)
+      VALUES($1,$2,'client','山岚工坊',now()-interval '2 days')`,[directClient,w]);
+    await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'山岚工坊 设计讨论',$3)",[talk,w,talkText]);
+    await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded','{}',now())",[randomUUID(),w,talk]);
+    const readTalk = async () => {
+      await reconcileTags(db,w);
+      return (await db.query('SELECT scope_id FROM mn_scope_members WHERE workspace_id=$1 AND meeting_id=$2',[w,talk])).rows;
+    };
+    expect(await readTalk()).toEqual([]);
+    await db.query(`INSERT INTO kernel_registry_entries(id,workspace_id,name,state,kind,role,external_key,created_at)
+      VALUES($1,$2,'山岚工坊','confirmed','scope','client',$3,now()-interval '1 day')`,[primaryClientRecord,w,'mn_scope:'+directClient]);
+    expect(await readTalk()).toEqual([{scope_id:directClient}]);
+    expect((await reconcileTags(db,w)).changes).toBe(0);
+    await db.query("UPDATE assets SET title='设计讨论',metadata=$3 WHERE workspace_id=$1 AND id=$2",
+      [w,talk,JSON.stringify({titleSource:'summary',originalTitle:'山岚工坊 设计讨论'})]);
+    expect(await readTalk()).toEqual([{scope_id:directClient}]);
+    await db.query("UPDATE assets SET content=$3 WHERE workspace_id=$1 AND id=$2",[w,talk,talkText.replace('说话人 2','说话人 1')]);
+    expect(await readTalk()).toEqual([]);
+    await db.query('UPDATE assets SET content=$3 WHERE workspace_id=$1 AND id=$2',[w,talk,talkText]);
+    expect(await readTalk()).toEqual([{scope_id:directClient}]);
+    await db.query("UPDATE kernel_registry_entries SET state='rejected' WHERE workspace_id=$1 AND id=$2",[w,primaryClientRecord]);
+    expect(await readTalk()).toEqual([]);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

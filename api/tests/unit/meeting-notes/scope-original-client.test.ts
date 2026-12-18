@@ -232,3 +232,119 @@ it('compares both cohorts with one delayed feedback read and no change to the fi
   expect(automatic).toMatchObject(revised);
   expect(JSON.stringify(automatic)).not.toContain(client.name);
 });
+
+const discussion = [
+  '说话人 1 00:00:00\n今天请青禾集团 协调舞台图纸。',
+  '说话人 2 00:00:30\n青禾集团 确认之后我们安排运输。',
+  '说话人 1 00:01:30\n明天青禾集团 会签收设备。',
+].join('\n');
+const registered = { name: client.name, owner: client.id, role: 'client', registeredAt: '12' };
+function dialogue(
+  changes: {
+    text?: string;
+    reservation?: Partial<typeof registered> & { alias?: boolean };
+    extra?: Args[2];
+    src?: Partial<Args[3][number]>;
+    deny?: string[];
+    current?: string;
+  } = {},
+  first = true,
+) {
+  return completeOriginalClients(
+    [],
+    [{ ...meeting, text: changes.text ?? discussion, title: changes.current ?? meeting.title }],
+    [{ ...client, description: null }, ...(changes.extra ?? [])],
+    [{ ...source, first: true, ...changes.src }],
+    { ...policy, deny: new Set(changes.deny), reservations: [{ ...registered, ...changes.reservation }] },
+    first,
+  );
+}
+
+it('uses the confirmed directory name and independent speakers without a scope description or entity alias', () => {
+  expect(dialogue()).toEqual(trial());
+  expect(dialogue({}, false)).toEqual(trial());
+  expect(dialogue({ src: { first: false } })).toEqual([]);
+  expect(dialogue({ src: { last: false } }, false)).toEqual([]);
+  expect(dialogue({ current: '备选 青禾集团' })).toEqual(trial());
+  expect(dialogue({ current: '备选 青禾集团' }, false)).toEqual([]);
+  expect(dialogue({ deny: ['m:s'] })).toEqual([]);
+  expect(dialogue({ extra: [{ ...client, id: 'p', parentId: client.id, name: '青禾演出部' }] })).toEqual([]);
+});
+it('only accepts a dated and unique primary registration predating intake', () => {
+  for (const reservation of [
+    { registeredAt: '20' },
+    { registeredAt: '' },
+    { owner: 'other' },
+    { role: 'project' },
+    { alias: true },
+  ])
+    expect(dialogue({ reservation })).toEqual([]);
+  const rival = { ...client, id: 'c2', name: '青禾集团西区' };
+  expect(dialogue({ extra: [rival], text: discussion + '\n青禾集团西区 承接。' })).toEqual([]);
+});
+it('rejects a single voice, repeated text, hidden statements, title echoes and later withdrawals', () => {
+  for (const s of [
+    discussion.replace('说话人 2', '说话人 1'),
+    discussion.replace('青禾集团 确认之后我们安排运输。', '明天青禾集团 会签收设备。'),
+    discussion.replace('青禾集团 确认之后我们安排运输。', '<!--青禾集团 确认之后我们安排运输。-->'),
+    discussion.replace('青禾集团 确认之后我们安排运输。', title),
+    discussion.replace('协调', '协，调'),
+    discussion + '\n\n青禾集团 不合作，取消对接。',
+    discussion + '\n\n青禾集团 不参与本次工作。<!--备注-->',
+    discussion + '\n\n' + '前文'.repeat(9000) + '。青禾集团 不参与本次活动。',
+  ])
+    expect(dialogue({ text: s })).toEqual([]);
+});
+
+it('replays the original conversation before reading feedback and applies a later veto only to the score', async () => {
+  const at = '2026-12-12T03:00:00.000000Z';
+  const query = vi.fn(async (sql: string) => {
+    if (sql.includes('transaction_read_only')) return { rows: [{ safe: true }] };
+    if (sql.includes('SELECT v.id::text AS id,v.title'))
+      return {
+        rows: [
+          {
+            id: 'm',
+            ingested_at: '2026-12-12T02:00:00.000000Z',
+            title: meeting.title,
+            text: discussion,
+            date: '2026-12-12',
+            names: [],
+          },
+        ],
+      };
+    if (sql.includes("s.metadata->>'commissionKey'"))
+      return {
+        rows: [{ ...client, description: null, createdAt: '2026-12-01T00:00:00.000000Z', aliases: [] }],
+      };
+    if (sql.includes('WITH entries AS ('))
+      return { rows: [{ ...registered, registeredAt: '2026-12-02T00:00:00.000000Z' }] };
+    if (sql.includes('SELECT DISTINCT ON (a.id) a.id,')) return { rows: [{ id: 'm', at }] };
+    if (sql.includes('WITH runs AS (') && sql.includes('AS "runId"'))
+      return { rows: [{ ...source, at, first: true, snapshot: null }] };
+    if (sql.includes("metadata->>'titleSource'='summary'"))
+      return { rows: [{ id: 'm', original: title, content: discussion }] };
+    if (sql.includes('from mn_scope_suggestions where workspace_id='))
+      return { rows: [{ meeting_id: 'm', scope_id: 's' }] };
+    return { rows: [] };
+  });
+  const r = await auditBusiness(
+    { query } as any,
+    'one',
+    [],
+    true,
+    undefined,
+    false,
+    false,
+    false,
+    false,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    'feedback-free',
+  );
+  const expected = { raw: { covered: 1 }, rejected: { client: 1 }, afterVeto: { covered: 0 } };
+  expect(r).toMatchObject({ first: expected, back: expected });
+});

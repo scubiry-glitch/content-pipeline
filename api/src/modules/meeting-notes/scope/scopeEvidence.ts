@@ -5,6 +5,7 @@ const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 const deny = /不涉及|不参与|不属于|不归属|无关|排除|不包括|并非/;
 const avoid = /仅提及|备选|举例|例如|比如/;
+export const clientActivity = /需求|预期|交付|合作|协调|沟通|授权|承诺|对接/;
 export const generic =
   /^(?:技术支持|产品规划|项目管理|数据分析|工作安排|基础设施|业务发展|其他事项|日常工作|对外合作|沟通会议|项目|业务|产品|会议|平台|服务|公司|集团)$/;
 
@@ -114,7 +115,7 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
           t.includes(key) &&
           !deny.test(t) &&
           !avoid.test(t) &&
-          /需求|预期|交付|合作|协调|沟通|授权|承诺|对接/.test(t),
+          clientActivity.test(t),
       );
       const publicPartner = key === '政府' && /与.{1,6}(?:局|厅|委)沟通/.test(heading);
       const businessPair =

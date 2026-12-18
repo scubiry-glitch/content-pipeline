@@ -8,6 +8,7 @@ import type { DeliveryIndex } from '../../src/modules/meeting-notes/scope/delive
 type Subject = Parameters<typeof developSubjects>[2][number] & { createdAt: string };
 export type EvidenceClock = {
   originalClients?: ReturnType<typeof planTags>;
+  firstClients?: ReturnType<typeof planTags>;
   projectChoices?: { first: ReadonlyMap<string, string>; back: ReadonlyMap<string, string> };
   initialTitles?: ReadonlyMap<string, string>;
   deliveryPolicy?: import('../../src/modules/meeting-notes/scope/deliveryGrowth.js').DeliveryPolicy;
@@ -226,6 +227,13 @@ export function arrivalCatalog(
         eligiblePolicy,
         clock.projectChoices.first,
       );
+    }
+    // A registered client can fill a blank from its own first-run evidence.
+    // Never lift a current backfill tag into the first prediction.
+    if (canRun && eligiblePolicy && !draft.some(t => t.meetings.includes(q.id))) {
+      const extra = clock?.firstClients?.filter(t => t.kind === 'client' && t.id &&
+        t.meetings.includes(q.id) && active.some(s => s.kind === 'client' && s.id === t.id));
+      if (extra?.length === 1) draft.push(extra[0]);
     }
     const tags = draft
       .filter((t) => !!when && t.meetings.includes(q.id) && !banned(t))

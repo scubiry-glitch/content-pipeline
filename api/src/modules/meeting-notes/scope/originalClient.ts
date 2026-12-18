@@ -4,7 +4,8 @@ import type { DeliveryPolicy, DeliveryScope, GrowthTag } from './deliveryGrowth.
 import { tokenized } from './projectAgenda.js';
 import { veto } from './projectProof.js';
 import { eligibleSubject } from './scopeDiscovery.js';
-import { generic, scopeEvidence } from './scopeEvidence.js';
+import { visibleActivityTurns } from './activityTurns.js';
+import { generic, clientActivity, scopeEvidence } from './scopeEvidence.js';
 import { meetingHeading, type MeetingClue } from './subjectGrowth.js';
 
 type Source = {
@@ -14,6 +15,8 @@ type Source = {
   at: string;
   title?: string;
   summaryTitle?: boolean;
+  first?: boolean;
+  unchanged?: boolean;
   last: boolean;
 };
 type Scope = DeliveryScope & { createdAt?: string; description?: string | null };
@@ -85,27 +88,95 @@ function validLeaf(
   return true;
 }
 
-// Backfill only. A generated display title can hide the original participant.
-// Re-evaluate from current, visible evidence instead of copying a previous tag.
+// A confirmed primary Scope name can be checked directly without a
+// description. Use the actual words, not a speaker's inferred employer or
+// an entity identifier from a different naming system.
+function registeredDialogue(doc: MeetingClue, title: string, scope: Scope, policy: DeliveryPolicy) {
+  const name = norm(scope.name),
+    heading = norm(meetingHeading(title));
+  if (
+    name.length < 3 ||
+    generic.test(name) ||
+    !eligibleSubject(name, heading, heading) ||
+    !tokenized(heading).has(name) ||
+    !doc.ingestedAt ||
+    scope.parentId
+  )
+    return false;
+  const claims = policy.reservations.filter((r) => norm(r.name) === name);
+  if (claims.length !== 1) return false;
+  const [r] = claims;
+  if (
+    r.person ||
+    r.alias ||
+    r.future ||
+    r.role !== 'client' ||
+    r.owner !== scope.id ||
+    !r.registeredAt ||
+    r.registeredAt >= doc.ingestedAt
+  )
+    return false;
+  const clean = (s: string) => norm(s).replace(/[\p{P}\p{S}\s\d]/gu, '');
+  const people = policy.reservations
+    .filter((r) => r.person && norm(r.name).includes(name))
+    .map((r) => clean(r.name));
+  if (people.some((p) => clean(heading).includes(p))) return false;
+  const negative = (s: string) =>
+    veto.test(s) || /竞品|仅作参考|不再合作|退出合作|取消合作|不合作|取消对接/.test(s);
+  if (negative(heading)) return false;
+  // A correction can occur in an unlabelled paragraph or beside a comment.
+  const visible = norm(doc.text.replace(/<!--[\s\S]*?(?:-->|$)/gu, ' '));
+  if (visible.split(/[。!?;\n]/).some((p) => p.includes(name) && negative(p))) return false;
+  const statements = new Set<string>(),
+    speakers = new Set<string>(),
+    turns = new Set<number>();
+  let activity = false;
+  for (const t of visibleActivityTurns(doc.text, buildStage0({ content: doc.text }).turns)) {
+    for (const part of norm(t.text).split(/[。!?;\n]/)) {
+      if (!part.includes(name)) continue;
+      if (negative(part)) return false;
+      if (
+        !t.speaker ||
+        t.speechSpans ||
+        !tokenized(part).has(name) ||
+        (heading !== name && part.includes(heading)) ||
+        people.some((p) => clean(part).includes(p))
+      )
+        continue;
+      const context = clean(part.replaceAll(name, ''));
+      if (context.length < 4 || statements.has(context)) continue;
+      statements.add(context);
+      turns.add(t.n);
+      speakers.add(t.speaker);
+      if (clientActivity.test(part.replaceAll(name, ' '))) activity = true;
+    }
+  }
+  return activity && turns.size >= 3 && speakers.size >= 2;
+}
+
+// On first completion, only use the ingest heading and directory then available.
+// On backfill, re-evaluate current visible evidence instead of copying an old tag.
 export function completeOriginalClients(
   tags: GrowthTag[],
   meetings: MeetingClue[],
   scopes: Scope[],
   runs: Source[],
   policy: DeliveryPolicy,
+  first = false,
 ): GrowthTag[] {
   if (!policy.workspace || policy.cutoff) return tags;
-  const last = new Map<string, Source | null>();
+  const selected = new Map<string, Source | null>();
   for (const r of runs)
-    if (r.workspace === policy.workspace && r.last) last.set(r.meeting, last.has(r.meeting) ? null : r);
+    if (r.workspace === policy.workspace && (first ? r.first : r.last))
+      selected.set(r.meeting, selected.has(r.meeting) ? null : r);
   const occupied = new Set(tags.flatMap((t) => t.meetings));
-  const resolve = classificationIdentity(scopes, policy);
+
   const extra = new Map<string, GrowthTag>();
   for (const m of meetings) {
-    const r = last.get(m.id);
+    const r = selected.get(m.id);
     if (
       occupied.has(m.id) ||
-      !r?.summaryTitle ||
+      (!r?.summaryTitle && !r?.unchanged) ||
       !r.runId ||
       !r.title ||
       !m.ingestedAt ||
@@ -114,16 +185,18 @@ export function completeOriginalClients(
     )
       continue;
     const heading = norm(r.title),
-      current = norm(m.title);
-    if (!heading || heading === current || veto.test(heading) || veto.test(current)) continue;
-    const options = scopes.filter(
+      current = first ? heading : norm(m.title);
+    if (!heading || veto.test(heading) || veto.test(current)) continue;
+    const catalog = first ? scopes.filter((s) => s.createdAt && s.createdAt < m.ingestedAt!) : scopes;
+    const resolve = classificationIdentity(catalog, policy);
+    const options = catalog.filter(
       (s) => s.kind === 'client' && norm(s.name).length >= 2 && heading.includes(norm(s.name)),
     );
     if (options.length !== 1) continue;
     const [s] = options;
     if (
       s.status !== 'active' ||
-      !validLeaf(s, scopes, m.id, resolve) ||
+      !validLeaf(s, catalog, m.id, resolve) ||
       !s.createdAt ||
       s.createdAt >= m.ingestedAt ||
       resolve('client', s.name, m.id)?.id !== s.id
@@ -132,7 +205,7 @@ export function completeOriginalClients(
     const name = norm(s.name),
       body = norm(m.text);
     if (
-      scopes.some(
+      catalog.some(
         (o) =>
           o.id !== s.id &&
           norm(o.name).length >= 2 &&
@@ -142,7 +215,8 @@ export function completeOriginalClients(
       )
     )
       continue;
-    if (!supported(m, r.title, s, scopes)) continue;
+    const recovered = !first && r.summaryTitle && heading !== current && supported(m, r.title, s, catalog);
+    if (!recovered && !registeredDialogue(m, r.title, s, policy)) continue;
     const tag = extra.get(s.id) ?? { kind: 'client', name: s.name, id: s.id, meetings: [] as string[] };
     tag.meetings.push(m.id);
     extra.set(s.id, tag);
@@ -159,6 +233,7 @@ export async function readOriginalClients(
   scopes: Scope[],
   runs: Source[],
   policy: DeliveryPolicy,
+  first = false,
 ) {
   if (!policy.workspace || policy.cutoff) return tags;
   const occupied = new Set(tags.flatMap((t) => t.meetings));
@@ -172,7 +247,7 @@ export async function readOriginalClients(
         .filter(
           (r) =>
             r.workspace === policy.workspace &&
-            r.last &&
+            (first ? r.first : r.last) &&
             r.title &&
             candidates.has(r.meeting) &&
             names.some((n) => norm(r.title!).includes(n)),
@@ -182,8 +257,10 @@ export async function readOriginalClients(
   ];
   if (!ids.length) return tags;
   const { rows } = await db.query(
-    `SELECT id,metadata->>'originalTitle' AS original,content FROM assets
- WHERE workspace_id=$1 AND id=ANY($2::text[]) AND metadata->>'titleSource'='summary'
+    `SELECT id,CASE WHEN metadata->>'titleSource'='summary' THEN metadata->>'originalTitle' ELSE title END AS original,
+ (metadata->>'titleSource' IS NULL AND metadata->>'originalTitle' IS NULL) AS unchanged,content FROM assets
+ WHERE workspace_id=$1 AND id=ANY($2::text[]) AND (metadata->>'titleSource'='summary'
+ OR (metadata->>'titleSource' IS NULL AND metadata->>'originalTitle' IS NULL))
  AND is_deleted IS NOT TRUE AND is_hidden IS NOT TRUE AND metadata->>'archived' IS DISTINCT FROM 'true'
  AND confidentiality IN ('public','internal')`,
     [policy.workspace, ids],
@@ -197,7 +274,12 @@ export async function readOriginalClients(
     tags,
     visible,
     scopes,
-    runs.map((r) => ({ ...r, summaryTitle: !!r.title && bodies.get(r.meeting)?.original === r.title })),
+    runs.map((r) => {
+      const row = bodies.get(r.meeting);
+      const checked = !!r.title && row?.original === r.title;
+      return { ...r, summaryTitle: checked && !row.unchanged, unchanged: checked && !!row.unchanged };
+    }),
     policy,
+    first,
   );
 }
