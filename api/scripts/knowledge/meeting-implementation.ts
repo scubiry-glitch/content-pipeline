@@ -44,7 +44,14 @@ export async function readImplementations(
 }
 
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
-export type Witness = { meeting: string; key: string; at: string; quote: string; verifiedBody: boolean };
+export type Witness = {
+  turn: number;
+  meeting: string;
+  key: string;
+  at: string;
+  quote: string;
+  verifiedBody: boolean;
+};
 
 // Restrict an old L1 quote to the same live task. Never copy the current actor,
 // statement, label or completion into a historical action or rebuild its digest.
@@ -113,7 +120,14 @@ export function implementationQuotes(x: Study & { implementations?: Implementati
         );
       });
       if (matches.length !== 1 || matches[0] !== task) continue;
-      result.push({ meeting: d.id, key: e.key, at: r.at, quote, verifiedBody: e.verifiedBody === true });
+      result.push({
+        turn: hit.turn,
+        meeting: d.id,
+        key: e.key,
+        at: r.at,
+        quote,
+        verifiedBody: e.verifiedBody === true,
+      });
     }
   }
   return result;

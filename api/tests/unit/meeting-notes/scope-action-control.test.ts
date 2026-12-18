@@ -704,3 +704,81 @@ it('audits old implementation quotes without borrowing the later actor, wording 
   data.docs[0].text = '<!--' + data.docs[0].text + '-->';
   expect((await follow(data, [], key)).witness.back.recovery.items).toBe(0);
 });
+
+it('selects a prior transcript from independent Stage turns with the actor withheld, then checks the named party', async () => {
+  const x = continuation();
+  const name = '青禾集团';
+  const lines = ['青禾集团本周查完了消防设备安装清单', '明天还有机房改造的应急照明测试'];
+  x.docs[1].text = lines.join('。\n\n') + '。';
+  x.docs[0].text = '青禾集团昨日发来消防设备安装清单。\n\n机房改造的应急照明要先复核。';
+  x.docs.push({ ...doc, id: 'c', family: 'three', text: '青禾集团采购新设备。' });
+  x.days.set('c', '2025-02-02');
+  x.actions[0].quote = x.actions[0].statement = '昨日发来消防设备安装清单';
+  x.catalog.push({ ...catalog, id: 'org', name, kind: 'client' });
+  x.runs.push({ ...first, meeting: 'b', at: '23', runId: 'hiddenRun' });
+  const facts = lines.map((quote, i) => ({
+    id: 'f' + i,
+    subject: i ? '照明' : name,
+    predicate: '审核',
+    object: '设备',
+    workspaceId: workspace,
+    meetingId: 'b',
+    createdAt: '22',
+    runId: 'hiddenRun',
+    quote,
+    turns: [i + 1],
+  }));
+  const endpoint = {
+    ...facts[0],
+    side: 'subject' as const,
+    entityType: 'company' as const,
+    entity: 'e',
+    name,
+  };
+  const data = { ...x, facts, endpoints: [endpoint] };
+  const r = await follow(data);
+  expect(r.first.all.audit.shortlist).toMatchObject({ included: 1, exact: 1 });
+  expect(r.source.first).toMatchObject({
+    masked: { selected: 1, multi: 1, eligible: 1, top1: 1, recent: 0 },
+    direct: { covered: 1, client: { unknown: 1 } },
+  });
+  expect(JSON.stringify(r.source)).not.toMatch(/青禾|消防|hiddenRun|mn.question/);
+  expect((await follow(data, ['a:org'])).source.first.direct.covered).toBe(0);
+  for (const patch of [{ workspaceId: 'other' }, { runId: 'other' }, { createdAt: '24' }, { turns: [2] }]) {
+    const change = { ...data, facts: [{ ...facts[0], ...patch }, facts[1]] };
+    expect((await follow(change)).source.first.direct.covered).toBe(0);
+  }
+  const noFacts = {
+    ...data,
+    facts: [],
+    endpoints: [],
+    actions: [
+      ...data.actions,
+      {
+        ...action,
+        key: 'mn.commitment:next',
+        meeting: 'b',
+        quote: lines[0],
+        statement: lines[0],
+        created: '21',
+        changed: '22',
+      },
+    ],
+  };
+  const alternate = await follow(noFacts);
+  expect(alternate.source.first.full.eligible).toBe(0);
+  expect(alternate.source.first.joint.top1).toBe(1);
+  noFacts.actions[noFacts.actions.length - 1].changed = '25';
+  expect((await follow(noFacts)).source.first.joint.eligible).toBe(0);
+  const swapped = {
+    ...data,
+    docs: data.docs.map((d) => (d.id === 'a' ? { ...d, text: d.text.replace(name, '另一机构') } : d)),
+  };
+  expect((await follow(swapped)).source.first.direct.covered).toBe(0);
+  data.docs[0].when = '21';
+  expect((await follow(data)).source.first.direct.covered).toBe(0);
+  expect((await follow(data)).source.back.direct.covered).toBe(1);
+  data.docs[0].when = '10';
+  data.docs[0].text = '<!--' + data.docs[0].text + '-->';
+  expect((await follow(data)).source.back.direct.covered).toBe(0);
+});

@@ -16,9 +16,15 @@ import { assignedActions, type AssignmentInput } from './meeting-assignment-cont
 import { feedbackFreeReport } from './meeting-feedback-free.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
+import { sourceRanking } from './meeting-source-ranking.js';
+import type { Sample } from './meeting-witness-transfer.js';
 import { implementationQuotes, type Implementation, type Witness } from './meeting-implementation.js';
 
-type Input = AssignmentInput & { implementations?: Implementation[]; days: ReadonlyMap<string, string> };
+type Input = AssignmentInput &
+  Partial<Pick<Sample, 'facts' | 'endpoints'>> & {
+    implementations?: Implementation[];
+    days: ReadonlyMap<string, string>;
+  };
 type Feedback = Pick<Parameters<typeof freezeStack>[0], 'refs' | 'deny'>;
 type Graph = Pick<EvolutionInput, 'nodes' | 'edges'>;
 type Audited = (Graph['edges'][number] & { prior: string })[];
@@ -168,11 +174,11 @@ function predict(
   x: Input,
   docs: Map<string, Doc>,
   pass: 'first' | 'back' | 'current',
+  search: { shortlist: Map<string, Set<string>>; records: RecordPoint[] },
   recovered: Witness[] = [],
 ) {
   const first = pass === 'first';
-  const records: RecordPoint[] = [];
-  pairSpeech(x, first, undefined, undefined, records);
+  const { shortlist, records } = search;
   const assigned = assignedActions(x, records, first);
   const items = earlierItems(pass === 'current' ? liveItems(x, docs) : records, docs, recovered);
   const known = new Set(
@@ -235,6 +241,7 @@ function predict(
       }
       const audit = {
         project: { same: 0, different: 0, unknown: 0 },
+        shortlist: { included: 0, exact: 0 },
         eligible: 0,
         restored: 0,
         restoredExact: 0,
@@ -252,6 +259,12 @@ function predict(
         const old = trial?.candidates.find((i) => i.key === e.to && i.doc.id === e.prior);
         if (!trial || !old) continue;
         audit.eligible++;
+        const sources = shortlist.get(e.meeting);
+        if (sources?.has(old.doc.id)) {
+          audit.shortlist.included++;
+          if (winner(trial[mode].filter((a) => sources.has(a.item.doc.id)))?.item === old)
+            audit.shortlist.exact++;
+        }
         if (old.restored) audit.restored++;
         audit.project[compare(e.meeting, old.doc.id)]++;
         if (!baseline.kept.has(e.meeting)) gaps.add(e.meeting);
@@ -323,11 +336,26 @@ export async function followupReport(
   const family = evolutionFamilies(dated);
   const docs = new Map(dated.map((d) => [d.id, { ...d, family: family.get(d.id) ?? d.id }]));
   if (!x.workspace || docs.size !== dated.length) throw Error('ambiguous workspace sample');
-  const first = predict(x, docs, 'first'),
-    back = predict(x, docs, 'back'),
-    current = predict(x, docs, 'current');
-  const witnessFirst = predict(x, docs, 'first', implementationQuotes(x, true));
-  const witnessBack = predict(x, docs, 'back', implementationQuotes(x, false));
+  function evidence(first: boolean) {
+    const records: RecordPoint[] = [];
+    pairSpeech(x, first, undefined, undefined, records);
+    const recovered = implementationQuotes(x, first);
+    const speech = [
+      ...records.map(({ a, turn }) => ({ meeting: a.meeting, turn, quote: a.quote })),
+      ...recovered,
+    ];
+    return { records, recovered, speech };
+  }
+  const early = evidence(true),
+    late = evidence(false);
+  const ranked = sourceRanking(x, docs, early.speech, late.speech);
+  const intake = { ...early, shortlist: ranked.first.shortlist },
+    review = { ...late, shortlist: ranked.back.shortlist };
+  const first = predict(x, docs, 'first', intake),
+    back = predict(x, docs, 'back', review),
+    current = predict(x, docs, 'current', review);
+  const witnessFirst = predict(x, docs, 'first', intake, early.recovered);
+  const witnessBack = predict(x, docs, 'back', review, late.recovered);
   const { ordered, nodes } = verifiedEvolution({
     workspace: x.workspace,
     docs: [...docs.values()],
@@ -347,6 +375,7 @@ export async function followupReport(
   return {
     total: base.total,
     relations: edges.length,
+    source: { first: ranked.first.score(edges, feedback), back: ranked.back.score(edges, feedback) },
     confirmedMisbindings: null,
     first: { baseline: base.first.afterVeto, ...first(edges, feedback) },
     back: { baseline: base.back.afterVeto, ...back(edges, feedback) },
