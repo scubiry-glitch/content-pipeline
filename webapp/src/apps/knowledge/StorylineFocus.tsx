@@ -209,12 +209,11 @@ export function StorylineFocus({ scopeId, view, fallback }: View) {
   return (
     <section className="sf-focus">
       <header>
-        <h2>{view === 'meeting' ? '跨会议题' : '故事线'}</h2>
+        <h2>{view === 'meeting' ? '跨会议题' : '跨会重点'}</h2>
         <span>
-          {view === 'knowledge' && <><Link to={base}>故事线目录</Link> ·{' '}</>}
-          <Link to={execution}>执行跟踪</Link> ·{' '}
           {view === 'meeting' ? (
             <>
+              <Link to={execution}>执行跟踪</Link> ·{' '}
               <Link
                 to={'/kb/storylines?' + new URLSearchParams({ view: 'focus', scopeId: scopeId! }) + suffix}
               >

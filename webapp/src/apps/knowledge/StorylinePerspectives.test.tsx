@@ -55,6 +55,11 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
   const url = String(mock.mock.calls.at(-1)![0]);
   expect(url).toContain('/storylines/perspectives?');
   for (const p of ['scopeId=s', 'first=x', 'lens=discovery']) expect(url).toContain(p);
+  const head = tree.root.findByProps({ className: 'kb-story-index-head' });
+  expect(head.findAllByProps({ role: 'group' }).map((g) => g.props['aria-label'])).toEqual([
+    '故事线视角', '发现依据',
+  ]);
+  expect(head.findAllByType('a')).toHaveLength(0);
   expect(JSON.stringify(tree.toJSON())).toContain('汇报进展');
   expect(tree.root.findAllByType('strong').some((x) => x.children.join('') === '阅读x')).toBe(true);
   tree.unmount();

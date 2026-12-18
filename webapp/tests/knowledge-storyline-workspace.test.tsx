@@ -151,7 +151,7 @@ it('窄屏初始只展示索引，选中后只看详情，回索引保留搜索�
   expect(url.searchParams.get('line')).toBe('b');
   expect(area('故事线索引')).toBe(0);
   expect(area('故事线详情')).toBe(1);
-  await act(async () => button('返回故事线索引').props.onClick());
+  await act(async () => button('返回故事线目录').props.onClick());
   expect(url.searchParams.has('line')).toBe(false);
   expect(url.searchParams.get('scopeId')).toBe('scope');
   expect(input().props.value).toBe('工作室');
@@ -172,7 +172,7 @@ it('窄屏浏览器后退恢复原索引位置，切换搜索或工作区后不�
   expect(restored).not.toHaveBeenCalledWith(expect.objectContaining({ top: 376 }));
   await act(async () => entries()[0].props.onClick());
   workspaceId = 'other';
-  await act(async () => button('返回故事线索引').props.onClick());
+  await act(async () => button('返回故事线目录').props.onClick());
   expect(restored).not.toHaveBeenCalledWith(expect.objectContaining({ top: 376 }));
 });
 
@@ -388,4 +388,41 @@ it('旧故事线拆分后保留分支选择和原范围，不误报无权访问'
   expect(url.searchParams.get('scopeId')).toBe('p');
   expect(url.searchParams.get('line')).toBe('b');
   expect(result()).not.toContain('原故事线已拆分');
+});
+
+it('页内导航独立于目录，收起目录后仍可带着当前线进入执行跟踪', async () => {
+  await render('/kb/storylines?scopeId=p&line=b&tab=analysis&lens=discovery&basis=change');
+  await act(async () => button('收起故事线索引').props.onClick());
+  const nav = root.root.findByProps({ 'aria-label': '故事线页内导航' });
+  const [directory, focus, board] = nav.findAllByType('a');
+  expect(directory.props['aria-current']).toBe('page');
+  const focusQuery = new URL(focus.props.href, 'http://local').searchParams;
+  expect(focusQuery.get('view')).toBe('focus');
+  expect(focusQuery.get('scopeId')).toBe('p');
+  expect(focusQuery.has('line')).toBe(false);
+  const boardQuery = new URL(board.props.href, 'http://local').searchParams;
+  expect(Object.fromEntries(boardQuery)).toMatchObject({
+    view: 'execution', scopeId: 'p', line: 'b', lens: 'discovery', basis: 'change',
+  });
+  expect(boardQuery.has('tab')).toBe(false);
+});
+
+it('从跨会重点返回目录保留范围与发现筛选，去掉重点页的定位参数', async () => {
+  await render('/kb/storylines?view=focus&scopeId=p&thread=t&lens=discovery&basis=recurring');
+  const nav = root.root.findByProps({ 'aria-label': '故事线页内导航' });
+  expect(nav.findAllByProps({ 'aria-current': 'page' }).filter(n => n.type === 'a').map(n => n.children.join('')))
+    .toEqual(['跨会重点']);
+  const directory = new URL(nav.findAllByType('a')[0].props.href, 'http://local');
+  expect(directory.pathname).toBe('/kb/storylines');
+  expect(Object.fromEntries(directory.searchParams)).toEqual({ scopeId: 'p', lens: 'discovery', basis: 'recurring' });
+});
+
+it('带搜索的旧重点链接按实际内容高亮目录，窄屏打开详情仍能切换页面', async () => {
+  narrow = true;
+  await render('/kb/storylines?view=focus&line=b&q=设计');
+  expect(area('故事线详情')).toBe(1);
+  const nav = root.root.findByProps({ 'aria-label': '故事线页内导航' });
+  const [directory, focus] = nav.findAllByType('a');
+  expect(directory.props['aria-current']).toBe('page');
+  expect(focus.props.href).toBe('/kb/storylines?view=focus');
 });

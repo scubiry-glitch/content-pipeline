@@ -1,9 +1,10 @@
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { StorylineFocus } from './StorylineFocus';
-import { StorylineBoard, boardLink } from './StorylineBoard';
+import { storylineView } from './storylineNavigation';
+import { StorylineBoard } from './StorylineBoard';
 // 入口状态一律随 URL 走，便于从证据页返回同一条线、同一组筛选。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useWorkspaceContext, WorkspaceAccessNotice } from '../../shared';
 import { useIsMobile } from '../../shared/useIsMobile';
@@ -40,9 +41,9 @@ export function StorylineWorkspace() {
   const context = useMemo<StoryContext>(() => ({ workspaceId, scopeId, source, lens, basis }),
     [workspaceId, scopeId, source, lens, basis]);
   if (!workspaceId) return <p role="status">请选择工作区。</p>;
-  if (params.get('view') === 'focus' && !rawSource && !params.has('line') && !params.has('q'))
-    return <StorylineFocus view="knowledge" scopeId={scopeId} />;
-  if (params.get('view') === 'execution') return <StorylineBoard view="knowledge" scopeId={scopeId} />;
+  const view = storylineView(params);
+  if (view === 'focus') return <StorylineFocus view="knowledge" scopeId={scopeId} />;
+  if (view === 'execution') return <StorylineBoard view="knowledge" scopeId={scopeId} />;
   // 工作区或数据范围改变时，旧索引和旧详情不能继续留在页面上。
   return <StorylineBrowser key={JSON.stringify([context, params.get('q')?.trim()])} context={context} />;
 }
@@ -61,7 +62,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
       setParams(next, { replace: true });
     }
   }, [selectedKey, page, params, setParams]);
-  const detailRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
   const indexRef = useRef<HTMLElement>(null);
   const indexPosition = useRef<{ query: string; top: number; key: string } | null>(null);
   const [indexCollapsed, setIndexCollapsed] = useState(() => {
@@ -105,8 +106,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     if (!narrow || saved?.query !== query) indexPosition.current = null;
     if (!narrow) return;
     if (card) {
-      detailRef.current?.focus({ preventScroll: true });
-      detailRef.current?.scrollIntoView({ block: 'start' });
+      backRef.current?.focus({ preventScroll: true });
+      backRef.current?.scrollIntoView({ block: 'start' });
     } else if (saved) {
       indexPosition.current = null;
       if (saved.query === query) {
@@ -143,17 +144,13 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
         <aside ref={indexRef} aria-label="故事线索引" className="kb-story-index">
           {collapsed ? (
             <button type="button" className="kb-story-collapse" onClick={toggleIndex} aria-label="展开故事线索引">
-              <PanelLeftOpen size={17} aria-hidden="true" />索引
+              <PanelLeftOpen size={17} aria-hidden="true" />目录
             </button>
           ) : (
             <>
               <div className="kb-story-index-head">
                 <div className="kb-story-index-title">
                   <strong>故事线</strong>
-                  <Link className="sl-open" to={'/kb/storylines?' + new URLSearchParams({
-                    view: 'focus', ...(context.scopeId ? { scopeId: context.scopeId } : {}),
-                  })}>跨会重点</Link>
-                  <Link className="sl-open" to={boardLink('knowledge', params, selectedKey)}>执行跟踪</Link>
                   <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (
                     <button type="button" onClick={toggleIndex} aria-label="收起故事线索引" title="收起故事线索引">
@@ -171,10 +168,10 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                     {sourceKindLabel(context.source)} <X size={14} aria-hidden="true" />
                   </button>
                 )}
+                {page.lens && page.counts && (
+                  <LensControls lens={page.lens} counts={page.counts} basis={context.basis} outside={page.outside?.key === selectedKey} />
+                )}
               </div>
-              {page.lens && page.counts && (
-                <LensControls lens={page.lens} counts={page.counts} basis={context.basis} outside={page.outside?.key === selectedKey} />
-              )}
               {selectedKey && !card && (
                 page.first === selectedKey && page.choices?.length ? (
                   <p className="kb-story-message" role="status">
@@ -222,10 +219,10 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
         </aside>
       )}
       {card && (
-        <div role="region" ref={detailRef} tabIndex={-1} aria-label="故事线详情" className="kb-story-detail">
+        <div role="region" aria-label="故事线详情" className="kb-story-detail">
           {narrow && (
-            <button type="button" aria-label="返回故事线索引" className="kb-story-back" onClick={() => clear('line')}>
-              <ArrowLeft size={16} aria-hidden="true" /> 返回索引
+            <button ref={backRef} type="button" aria-label="返回故事线目录" className="kb-story-back" onClick={() => clear('line')}>
+              <ArrowLeft size={16} aria-hidden="true" /> 返回目录
             </button>
           )}
           <StorylineReader key={card.key} card={card} context={context} onSelect={selectLine} />

@@ -5,6 +5,7 @@ import {
   ListChecks, Network, Orbit, Settings2, Workflow,
 } from 'lucide-react';
 import { knowledgeAdmin, knowledgeNav, knowledgeSection } from './navigation';
+import { storylineSections, storylineView } from './storylineNavigation';
 import { preloadKnowledgePath } from './preload';
 
 const icons = [LayoutDashboard, GitFork, FileText, Network, ChartNoAxesCombined, BookText];
@@ -42,6 +43,14 @@ export function KnowledgeNavigation({ collapsed, close }: { collapsed: boolean; 
 export function KnowledgeSections() {
   const { pathname, search } = useLocation();
   const params = new URLSearchParams(search);
+  if (pathname === '/kb/storylines' || pathname === '/kb/storylines/') {
+    const active = storylineView(params);
+    return <nav className="kb-secondary-nav" aria-label="故事线页内导航">
+      {storylineSections(params).map(({ key, label, to }) => (
+        <Link key={key} to={to} aria-current={key === active ? 'page' : undefined}>{label}</Link>
+      ))}
+    </nav>;
+  }
   const section = params.get('section');
   const scope = params.get('scopeId');
   const source = params.get('source');

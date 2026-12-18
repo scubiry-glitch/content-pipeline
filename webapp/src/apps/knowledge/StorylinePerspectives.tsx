@@ -46,7 +46,7 @@ export function LensControls({
   }
   return (
     <div className="kb-lenses">
-      <div role="group" aria-label="故事线视角">
+      <div className="kb-lens-switch" role="group" aria-label="故事线视角">
         {(['index', 'discovery', 'leads'] as const).map((k) => (
           <button
             type="button"
@@ -60,7 +60,7 @@ export function LensControls({
         ))}
       </div>
       {lens === 'discovery' ? (
-        <div role="group" aria-label="发现依据">
+        <div className="kb-lens-filter" role="group" aria-label="发现依据">
           {([undefined, 'change', 'recurring'] as const).map((k) => (
             <button
               key={k ?? 'all'}
@@ -109,9 +109,11 @@ export function DiscoveryList({
           >
             <span className="kb-story-name">{card.label}</span>
             <small>
-              {why(v)}
-              {v.indexed ? ' · 已入索引' : ''}
-              {v.lastChange ? ' · ' + v.lastChange.slice(0, 10) : ''}
+              <span>
+                {v.quality === 'recurring' ? `持续讨论 · ${v.workMeetings} 场` : why(v)}
+                {v.indexed ? ' · 已入索引' : ''}
+              </span>
+              {v.lastChange && <time dateTime={v.lastChange}>{v.lastChange.slice(0, 10)}</time>}
             </small>
           </button>
         );

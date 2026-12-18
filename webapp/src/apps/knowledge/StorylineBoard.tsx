@@ -9,7 +9,10 @@ import { useWorkspaceContext } from '../../shared';
 import { meetingTranscriptTurnLink } from '../../shared/appLinks';
 import { knowledgeRequest } from './knowledgeApi';
 import { isSourceKind } from './sourceKinds';
+import { boardLink } from './storylineNavigation';
 import './storyline-board.css';
+
+export { boardLink };
 
 export type Evidence = {
   id: string;
@@ -69,14 +72,6 @@ export type BoardData = {
   followUps?: { decisionId: string; actions: { id: string; basis: 'implements' | 'turn' | 'agenda' }[] }[];
 };
 type View = 'meeting' | 'knowledge';
-export function boardLink(view: View, params: URLSearchParams, key?: string | null) {
-  const q = new URLSearchParams(params);
-  if (key) q.set('line', key);
-  q.set('view', 'execution');
-  if (view === 'meeting') q.set('tab', 'topics');
-  else q.delete('tab');
-  return (view === 'meeting' ? '/meeting/scopes' : '/kb/storylines') + '?' + q;
-}
 const labels: Record<string, string> = {
   risk: '风险',
   pending: '待确认',
@@ -329,8 +324,8 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
   return (
     <div className="sl-board">
       <header>
-        <h2>故事线 · 执行跟踪</h2>
-        <Link to={'?' + previous}>{view === 'meeting' ? '原始议题' : '知识库索引'}</Link>
+        <h2>{view === 'meeting' ? '故事线 · 执行跟踪' : '执行跟踪'}</h2>
+        {view === 'meeting' && <Link to={'?' + previous}>原始议题</Link>}
       </header>
       <div className="sl-tools">
         <label>
