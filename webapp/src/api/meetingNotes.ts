@@ -1484,6 +1484,9 @@ export const meetingNotesApi = {
   },
   getPersonMeetings: (id: string) =>
     jget<{ meetings: PersonMeeting[]; roleLabels: string[] }>(`/people/${encodeURIComponent(id)}/meetings`),
+  adviseSpeaker: (meetingId: string, participantId: string, sourceVersion: string) =>
+    jpost<{ items: SpeakerSuggestion[] }>(`/meetings/${encodeURIComponent(meetingId)}/participants/advice`,
+      { participantId, sourceVersion, confirmed: true }),
   getParticipantsReview: (meetingId: string) =>
     jget<{ items: ParticipantReview[] }>(`/meetings/${encodeURIComponent(meetingId)}/participants-review`),
   bindParticipant: (meetingId: string, body: { participantId: string; targetPersonId: string; attendanceOnly?: boolean; learnAlias?: boolean; sourceVersion?: string }) =>
@@ -1497,6 +1500,13 @@ export const meetingNotesApi = {
   createPerson: (body: { canonicalName: string; meetingId?: string; role?: string; org?: string }) =>
     jpost<{ ok: boolean; person: { id: string; canonical_name: string; aliases: string[] } }>('/people', body),
 };
+
+export interface SpeakerSuggestion {
+  person: { id: string; canonicalName: string };
+  reason: string;
+  caveat: string;
+  quotes: { title: string; line: number; text: string }[];
+}
 
 export interface ParticipantReviewCandidate {
   sources?: import('../apps/meeting/v1Api').EvidenceCitation[];

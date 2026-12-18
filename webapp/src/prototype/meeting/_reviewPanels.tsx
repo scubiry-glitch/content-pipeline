@@ -1,6 +1,7 @@
 // 「核」视图的参会人确认与原文面板（P6.17）
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { meetingNotesApi, type ParticipantReviewCandidate } from '../../api/meetingNotes';
+import { SpeakerAdvice } from './SpeakerAdvice';
 import { ParticipantMergeModal } from './ParticipantMergeModal';
 import { MonoMeta } from './_atoms';
 import { AskButton, type AskRespondentRef } from '../../apps/meeting/ask/askContext';
@@ -98,6 +99,14 @@ export function ParticipantReviewPanel({ meetingId, participants, entries, loade
           : entry.sourceObservation && !listed.has(name)
             ? <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>原稿标签，未进名单</div>
             : <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>未确认</div>)}
+        {!readOnly && meetingId && entry?.participantId && !entry.reviewed && !entry.rejected && (
+          <SpeakerAdvice key={meetingId + entry.participantId + entry.sourceVersion}
+            meetingId={meetingId} participantId={entry.participantId} sourceVersion={entry.sourceVersion}
+            candidates={entry.candidates} onReview={candidate => setMergeFor({
+              id: fallbackId ?? entry.participantId, name, participantId: entry.participantId,
+              candidates: [candidate], canLearnAlias: entry.canLearnAlias, sourceVersion: entry.sourceVersion,
+            })} />
+        )}
       </div>
       <AskButton label="问他" title={`以「${name}」的身份模拟回答`} style={{ padding: '4px 9px', fontSize: 12 }}
         focus={{ kind: '人物', title: `${name} 在本场的立场与关切` }}

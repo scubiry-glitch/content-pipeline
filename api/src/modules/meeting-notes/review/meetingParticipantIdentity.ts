@@ -92,8 +92,10 @@ async function syncParticipantOverride(
   rawLabel: string,
   targetPersonId: string,
   canonicalName: string,
+  workspaceId: string,
+  sourceObservation: boolean,
 ): Promise<void> {
-  const asset = await db.query(`SELECT metadata FROM assets WHERE id::text = $1 LIMIT 1`, [meetingId]);
+  const asset = await db.query(`SELECT metadata FROM assets WHERE id::text = $1 AND workspace_id = $2 LIMIT 1`, [meetingId, workspaceId]);
   const metadata = asset.rows[0]?.metadata && typeof asset.rows[0].metadata === 'object'
     ? asset.rows[0].metadata as Record<string, unknown>
     : {};
@@ -109,7 +111,11 @@ async function syncParticipantOverride(
         confirmedPersonId: targetPersonId,
       };
     })
-    : metadata.participants;
+    : sourceObservation ? [] : metadata.participants;
+  if (sourceObservation && Array.isArray(participants) && !participants.some(p =>
+    p?.rawLabel === rawLabel || p?.confirmedPersonId === targetPersonId || p?.id === targetPersonId || p === canonicalName)) {
+    participants.push({ id: targetPersonId, name: canonicalName, rawLabel, confirmedPersonId: targetPersonId });
+  }
   await db.query(
     `UPDATE assets SET metadata = jsonb_set(
         jsonb_set(
@@ -121,8 +127,8 @@ async function syncParticipantOverride(
         ARRAY['participants'],
         COALESCE($4::jsonb, metadata->'participants', '[]'::jsonb),
         true
-      ) WHERE id::text = $1`,
-    [meetingId, rawLabel, targetPersonId, participants ? JSON.stringify(participants) : null],
+      ) WHERE id::text = $1 AND workspace_id = $5`,
+    [meetingId, rawLabel, targetPersonId, participants ? JSON.stringify(participants) : null, workspaceId],
   );
 }
 
@@ -314,6 +320,7 @@ async function confirmInWorkspace(deps: ParticipantDeps, meetingId: string, part
   targetPersonId: string, workspaceId: string | null, options: BindingOptions): Promise<ConfirmParticipantBindingResult> {
   const current = await deps.db.query(
     `SELECT mp.id::text AS id, mp.raw_label, mp.normalized_label, mp.status,
+            (mp.metadata ? 'observedHash') AS source_observation,
             mp.metadata->'identityEvidence' AS prior_evidence, a.content, a.workspace_id::text AS meeting_workspace, p.id::text AS person_id, p.canonical_name, p.workspace_id::text AS workspace_id,
             p.metadata->>'person_kind' AS person_kind, p.org AS person_org, p.role AS person_role
        FROM mn_meeting_participants mp
@@ -372,6 +379,8 @@ async function confirmInWorkspace(deps: ParticipantDeps, meetingId: string, part
     String(row.raw_label),
     targetPersonId,
     String(row.canonical_name),
+    meetingWorkspaceId,
+    row.source_observation === true,
   );
 
   const unresolvedIds = await resolveMatchingUnresolvedIds(deps.db, meetingId, String(row.normalized_label));

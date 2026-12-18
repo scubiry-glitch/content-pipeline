@@ -106,3 +106,20 @@ describe('meetingParticipantIdentity', () => {
     });
   });
 });
+
+it('确认原稿里未进名单的编号后同步名单，保留已有成员', async () => {
+  const label = '803-说话人03';
+  const query = vi.fn(async (sql: string, params?: any[]) => {
+    if (sql.includes('FOR UPDATE OF a, mp')) return { rows: [{
+      raw_label: label, normalized_label: label, status: 'pending', source_observation: true,
+      content: label + '(00:00:01): 进度我来汇报。', meeting_workspace: 'w',
+      person_id: 'p', canonical_name: '林明', workspace_id: 'w', person_kind: 'person',
+    }] };
+    if (sql.includes('SET confirmed_person_id')) return { rows: [{ id: 'part' }] };
+    if (sql.includes('SELECT metadata FROM assets')) return { rows: [{ metadata: { participants: ['小李'] } }] };
+    return { rows: [] };
+  });
+  await confirmMeetingParticipantBinding({ db: { query } }, 'meeting', 'part', 'p', 'w');
+  const args = query.mock.calls.find(([sql]) => sql.includes('UPDATE assets'))?.[1];
+  expect(JSON.parse(args![3])).toEqual(['小李', {rawLabel: label, id: 'p', name: '林明', confirmedPersonId: 'p'}]);
+});
