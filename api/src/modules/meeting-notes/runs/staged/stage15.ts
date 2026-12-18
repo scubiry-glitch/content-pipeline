@@ -32,7 +32,7 @@ type Resolve<T> = {
 
 export interface ResolvedSkeleton {
   decisions: Array<Resolve<MergedSkeleton['decisions'][number]>>;
-  commitments: Array<Resolve<MergedSkeleton['commitments'][number]> & { owner: ResolvedPersonRef | null }>;
+  commitments: Array<Resolve<MergedSkeleton['commitments'][number]> & { owner: ResolvedPersonRef | null; quoteTurn?: number }>;
   assumptions: MergedSkeleton['assumptions'];
   openQuestions: Array<Resolve<MergedSkeleton['openQuestions'][number]>>;
   risks: Array<Resolve<MergedSkeleton['risks'][number]> & { about: ResolvedEntityRef[] }>;
@@ -109,7 +109,14 @@ export function resolveIdentities(
 
   const out: ResolvedSkeleton = {
     decisions: skeleton.decisions.map((d) => ({ ...d, proposer: person(d.proposer) })),
-    commitments: skeleton.commitments.map((c) => ({ ...c, owner: person(c.owner) })),
+    commitments: skeleton.commitments.map((c) => {
+      // Segment merging sorts anchorTurns; the retained quote may belong to a later turn.
+      const quote = c.quote?.trim();
+      const matches = quote && c.anchorTurns.length > 1
+        ? c.anchorTurns.filter(n => stage0.turns[n - 1]?.text.includes(quote))
+        : [];
+      return { ...c, owner: person(c.owner), ...(matches.length === 1 ? { quoteTurn: matches[0] } : {}) };
+    }),
     assumptions: skeleton.assumptions.map((a) => ({ ...a })),
     openQuestions: skeleton.openQuestions.map((q) => ({ ...q, owner: person(q.owner) })),
     risks: skeleton.risks.map((r) => ({ ...r, about: r.about.map(entity) })),
@@ -146,9 +153,9 @@ interface SummaryMarked {
 }
 
 /** 承诺证据：逐字稿原话（有 turn），纪要补充 / 纪要矛盾各一条（source 区分） */
-export function commitmentEvidence(c: SummaryMarked & { anchorTurns: number[]; quote?: string | null }): Array<Record<string, unknown>> {
+export function commitmentEvidence(c: SummaryMarked & { anchorTurns: number[]; quote?: string | null; quoteTurn?: number }): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
-  if (c.quote) out.push({ turn: c.anchorTurns[0], quote: c.quote });
+  if (c.quote) out.push({ turn: c.quoteTurn ?? c.anchorTurns[0], quote: c.quote });
   if (c.origin === 'summary' && c.summaryQuote) out.push({ source: 'summary', quote: c.summaryQuote });
   if (c.summaryConflict) out.push({ source: 'summary_conflict', quote: c.summaryConflict.quote, note: c.summaryConflict.note });
   return out;
@@ -227,7 +234,7 @@ export async function persistStagedSkeleton(
            (meeting_id, person_id, raw_name, text, due_at, state, progress, evidence_refs, source_turn, source)
          VALUES ($1::uuid, $2::uuid, $3, $4, $5::timestamptz, $6, $7, $8::jsonb, $9, $10)`,
         [meetingId, c.owner?.personId ?? null, c.owner?.name || null, c.text, resolvedDue, 'on_track', 0,
-          JSON.stringify(commitmentEvidence(c)), c.anchorTurns[0] ?? null, STAGED_SOURCE],
+          JSON.stringify(commitmentEvidence(c)), c.quoteTurn ?? c.anchorTurns[0] ?? null, STAGED_SOURCE],
         c.text, c.anchorTurns, { assignId: true },
       );
       if (id) ids.set(c.localId, { type: PREFIX_TYPE.C, id });

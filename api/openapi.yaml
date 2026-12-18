@@ -16,6 +16,41 @@ security:
   - ApiKeyAuth: []
 
 paths:
+  /meeting-notes/commitments/{id}/evidence:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: scopeId, in: query, required: false, schema: {type: string, format: uuid}}
+    get:
+      summary: 预览原承诺的逐字引文、引用位置和后续发言
+      security: [{SessionCookie: []}]
+      responses:
+        '200': {description: data 包含 meetingId、sourceVersion、focus、lines、relocated 和 issue，附 ViewMeta。issue 非空时仅人工核对}
+        '400': {description: 参数无效}
+        '403': {description: 需要工作区会话}
+        '404': {description: 当前范围不可见}
+        '502': {description: 暂时无法读取}
+    post:
+      summary: 用户确认后复核原会动作与承接依据，仅写外发审计
+      security: [{SessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sourceVersion, confirmed]
+              properties:
+                sourceVersion: {type: string, pattern: '^[a-f0-9]{64}$'}
+                confirmed: {type: boolean, enum: [true]}
+      responses:
+        '200': {description: data 包含 state、basis、context、reason，附 ViewMeta。state 取 assigned、accepted、pending 或 none}
+        '400': {description: 缺少确认或参数无效}
+        '403': {description: 会话或外发审核未通过}
+        '404': {description: 当前范围不可见}
+        '409': {description: 预览已失效}
+        '422': {description: 引用无法可靠定位，需人工核对}
+        '502': {description: 暂时无法复核}
   /meeting-notes/scope-suggestions/refresh:
     post:
       summary: 仅重算当前范围的待审建议

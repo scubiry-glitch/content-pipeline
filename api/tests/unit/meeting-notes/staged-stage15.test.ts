@@ -210,3 +210,17 @@ describe('复核绑定 → 回填', () => {
     expect(r.backfilled).toBe(1);
   });
 });
+
+it('合并多轮承诺后保留完整锚点，逐字引文与 source_turn 指向实际发言', async () => {
+  const { db, calls } = fakeDb();
+  const sk = skeleton();
+  Object.assign(sk.commitments[0], { anchorTurns: [1, 2], quote: '我下周五前给方案' });
+  const resolved = resolveIdentities(sk, { stage0: s0 });
+  await persistStagedSkeleton({ db } as any, {
+    meetingId: 'm', workspaceId: 'ws', runId: 'r', promptVersion: 'stage1@v1', resolved,
+  });
+  const row = calls.find(c => /INSERT INTO mn_commitments/.test(c.sql) && c.params.includes('下周五前给方案'))!;
+  expect(JSON.parse(row.params[7])).toEqual([{ turn: 2, quote: '我下周五前给方案' }]);
+  expect(row.params[8]).toBe(2);
+  expect(resolved.skeleton.commitments[0].anchorTurns).toEqual([1, 2]);
+});

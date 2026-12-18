@@ -83,3 +83,28 @@ it('撤销的交接仍可核验，不能重复撤回', async () => {
   expect(out).toContain('乙');
   expect(out).not.toContain('撤销移交');
 });
+
+it('从承诺履历预览再确认，保留 Scope 和原文链接，复核请求不回传发言', async () => {
+  const read = vi.mocked(knowledgeRequest);
+  read.mockClear();
+  const focus = { turn: 4, quote: '我来给你答复' };
+  read.mockResolvedValueOnce({ data: { item: { meetingId: 'm', text: '给答复' }, events: [], references: [] } })
+    .mockResolvedValueOnce({ data: { meetingId: 'm', sourceVersion: 'v2', focus,
+      lines: [{ kind: 'source', turn: 4, text: focus.quote, speaker: 'p1' }] } })
+    .mockResolvedValueOnce({ data: { state: 'accepted', basis: { state: 'accepted', source: focus } } });
+  const r = create(<MemoryRouter><LedgerHistory id="c2" kind="commitment" scopeId="s" /></MemoryRouter>);
+  const click = async (word: string) => {
+    await act(async () => {
+      await r.root.findAllByType('button').find(b => b.children.join('').includes(word))!.props.onClick();
+    });
+  };
+  await click('查看历次变化');
+  expect(read).toHaveBeenCalledTimes(1);
+  await click('核对原话');
+  const path = '/meeting-notes/commitments/c2/evidence?scopeId=s';
+  expect(read.mock.calls[1]).toEqual([path]);
+  expect(r.root.findAllByType('a').some(a => a.props.href.includes('tab=transcript&turn=4'))).toBe(true);
+  await click('确认发送');
+  expect(read.mock.calls[2]).toEqual([path, 'POST', undefined, { sourceVersion: 'v2', confirmed: true }]);
+  expect(JSON.stringify(r.toJSON())).toContain('已承接');
+});

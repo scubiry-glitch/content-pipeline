@@ -1,3 +1,4 @@
+import { ActionEvidence } from './ActionEvidence';
 import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { knowledgeRequest } from '../apps/knowledge/knowledgeApi';
@@ -142,6 +143,9 @@ function Content({ kind, id, scopeId, version }: Props & { kind: Kind }) {
         <Link to={meetingTranscriptTurnLink(item.meetingId, item.anchors?.[0])}>原始依据</Link> ·{' '}
         <Link to={axisTarget(kind, id, scopeId)}>{axes[kind].label}明细</Link>
       </span>
+      {kind === 'commitment' && (
+        <ActionEvidence key={[id, scopeId, version, retry, item.meetingId].join('/')} id={id} scopeId={scopeId} />
+      )}
       {data.transfers?.map((t) => (
         <span key={t.id}>
           {t.status === 'retracted'
