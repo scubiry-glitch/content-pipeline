@@ -22,13 +22,16 @@ export function registerSpeakerAdvice(app: FastifyInstance, { engine }: MeetingN
       .safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ message: '请核对标签和发送范围' });
     try {
-      const { items, modelCalled } = await adviseSpeaker(engine.deps, {
+      const result = await adviseSpeaker(engine.deps, {
         workspaceId,
         actor,
         meetingId: params.data.id,
         ...body.data,
       });
-      return { items, modelCalled, meta: buildViewMeta(items.map(() => ({ source: 'unknown' }))) };
+      return {
+        ...result,
+        meta: buildViewMeta([...result.items, ...result.leads].map(() => ({ source: 'unknown' }))),
+      };
     } catch (error) {
       if (error instanceof AdviceError) return reply.code(error.status).send({ message: error.message });
       return reply.code(502).send({ message: '推荐暂不可用，可继续手动复核' });

@@ -25,7 +25,7 @@ export function SpeakerAdvice({
   onReview: (candidate: ParticipantReviewCandidate) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
-  const { phase, busy, suggestions, request, modelCalled } = useSpeakerAdvice(
+  const { phase, busy, suggestions, request, response } = useSpeakerAdvice(
     meetingId,
     participantId,
     sourceVersion,
@@ -74,34 +74,49 @@ export function SpeakerAdvice({
       <div role="status">
         {phase === 'error' && '暂时无法推荐，请刷新后重试或手动确认。'}
         {phase === 'done' &&
-          (modelCalled === false ? (
+          (response?.modelCalled === false ? (
             '没有检索到可核对的候选档案，未调用模型。'
           ) : (
             <>
-              {modelCalled === true && '模型已返回'}
-              {!suggestions.length && ' · 证据不足，暂无可核验的建议。'}
+              {response?.modelCalled === true && '模型已返回'}
+              {!suggestions.length &&
+                (response?.outcome === 'filtered' ? ' · 建议中的档案或引文未通过校验。' : ' · 暂未识别身份。')}
+              {response?.assessment && <div>{response.assessment}</div>}
+              {response?.examples?.map((q) => (
+                <div key={q.line} style={{ color: 'var(--ink-3)' }}>
+                  第 {q.line} 行 · {q.text}
+                </div>
+              ))}
             </>
           ))}
       </div>
       {phase === 'done' &&
         suggestions.map((s) => (
           <div
-            key={s.person.id}
+            key={'person' in s ? s.person.id : 'lead-' + (s.name || s.role)}
             style={{ padding: '8px 10px', marginTop: 6, background: 'var(--paper-2)', borderRadius: 6 }}
           >
-            <button
-              type="button"
-              style={button}
-              onClick={() =>
-                onReview({
-                  person: { ...s.person, aliases: [], role: null, org: null, personKind: 'person' },
-                  score: 0,
-                  reasons: [s.reason, '疑点 · ' + s.caveat],
-                })
-              }
-            >
-              复核{s.person.canonicalName}
-            </button>
+            {'person' in s ? (
+              <button
+                type="button"
+                style={button}
+                onClick={() =>
+                  onReview({
+                    person: { ...s.person, aliases: [], role: null, org: null, personKind: 'person' },
+                    score: 0,
+                    reasons: [s.reason, '疑点 · ' + s.caveat],
+                  })
+                }
+              >
+                复核{s.person.canonicalName}
+              </button>
+            ) : (
+              <>
+                <b>{s.name || s.role}</b> · {s.name ? '称呼待核' : '职责推断'}
+                {s.name && s.role && <div>{s.role}</div>}
+                <div>未关联档案，可通过「确认」手动查找或新建。</div>
+              </>
+            )}
             <div>{s.reason}</div>
             <div style={{ color: 'var(--ink-3)' }}>疑点 · {s.caveat}</div>
             <details>

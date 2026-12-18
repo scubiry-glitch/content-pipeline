@@ -174,3 +174,35 @@ it('区分模型已返回但没有候选，以及检索后没有调用模型', a
   expect(text).toContain('未调用模型');
   expect(text).toContain('模型已返回');
 });
+it('显示没有档案的称呼和职责线索，不提供直接绑定', async () => {
+  adviseSpeaker.mockReset().mockResolvedValue({
+    items: [],
+    modelCalled: true,
+    leads: [{ name: '陆老师', role: '验收负责人', reason: '点名', caveat: '可能代答', quotes: [] }],
+  });
+  const { view, click } = batchView();
+  await click('全部推荐');
+  await click('确认发送');
+  const text = JSON.stringify(view.toJSON());
+  expect(text).toContain('陆老师');
+  expect(text).toContain('验收负责人');
+  expect(text).not.toContain('暂无可核验');
+  expect(view.root.findAllByType('button').some((b) => b.children.join('').includes('复核陆老师'))).toBe(false);
+});
+it('建议未通过校验时展示核验状态及原话', async () => {
+  adviseSpeaker
+    .mockReset()
+    .mockResolvedValue({
+      items: [],
+      leads: [],
+      modelCalled: true,
+      outcome: 'filtered',
+      examples: [{ line: 2, text: '我看到了。' }],
+    });
+  const { view, click } = batchView();
+  await click('全部推荐');
+  await click('确认发送');
+  const text = JSON.stringify(view.toJSON());
+  expect(text).toContain('未通过校验');
+  expect(text).toContain('我看到了。');
+});

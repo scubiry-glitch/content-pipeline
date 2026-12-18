@@ -1,11 +1,20 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { meetingNotesApi, type SpeakerSuggestion } from '../../api/meetingNotes';
+import {
+  meetingNotesApi,
+  type SpeakerSuggestion,
+  type SpeakerLead,
+  type SpeakerAdviceResponse,
+} from '../../api/meetingNotes';
 
 type Target = { participantId: string; sourceVersion: string };
-type Result = { phase: 'loading' | 'done' | 'error'; items: SpeakerSuggestion[]; modelCalled?: boolean };
+type Result = {
+  phase: 'loading' | 'done' | 'error';
+  items: (SpeakerSuggestion | SpeakerLead)[];
+  response?: SpeakerAdviceResponse;
+};
 const key = (t: Target) => t.participantId + '/' + t.sourceVersion;
 export const disclosure =
-  '将向配置的模型发送本场发言片段、同一工作区其他会议的标题与相关片段，以及候选姓名和别名。不会自动绑定。';
+  '将向配置的模型发送本场标签和发言片段、同一工作区其他会议的标题与相关片段，以及候选姓名和别名。没有候选档案时也会推断称呼或职责，不自动建档或绑定。';
 
 function useQueue(meetingId: string, targetsNow?: Target[]) {
   const allowed = useRef(targetsNow);
@@ -37,13 +46,17 @@ function useQueue(meetingId: string, targetsNow?: Target[]) {
         setQueue((prev) => prev.slice(1));
         continue;
       }
-      const update = (phase: Result['phase'], items: SpeakerSuggestion[] = [], modelCalled?: boolean) => {
-        if (mounted.current) setResults((prev) => ({ ...prev, [key(t)]: { phase, items, modelCalled } }));
+      const update = (phase: Result['phase'], response?: SpeakerAdviceResponse) => {
+        if (mounted.current)
+          setResults((prev) => ({
+            ...prev,
+            [key(t)]: { phase, response, items: response ? [...response.items, ...(response.leads ?? [])] : [] },
+          }));
       };
       update('loading');
       try {
         const response = await meetingNotesApi.adviseSpeaker(meetingId, t.participantId, t.sourceVersion);
-        update('done', response.items, response.modelCalled);
+        update('done', response);
       } catch {
         update('error');
       }
@@ -77,7 +90,7 @@ export function useSpeakerAdvice(meetingId: string, participantId: string, sourc
   return {
     busy: state.busy,
     phase: state.queue.includes(id) && state.queue[0] !== id ? 'queued' : result?.phase,
-    modelCalled: result?.modelCalled,
+    response: result?.response,
     suggestions: result?.items ?? [],
     request: () => state.run([target]),
   };
@@ -108,7 +121,7 @@ export function BatchSpeakerAdvice({
   const ready = rows.filter((t) => state.results[key(t)]?.phase === 'done');
   const remaining = rows.filter((t) => !state.results[key(t)]);
   const valid = confirm.filter((t) => rows.some((r) => key(r) === key(t)));
-  const returned = ready.filter((t) => state.results[key(t)].modelCalled === true).length;
+  const returned = ready.filter((t) => state.results[key(t)].response?.modelCalled === true).length;
   const count = ready.filter((t) => state.results[key(t)].items.length).length;
   return (
     <AdviceContext.Provider value={state}>
@@ -127,7 +140,7 @@ export function BatchSpeakerAdvice({
             <strong style={{ fontSize: 13 }}>本场模型推荐</strong>
             <span role="status" style={{ flex: 1, minWidth: 126 }}>
               {ready.length || failed.length || state.busy
-                ? `已处理 ${ready.length + failed.length}/${rows.length} · 模型返回 ${returned} · 有候选 ${count} · 失败 ${failed.length}`
+                ? `已处理 ${ready.length + failed.length}/${rows.length} · 模型返回 ${returned} · 有建议 ${count} · 失败 ${failed.length}`
                 : `${rows.length} 个待确认标签`}
             </span>
             {state.busy
