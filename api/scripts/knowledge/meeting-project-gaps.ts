@@ -1,3 +1,4 @@
+import { prepareContinuity, type SubjectAnchor, spokenParties } from './meeting-spoken-parties.js';
 import { prepareChoiceControl } from './meeting-choice-control.js';
 import { prepareOpportunity } from './meeting-intake.js';
 import { prepareRoster, speakerLabels } from './meeting-attendance-control.js';
@@ -7,7 +8,6 @@ import { topicAt, type TopicSource } from './meeting-topic-control.js';
 import { quantityControl } from './meeting-quantity-control.js';
 import { prepareTransfer } from './meeting-transfer-control.js';
 import type { StageEndpoint, StageRelation } from '../../src/modules/content-library/index.js';
-import { spokenParties } from './meeting-spoken-parties.js';
 import type { PartyRegistry } from '../../src/modules/meeting-notes/scope/classificationIdentity.js';
 import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
 import {
@@ -65,6 +65,9 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
   );
   const locate = activityLocator(x.texts.get(doc.id)?.text ?? '');
   const entities = new Set<string>();
+  const anchors: SubjectAnchor[] = [];
+  const unlinked = new Set<string>();
+  let unsupported = false;
   const parties: { name: string; entity: string; quote: string }[] = [];
   const objects = new Map<string, Set<string>>();
   const claims: string[] = [],
@@ -88,18 +91,29 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
     const e = subjects.length === 1 ? subjects[0] : undefined;
     if (
       e?.entity &&
-      (e.entityType === 'company' || e.entityType === 'organization') &&
+      (e.entityType === 'company' || e.entityType === 'organization' || e.entityType === 'project') &&
       e.name === f.subject &&
       e.quote === f.quote &&
       e.createdAt === f.createdAt &&
       Array.isArray(e.turns) &&
       e.turns.includes(hit.turn) &&
       norm(e.name).length >= 2 &&
-      norm(f.quote).includes(norm(e.name))
+      (f.subjectEntityId == null || f.subjectEntityId === e.entity)
     ) {
+      const name = norm(e.name);
+      anchors.push({
+        name,
+        entity: e.entity,
+        quote,
+        turn: hit.turn,
+        object: item,
+        kind: e.entityType === 'project' ? 'project' : 'client',
+      });
+      if (e.entityType === 'project' || !quote.includes(name)) continue;
       entities.add(e.entity);
-      parties.push({ name: norm(e.name), entity: e.entity, quote });
-    }
+      parties.push({ name, entity: e.entity, quote });
+    } else if (subjects.length || f.subjectEntityId != null) unsupported = true;
+    else unlinked.add(norm(f.subject));
   }
   const status: 'anchored' | 'unlocated' | 'missingStored' | 'unproven' = claims.length
     ? 'anchored'
@@ -127,6 +141,9 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
     speech,
     entities,
     subjects: parties,
+    anchors,
+    unlinked,
+    unsupported,
     objects,
     claims: claims.join('\n'),
     quotes: quotes.join('\n'),
@@ -418,6 +435,24 @@ export function prepareGaps(
   const registry = evidence.registry;
   const early = registry && spokenParties(workspace, first.rows, original, catalog, registry, true);
   const late = registry && spokenParties(workspace, back.rows, original, catalog, registry, false);
+  const atArrival = prepareContinuity(
+    workspace,
+    first.rows,
+    original,
+    catalog,
+    registry,
+    true,
+    evidence.teams,
+  );
+  const atReview = prepareContinuity(
+    workspace,
+    back.rows,
+    original,
+    catalog,
+    registry,
+    false,
+    evidence.teams,
+  );
   const mask = registry?.workspace === workspace ? registry.reservations.map((r) => r.name) : [];
   const earlyChoice = prepareChoiceControl(workspace, first.rows, catalog, true, evidence.teams);
   const lateChoice = prepareChoiceControl(workspace, back.rows, catalog, false, evidence.teams, mask);
@@ -429,6 +464,7 @@ export function prepareGaps(
     sources: Parameters<typeof earlyChoice>[3] = [],
     frozen = covered,
   ) => {
+    const continuity = (initial ? atArrival : atReview)(frozen, refs, deny);
     const choice = (initial ? earlyChoice : lateChoice)(frozen, refs, deny, sources);
     const result = score(initial ? first.rows : back.rows, covered, refs, deny);
     let completion;
@@ -445,6 +481,6 @@ export function prepareGaps(
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
     const quantities = (initial ? first : back).quantities(covered, refs, deny);
     const opportunity = (initial ? opportunities?.first : opportunities?.back)?.(covered, refs);
-    return { ...result, completion, voices, transfer, quantities, opportunity, choice };
+    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity };
   };
 }

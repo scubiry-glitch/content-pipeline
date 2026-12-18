@@ -259,13 +259,25 @@ export function captureFactWork(ctx: Identity, stage: Stage0Result, facts: S3Fac
     counts.quoted++;
     // Only historical activity was implicitly institutional.
     if (f.activity && projectVersions.includes(ctx.promptVersion ?? '') && !f.activity.kind) continue;
-    if (f.activity && f.subject.refId?.startsWith('P:')) continue;
-    if (
-      f.activity?.kind === 'project' &&
-      f.subject.refId &&
-      !stage.entities.some((e) => e.ref === f.subject.refId && e.type === 'project')
-    )
-      continue;
+    // Explicit identity evidence cannot silently degrade to a name-only
+    // claim. The signer independently checks the literal party and role.
+    const { refId, name } = f.subject;
+    if (refId) {
+      const entries = stage.entities.filter((e) => e.ref === refId);
+      const [entry] = entries;
+      const project = 'role' in claim
+        ? claim.role === 'project' || claim.role === 'projectActivity'
+        : claim.project === name;
+      if (
+        !refId.startsWith('E:') ||
+        entries.length !== 1 ||
+        !entry.id ||
+        stage.refMap.entities[refId] !== entry.id ||
+        (entry.name !== name && !entry.aliases.includes(name)) ||
+        (project ? entry.type !== 'project' : entry.type !== 'company' && entry.type !== 'organization')
+      )
+        continue;
+    }
     const row = sign(claim, {
       subject: f.subject.name,
       predicate: f.predicate,

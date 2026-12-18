@@ -1,3 +1,5 @@
+import { visibleActivityTurns } from './activityTurns.js';
+import { visibleFields } from './visibility.js';
 import { buildStage0 } from '../runs/staged/stage0.js';
 import type { BusinessMeeting, BusinessScope } from './businessScope.js';
 import { workTerms } from './workProfiles.js';
@@ -75,7 +77,10 @@ export function spokenDirectory(
 function select(m: Entry, index: ReturnType<typeof spokenDirectory>, deny: ReadonlySet<string>) {
   const { parties, labels } = index;
   const title = norm(m.title);
-  const turns = buildStage0({ content: m.text.replace(/<!--[\s\S]*?-->/g, '') }).turns;
+  const turns = visibleActivityTurns(m.text, buildStage0({ content: m.text }).turns);
+  const withdrawals = norm(visibleFields(m.text))
+    .split(/[。!?;\n]/)
+    .filter((t) => withdrawn.test(t));
   const lines = turns.flatMap((t) =>
     norm(t.text)
       .split(/[。!?;\n]/)
@@ -91,7 +96,7 @@ function select(m: Entry, index: ReturnType<typeof spokenDirectory>, deny: Reado
       if (!locate(body)) return [];
       const rows = lines.filter((t) => locate(t.text));
       if (
-        rows.some((t) => withdrawn.test(t.text)) ||
+        withdrawals.some((text) => locate(text)) ||
         [...goals, ...actions].some((t) => withdrawn.test(t) && locate(t))
       )
         return [];

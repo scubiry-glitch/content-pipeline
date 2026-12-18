@@ -137,3 +137,32 @@ it('keeps the baseline intact, adds only missing clients and scores unverified r
   expect(out.stats.noAction).toMatchObject({ before: 1, after: 3 });
   expect(out.score(['m'], false).clientUnknown).toBe(1);
 });
+it('keeps Stage ordinals and excludes hidden comments, including an unfinished tail', async () => {
+  const note = '<!--仅为备注-->';
+  const text = [note, a, b, '<!--蓝岭物流确认派出冷柜样机备用车辆。'].join('\n\n');
+  const { judge, result } = run([{ ...m, text }]);
+  expect((await result).links).toMatchObject([{ turn: 2, otherTurn: 3 }]);
+  expect(JSON.stringify(judge.mock.calls)).not.toContain('备用车辆');
+  expect(
+    (await run([{ ...m, text: '今天蓝岭' + note + '物流确认运送冷柜样机。' + b }]).result).links,
+  ).toEqual([]);
+});
+it('only uses the recording for positive evidence while retaining vetoes outside it', async () => {
+  const transcript = (summary: string, speech: string) =>
+    [
+      'Get达人',
+      '📑 智能总结',
+      summary,
+      '原文',
+      '🟢 说话人1 [00:00:01] ' + speech,
+      '🟣 说话人2 [00:00:02] ' + b,
+    ].join('\n\n');
+  for (const text of [transcript(a, '确认交货时间。'), transcript('蓝岭物流不参与本次运输。', a)]) {
+    const { judge, result } = run([{ ...m, text }]);
+    expect((await result).links).toEqual([]);
+    expect(judge).not.toHaveBeenCalled();
+  }
+  const { judge, result } = run([{ ...m, text: transcript('明天蓝岭物流派出备用车辆。', a) }]);
+  expect((await result).links).toHaveLength(1);
+  expect(JSON.stringify(judge.mock.calls)).not.toContain('备用车辆');
+});

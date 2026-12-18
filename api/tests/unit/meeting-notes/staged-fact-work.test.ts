@@ -157,9 +157,11 @@ it('reads active Stage facts via the public contract only for the selected succe
       queries.push(sql);
       if (sql.includes('FROM mn_runs')) {
         expect(sql).toContain('ANY($3::text[])');
-        expect(params).toEqual(['w', ['1'], [
-          'stage3@v8', 'stage3@v9', 'stage3@v10', 'stage3@v11', 'stage3@v12', 'stage3@v13',
-        ]]);
+        expect(params).toEqual([
+          'w',
+          ['1'],
+          ['stage3@v8', 'stage3@v9', 'stage3@v10', 'stage3@v11', 'stage3@v12', 'stage3@v13'],
+        ]);
       } else expect(params).toEqual(['w', ['1']]);
       expect(sql).toContain('a.workspace_id=$1');
       expect(sql).toContain('a.is_deleted IS NOT TRUE');
@@ -260,4 +262,55 @@ it('rejects ambiguity, hidden, hypothetical, quoted and revoked work without cli
   expect(
     replay([{ ...e, run, fact: { ...e.fact, turns: [turn] }, doc: { ...e.doc, text: content } }]).size,
   ).toBe(0);
+});
+
+it.each([
+  ['project', 'project'],
+  ['provider', 'company'],
+  ['recipient', 'organization'],
+])('checks the Stage identity before accepting a %s delivery or activity', (role, type) => {
+  const e = event(
+    '1',
+    role,
+    '辰光工坊',
+    role === 'project' ? '完成' : role === 'recipient' ? '接收' : '交付',
+  );
+  const { subject: name, predicate: cue, object: deliverable } = e.fact;
+  const stage = buildStage0({ content: e.fact.quote, entities: [{ id: 'one', name, type }] });
+  const [ref] = stage.entities;
+  const ctx = { ...e.identity, promptVersion: 'stage3@v13' };
+  const base = e.output.facts[0];
+  const claims = [
+    base,
+    { ...base, work: { [role]: name, cue, deliverable } },
+    {
+      ...base,
+      work: undefined,
+      activity: {
+        kind: type === 'project' ? ('project' as const) : ('client' as const),
+        cue,
+        matter: deliverable,
+      },
+    },
+  ];
+  for (const f of claims) {
+    const check = (refId: string | null = ref.ref) =>
+      snapshotFactWork(ctx, stage, [{ ...f, subject: { name, refId } }]).length;
+    expect(check()).toBe(1);
+    expect(check(null)).toBe(1);
+    expect(check('P:01')).toBe(0);
+    expect(check('E:99')).toBe(0);
+    ref.type = type === 'project' ? 'company' : 'project';
+    expect(check()).toBe(0);
+    ref.type = type;
+    ref.name = '另一主体';
+    expect(check()).toBe(0);
+    ref.aliases = [name];
+    expect(check()).toBe(1);
+    stage.refMap.entities[ref.ref] = 'another';
+    expect(check()).toBe(0);
+    stage.refMap.entities[ref.ref] = ref.id;
+    ref.name = name;
+    ref.aliases = [];
+  }
 });

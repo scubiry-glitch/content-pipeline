@@ -201,11 +201,21 @@ it('grades the earliest copy in each family before consulting feedback or later 
 
 it('pairs earliest coverage after veto and counts prior directory availability once per meeting', async () => {
   const x = setup();
-  x.base.first = [{ meeting: 'x', scope: '0' }, { meeting: 'y', scope: '1' }];
-  x.base.back = [{ meeting: 'z', scope: '2' }, { meeting: 'x', scope: '0' }];
+  x.base.first = [
+    { meeting: 'x', scope: '0' },
+    { meeting: 'y', scope: '1' },
+  ];
+  x.base.back = [
+    { meeting: 'z', scope: '2' },
+    { meeting: 'x', scope: '0' },
+  ];
   const replay = () => feedbackFreeReport(x, async () => feedback());
   expect((await replay()).transitions).toEqual({
-    both: 0, firstOnly: 1, backOnly: 1, neither: 1, backOnlyWithPriorScope: 0,
+    both: 0,
+    firstOnly: 1,
+    backOnly: 1,
+    neither: 1,
+    backOnlyWithPriorScope: 0,
   });
   x.base.back.push({ meeting: 'z', scope: '0' }, { meeting: 'z', kind: 'client', name: '新集团' });
   expect((await replay()).transitions).toMatchObject({ backOnly: 1, backOnlyWithPriorScope: 1 });
@@ -663,4 +673,109 @@ it('audits mixed voices once per original paragraph, never per speaker in that p
     const result = await replay();
     expect(result.first.gaps?.voices?.exchange.links).toBe(separator === '\n' ? 0 : 1);
   }
+});
+
+it('freezes an unregistered organization before checking later work and eventual directory feedback', async () => {
+  const { x, evidence, refs, replay } = gapInput();
+  x.catalog[2].createdAt = '7';
+  refs.push({ meetingId: 'now', kind: 'client', scopeId: '2' });
+  const later = '青禾集团收到修改后的桥梁图纸';
+  evidence.texts.set('later', { text: later });
+  evidence.facts[3].quote = evidence.endpoints[3].quote = later;
+  const report = await replay();
+  expect(report.first.gaps?.continuity.client.literal).toMatchObject({
+    meetings: 1,
+    links: 1,
+    missing: 1,
+    prior: 0,
+    later: 1,
+    laterWork: 1,
+    laterRegistered: 1,
+    hit: 1,
+  });
+  expect(report.back.gaps?.continuity.client.literal).toMatchObject({ prior: 1, missing: 0, hit: 1 });
+  expect(report.first.earliest.covered).toBe(2);
+  expect(JSON.stringify(report)).not.toMatch(/青禾|图纸|company-id/);
+  evidence.runs[1].at = '8';
+  expect((await replay()).first.gaps?.continuity.client.literal.later).toBe(0);
+  evidence.runs[1].at = '41';
+  evidence.endpoints[3].entity = 'distinct';
+  expect((await replay()).first.gaps?.continuity.client.literal.later).toBe(0);
+  expect((await replay(['now:2'])).first.gaps?.continuity.client.literal).toMatchObject({ veto: 1, hit: 0 });
+});
+it('separates indirect references grounded in another turn from literal names, summaries and actor echoes', async () => {
+  const { x, refs, evidence } = gapInput();
+  const line = '他们明天交付桥梁图纸';
+  evidence.facts[1].quote = evidence.endpoints[1].quote = line;
+  const point = {
+    key: 'a',
+    turn: 2,
+    actor: 'p',
+    statement: '安排接收桥梁图纸',
+    quote: '今天安排接收桥梁图纸',
+    terms: new Set(['桥梁', '图纸']),
+    role: 'mn.commitment:',
+    at: '41',
+  };
+  const first = new Map([['now', [point]]]);
+  const study = async (other: string) => {
+    evidence.texts.set('now', { text: [line, point.quote, other].join('\n\n') });
+    const report = await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), {
+      ...evidence,
+      teams: { first, back: new Map() },
+    });
+    return report.first.gaps?.continuity.client;
+  };
+  const named = '今天与青禾集团核对交接地址';
+  expect(await study(named)).toMatchObject({
+    literal: { links: 0 },
+    contextual: { links: 1 },
+    action: { links: 1 },
+  });
+  point.turn = 1;
+  expect((await study(named))?.action.links).toBe(0);
+  expect((await study('<!--' + named + '-->'))?.contextual.links).toBe(0);
+  evidence.endpoints[1].workspaceId = 'another';
+  expect((await study(named))?.contextual.links).toBe(0);
+});
+
+it('locates missing entity links without assigning a directory identity to a raw assertion', async () => {
+  const { evidence, refs, replay } = gapInput();
+  refs.push({ meetingId: 'now', kind: 'client', scopeId: '2' });
+  evidence.endpoints.splice(1, 1);
+  const r = await replay();
+  expect(r.first.gaps?.continuity.subjects).toMatchObject({
+    located: 1,
+    linked: 0,
+    unlinked: 1,
+    unlinkedClient: 1,
+    unlinkedProject: 0,
+    unsupported: 0,
+  });
+  expect(r.first.gaps?.continuity.client.literal.links).toBe(0);
+  expect(r.first.earliest.covered).toBe(2);
+  Object.assign(evidence.facts[1], { subjectEntityId: 'dangling' });
+  expect((await replay()).first.gaps?.continuity.subjects).toMatchObject({
+    located: 1,
+    unlinked: 0,
+    unlinkedClient: 0,
+    unsupported: 1,
+  });
+  evidence.facts[1].turns = [9];
+  expect((await replay()).back.gaps?.continuity.subjects.located).toBe(0);
+});
+it('keeps the project side separate and never merges conflicting subject IDs on the same name', async () => {
+  const { x, evidence, refs } = gapInput();
+  const point = { ...evidence.endpoints[1], entityType: 'project' as const };
+  const input = { ...evidence, endpoints: [point] };
+  const grade = async () =>
+    (await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), input)).first.gaps?.continuity;
+  expect(await grade()).toMatchObject({
+    subjects: { located: 1, projectEndpoint: 1, clientEndpoint: 0, proposed: 1 },
+    project: { literal: { links: 1, unmatched: 1 } },
+    client: { literal: { links: 0 } },
+  });
+  input.endpoints.push({ ...point, id: 'other', entity: 'another' });
+  input.facts.push({ ...input.facts[1], id: 'other' });
+  expect((await grade())?.subjects.proposed).toBe(0);
 });
