@@ -25,6 +25,7 @@ type Run = {
   actionVersions?: unknown;
   runId?: string;
   work?: unknown;
+  persistedFacts?: string | null;
   promptVersion?: string;
   assigned?: boolean;
   title?: string;
@@ -42,6 +43,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at,r.id)=1 AS first,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
  r.metadata->'stageActionVersions' AS "actionVersions", r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
+ r.metadata#>>'{staged,stage3,persisted,items,facts}' AS "persistedFacts",
  r.metadata#>>'{staged,stage3,promptVersion}' AS "promptVersion",
  CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' IN ('stage3@v8','stage3@v9','stage3@v10','stage3@v11')
  THEN r.metadata#>'{staged,stage3,factWork}' END AS work,

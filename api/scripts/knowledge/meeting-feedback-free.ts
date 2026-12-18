@@ -1,3 +1,4 @@
+import { prepareGaps, type GapEvidence } from './meeting-project-gaps.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 type Grade = Parameters<typeof freezeStack>[0];
 type Input = Pick<Grade, 'workspace' | 'docs' | 'catalog'> & { base: Record<'first' | 'back', Proposal[]> };
@@ -32,7 +33,7 @@ function firstVersions(docs: Iterable<Input['docs'][number]>) {
 
 // All meeting-level feedback is read after competing choices and late
 // catalog entries have been resolved. The post-hoc veto can only remove.
-export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>) {
+export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>, evidence?: GapEvidence) {
   const { workspace, catalog } = x;
   const docs = x.docs.map((d) => ({ ...d }));
   const blind = { workspace, docs, catalog, roots: new Set<string>(), refs: [], deny: new Set<string>() };
@@ -41,6 +42,7 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
   const first = freeze('first'),
     back = freeze('back');
   const { independent, ids } = firstVersions(first.docs.values());
+  const gaps = evidence && prepareGaps(workspace, first.docs, ids, catalog, evidence);
   const { refs, deny, sources = [] } = await load();
   const grade = freezeStack({ ...blind, refs, deny }, [], false);
   const denied = (id: string, scope: string) => deny.has(id + ':' + scope);
@@ -106,6 +108,7 @@ export async function feedbackFreeReport(x: Input, load: () => Promise<Feedback>
       if (safe.length) allowed.set(meeting, safe);
     }
     return {
+      ...(gaps && { gaps: gaps(pass === first, allowed, grade.refs, deny) }),
       raw: grade.score(pass.kept),
       rejected,
       afterVeto: grade.score(allowed),

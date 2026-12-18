@@ -1,0 +1,337 @@
+import type { StageEndpoint, StageRelation } from '../../src/modules/content-library/index.js';
+import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
+import {
+  activityLocator,
+  visibleActivityTurns,
+} from '../../src/modules/meeting-notes/scope/activityTurns.js';
+import { kernel } from '../../src/modules/meeting-notes/scope/projectResidual.js';
+import type { freezeStack } from './meeting-stack.js';
+
+type Input = Parameters<typeof freezeStack>[0];
+type Doc = Input['docs'][number];
+type Project = Input['catalog'][number];
+type Run = {
+  workspace: string;
+  meeting: string;
+  first: boolean;
+  last: boolean;
+  at: string;
+  runId?: string;
+  persistedFacts?: string | null;
+};
+export type GapEvidence = {
+  texts: ReadonlyMap<string, { text: string }>;
+  runs: Run[];
+  facts: StageRelation[];
+  endpoints: StageEndpoint[];
+};
+const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim();
+const includes = (text: string, p: Project) => norm(p.name).length >= 2 && text.includes(norm(p.name));
+
+// An absent current fact does not show that the earlier run produced no facts.
+// Its persisted count can explain a gap but cannot recover a deleted claim.
+function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
+  const runs = x.runs.filter(
+    (r) => r.workspace === doc.workspace && r.meeting === doc.id && (first ? r.first : r.last),
+  );
+  const r = runs.length === 1 ? runs[0] : undefined;
+  if (!r?.runId || !doc.when || !r.at || r.at < doc.when) return;
+  const facts = x.facts.filter(
+    (f) =>
+      f.workspaceId === doc.workspace &&
+      f.meetingId === doc.id &&
+      f.runId === r.runId &&
+      f.createdAt >= doc.when &&
+      f.createdAt <= r.at &&
+      f.quote &&
+      f.subject &&
+      f.predicate &&
+      f.object,
+  );
+  const locate = activityLocator(x.texts.get(doc.id)?.text ?? '');
+  const entities = new Set<string>();
+  const claims: string[] = [],
+    quotes: string[] = [];
+  for (const f of facts) {
+    const hit = locate(f.quote, f.turns);
+    if (!hit) continue;
+    claims.push(norm([f.subject, f.predicate, f.object].join('\n')));
+    quotes.push(norm(f.quote));
+    const subjects = x.endpoints.filter(
+      (e) =>
+        e.workspaceId === doc.workspace && e.meetingId === doc.id && e.id === f.id && e.side === 'subject',
+    );
+    const e = subjects.length === 1 ? subjects[0] : undefined;
+    if (
+      e?.entity &&
+      (e.entityType === 'company' || e.entityType === 'organization') &&
+      e.name === f.subject &&
+      e.quote === f.quote &&
+      e.createdAt === f.createdAt &&
+      Array.isArray(e.turns) &&
+      e.turns.includes(hit.turn) &&
+      norm(e.name).length >= 2 &&
+      norm(f.quote).includes(norm(e.name))
+    )
+      entities.add(e.entity);
+  }
+  const status: 'anchored' | 'unlocated' | 'missingStored' | 'unproven' = claims.length
+    ? 'anchored'
+    : facts.length
+      ? 'unlocated'
+      : Number(r.persistedFacts) > 0
+        ? 'missingStored'
+        : 'unproven';
+  return {
+    id: doc.id,
+    when: doc.when,
+    at: r.at,
+    status,
+    laterFacts:
+      status === 'missingStored' &&
+      x.facts.some(
+        (f) =>
+          f.workspaceId === doc.workspace &&
+          f.meetingId === doc.id &&
+          !!f.runId &&
+          f.runId !== r.runId &&
+          f.createdAt > r.at,
+      ),
+    speech,
+    entities,
+    claims: claims.join('\n'),
+    quotes: quotes.join('\n'),
+  };
+}
+
+type Example = NonNullable<ReturnType<typeof describe>>;
+type Neighbor = { source: string; name?: string };
+type Row = {
+  meeting: string;
+  projects: Project[];
+  example?: Example;
+  named?: string;
+  pool?: { source: string; shared: boolean }[];
+  uploads?: string[];
+  intake?: Neighbor;
+  speech?: Neighbor;
+  stage?: Neighbor;
+  shared?: Neighbor;
+};
+
+// A source is selected without knowing whether it has a project binding.
+// Keep the same candidate pool across the speech and Stage comparisons.
+function retrieve(
+  workspace: string,
+  docs: Doc[],
+  catalog: Project[],
+  evidence: GapEvidence,
+  first: boolean,
+  speech: Map<string, string>,
+) {
+  const projects = catalog
+    .filter((p) => p.workspace === workspace && p.kind === 'project' && p.status === 'active')
+    .map((p) => ({ ...p }));
+  const rows: Row[] = docs.map((d) => ({
+    meeting: d.id,
+    example: describe(d, first, evidence, speech.get(d.id) ?? ''),
+    projects: projects.filter((p) => !first || (p.createdAt && p.createdAt < d.when)),
+  }));
+  const completion = first ? rows.map((r) => ({ ...r })) : [];
+  const spoken = kernel(docs.map((d) => speech.get(d.id) ?? ''));
+  const stage = kernel(rows.map((r) => r.example?.claims ?? ''));
+  for (const [i, row] of rows.entries()) {
+    const q = row.example;
+    if (!q || !row.projects.length) continue;
+    const named = row.projects.filter((p) => includes(q.speech, p));
+    if (named.length === 1) row.named = named[0].id;
+    // Separate the upload clock from the completion clock. These sources
+    // do not need a successful run and may contribute only their raw speech.
+    const a = spoken.row(i);
+    const uploads = docs
+      .flatMap((d, j) =>
+        i !== j && d.when && (!first || d.when < q.when) && speech.get(d.id)
+          ? [{ id: d.id, score: a[j] }]
+          : [],
+      )
+      .sort((l, r) => r.score - l.score);
+    row.uploads = uploads.map((u) => u.id);
+    const best = uploads[0];
+    if (best?.score > 0 && best.score !== uploads[1]?.score) {
+      const names = row.projects.filter((p) => includes(speech.get(best.id)!, p));
+      row.intake = { source: best.id, name: names.length === 1 ? names[0].id : undefined };
+    }
+    if (!q.claims) continue;
+    const b = stage.row(i);
+    const peers = rows.flatMap((s, j) => {
+      const t = s.example;
+      if (!t?.claims || i === j || (first && t.when >= q.when)) return [];
+      return [{ t, speech: a[j], stage: b[j], common: [...q.entities].some((k) => t.entities.has(k)) }];
+    });
+    // The contrast changes only when an earlier upload's first run must
+    // have finished. Never move the directory or upload cutoff.
+    const rank = (out: Row, eligible: typeof peers) => {
+      out.pool = eligible.map((p) => ({ source: p.t.id, shared: p.common }));
+      const ranked = eligible.map((p) => ({ ...p, shared: p.common ? p.stage : 0 }));
+      for (const k of ['speech', 'stage', 'shared'] as const) {
+        const [top, runner] = ranked.sort((l, r) => r[k] - l[k]);
+        if (!top || top[k] <= 0 || top[k] === runner?.[k]) continue;
+        // An explicit, unique directory name in the source is a diagnostic
+        // candidate only. No binding, title, current alias or feedback is used.
+        const names = row.projects.filter((p) => includes(top.t.speech, p));
+        out[k] = { source: top.t.id, name: names.length === 1 ? names[0].id : undefined };
+      }
+    };
+    rank(row, first ? peers.filter((p) => p.t.at < q.when) : peers);
+    if (first)
+      rank(
+        completion[i],
+        peers.filter((p) => p.t.at < q.at),
+      );
+  }
+  return { rows, completion };
+}
+
+const comparison = () => ({ retrieved: 0, same: 0, different: 0, unnamedSame: 0, unnamedDifferent: 0 });
+const gradeName = () => ({ hit: 0, conflict: 0, unknown: 0, veto: 0 });
+
+function score(rows: Row[], covered: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) {
+  const result = {
+    blank: 0,
+    noRun: 0,
+    noDirectory: 0,
+    eligible: 0,
+    evidence: { unproven: 0, missingStored: 0, laterFacts: 0, unlocated: 0, anchored: 0, entity: 0 },
+    reference: { none: 0, ambiguous: 0, late: 0, available: 0 },
+    names: { quoted: 0, statedOnly: 0, spokenOnly: 0, absent: 0 },
+    pool: { anchored: 0, sameProject: 0, unnamed: 0, shared: 0 },
+    intake: { ...comparison(), sameProject: 0, alsoAnchored: 0 },
+    intakeName: gradeName(),
+    speech: comparison(),
+    stage: comparison(),
+    shared: comparison(),
+    directName: gradeName(),
+    sourceName: gradeName(),
+    agreement: gradeName(),
+  };
+  const labels = new Map<string, Set<string>>();
+  for (const r of refs) {
+    if (r.kind !== 'project') continue;
+    const set = labels.get(r.meetingId) ?? new Set<string>();
+    set.add(r.scopeId);
+    labels.set(r.meetingId, set);
+  }
+  const projectRefs = (id: string) => labels.get(id) ?? new Set<string>();
+  for (const row of rows) {
+    if (covered.has(row.meeting)) continue;
+    result.blank++;
+    const d = row.example;
+    if (!d) {
+      result.noRun++;
+      continue;
+    }
+    if (!row.projects.length) {
+      result.noDirectory++;
+      continue;
+    }
+    result.eligible++;
+    result.evidence[d.status]++;
+    if (d.laterFacts) result.evidence.laterFacts++;
+    if (d.entities.size) result.evidence.entity++;
+    const actual = projectRefs(row.meeting);
+    const target = actual.size === 1 ? row.projects.find((p) => actual.has(p.id)) : undefined;
+    result.reference[!actual.size ? 'none' : actual.size > 1 ? 'ambiguous' : target ? 'available' : 'late']++;
+    if (
+      target &&
+      row.uploads?.some((id) => {
+        const prior = projectRefs(id);
+        return prior.size === 1 && prior.has(target.id);
+      })
+    ) {
+      result.intake.sameProject++;
+      if (d.claims) result.intake.alsoAnchored++;
+    }
+    if (target && d.claims) {
+      result.pool.anchored++;
+      const possible = row.pool?.filter((p) => {
+        const origin = projectRefs(p.source);
+        return origin.size === 1 && origin.has(target.id);
+      });
+      if (possible?.length) {
+        result.pool.sameProject++;
+        if (!includes(d.speech, target)) result.pool.unnamed++;
+        if (possible.some((p) => p.shared)) result.pool.shared++;
+      }
+    }
+    if (target)
+      result.names[
+        includes(d.quotes, target)
+          ? 'quoted'
+          : includes(d.claims, target)
+            ? 'statedOnly'
+            : includes(d.speech, target)
+              ? 'spokenOnly'
+              : 'absent'
+      ]++;
+    for (const k of ['intake', 'speech', 'stage', 'shared'] as const) {
+      const n = row[k];
+      if (!n) continue;
+      const metric = result[k];
+      metric.retrieved++;
+      const origin = projectRefs(n.source);
+      if (!target || origin.size !== 1) continue;
+      const same = origin.has(target.id);
+      metric[same ? 'same' : 'different']++;
+      if (!includes(d.speech, target)) metric[same ? 'unnamedSame' : 'unnamedDifferent']++;
+    }
+    const grade = (metric: ReturnType<typeof gradeName>, id?: string, source?: string) => {
+      if (!id) return;
+      if (deny.has(row.meeting + ':' + id) || (source && deny.has(source + ':' + id))) metric.veto++;
+      else metric[!actual.size ? 'unknown' : actual.has(id) ? 'hit' : 'conflict']++;
+    };
+    grade(result.directName, row.named);
+    grade(result.intakeName, row.intake?.name, row.intake?.source);
+    grade(result.sourceName, row.shared?.name, row.shared?.source);
+    if (row.shared?.source === row.speech?.source)
+      grade(result.agreement, row.shared?.name, row.shared?.source);
+  }
+  return result;
+}
+
+export function prepareGaps(
+  workspace: string,
+  docs: ReadonlyMap<string, Doc>,
+  ids: ReadonlySet<string>,
+  catalog: Project[],
+  evidence: GapEvidence,
+) {
+  const targets = [...docs.values()].filter((d) => d.workspace === workspace && ids.has(d.id));
+  const speech = new Map(
+    targets.map((d) => {
+      const content = evidence.texts.get(d.id)?.text ?? '';
+      const turns = visibleActivityTurns(content, buildStage0({ content }).turns);
+      return [d.id, norm(turns.map((t) => t.text).join('\n'))];
+    }),
+  );
+  const first = retrieve(workspace, targets, catalog, evidence, true, speech);
+  const back = retrieve(workspace, targets, catalog, evidence, false, speech);
+  return (
+    initial: boolean,
+    covered: ReadonlyMap<string, unknown>,
+    refs: Input['refs'],
+    deny: Input['deny'],
+  ) => {
+    const result = score(initial ? first.rows : back.rows, covered, refs, deny);
+    let completion;
+    if (initial) {
+      const { pool, speech, stage, shared, sourceName, agreement } = score(
+        first.completion,
+        covered,
+        refs,
+        deny,
+      );
+      completion = { pool, speech, stage, shared, sourceName, agreement };
+    }
+    return { ...result, completion };
+  };
+}

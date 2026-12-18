@@ -450,7 +450,14 @@ export async function auditBusiness(
         }
         return unseenReport({ ...args, docs }, load, before);
       }
-      return feedbackFreeReport(args, load);
+      const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
+      const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
+      return feedbackFreeReport(args, load, {
+        texts: await readIntakeSources(db, ws, ids),
+        runs: captured,
+        facts: await readStageRelations(db, ws, ids),
+        endpoints: await readStageEndpoints(db, ws, ids),
+      });
     }
     if (methodsOnly === 'reference-sources') {
       if (!validation) throw Error('source audit requires validation');

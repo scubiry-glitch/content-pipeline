@@ -209,3 +209,163 @@ it('keeps missing times in the denominator and breaks ties independently of the 
   x.docs.reverse();
   expect(await feedbackFreeReport(x, async () => feedback())).toEqual(r);
 });
+
+function gapInput() {
+  const x = setup();
+  x.docs = ['old', 'now', 'copy', 'later'].map((id, i) => ({
+    id,
+    workspace: 'w',
+    family: id === 'copy' ? 'now' : id,
+    when: String(2 * i + 2),
+  }));
+  x.base.first = x.base.back = x.docs
+    .filter((d) => d.id !== 'now')
+    .map((d) => ({ meeting: d.id, scope: '0' }));
+  const text = '青禾集团明天交付桥梁图纸';
+  const evidence = {
+    texts: new Map(
+      x.docs.map((d) => [d.id, { text: d.id === 'old' ? text + '。甲计划验收。' : text + '。' }]),
+    ),
+    runs: x.docs.map((d) => ({
+      workspace: 'w',
+      meeting: d.id,
+      first: true,
+      last: true,
+      at: d.when + '1',
+      runId: 'r' + d.id,
+      persistedFacts: '1',
+    })),
+    facts: x.docs.map((d) => ({
+      workspaceId: 'w',
+      meetingId: d.id,
+      id: 'f' + d.id,
+      subject: '青禾集团',
+      predicate: '交付',
+      object: '桥梁图纸',
+      quote: text,
+      turns: [1],
+      createdAt: d.when,
+      runId: 'r' + d.id,
+    })),
+    endpoints: x.docs.map((d) => ({
+      workspaceId: 'w',
+      meetingId: d.id,
+      id: 'f' + d.id,
+      entity: 'company-id',
+      name: '青禾集团',
+      entityType: 'company' as const,
+      side: 'subject' as const,
+      quote: text,
+      turns: [1],
+      createdAt: d.when,
+    })),
+  };
+  const refs = x.docs.map((d) => ({ meetingId: d.id, scopeId: '0', kind: 'project' }));
+  return { x, evidence, refs };
+}
+it('separates locating similar prior work from recognizing the project, without borrowing later labels', async () => {
+  const { x, evidence, refs } = gapInput();
+  const report = await feedbackFreeReport(
+    x,
+    async () => {
+      evidence.facts.length = 0;
+      evidence.texts.clear();
+      return { refs, deny: new Set() };
+    },
+    evidence,
+  );
+  expect(report.first.gaps).toMatchObject({
+    blank: 1,
+    eligible: 1,
+    reference: { available: 1 },
+    evidence: { anchored: 1, entity: 1 },
+    names: { absent: 1 },
+    speech: { same: 1 },
+    stage: { same: 1 },
+    shared: { same: 1 },
+    sourceName: { hit: 1 },
+  });
+  expect(report.first.earliest.covered).toBe(2);
+  expect(JSON.stringify(report)).not.toMatch(/甲计划|青禾集团|图纸|company-id/);
+});
+it('does not substitute later runs for a missing fact, count same-family sources, or turn vetoes into alternative picks', async () => {
+  const { x, evidence, refs } = gapInput();
+  evidence.facts[1].runId = 'superseding';
+  evidence.runs[0].at = '5';
+  const result = await feedbackFreeReport(x, async () => ({ refs, deny: new Set(['now:0']) }), evidence);
+  expect(result.first.gaps).toMatchObject({
+    blank: 1,
+    reference: { none: 1 },
+    evidence: { missingStored: 1, anchored: 0 },
+    shared: { retrieved: 0 },
+    sourceName: { hit: 0 },
+  });
+  expect(result.first.earliest.covered).toBe(2);
+});
+it('audits late directories and hidden quotes without using the latest title or current alias as a first-pass name', async () => {
+  const { x, evidence, refs } = gapInput();
+  x.base.first[0] = { meeting: 'old', scope: '1' };
+  x.catalog[0].createdAt = '4';
+  x.catalog[0].aliases = ['青禾集团'];
+  evidence.texts.set('now', { text: '<!--青禾集团明天交付桥梁图纸。甲计划-->' });
+  const report = await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), evidence);
+  expect(report.first.gaps).toMatchObject({
+    reference: { late: 1 },
+    evidence: { unlocated: 1 },
+    names: { spokenOnly: 0 },
+  });
+  expect(report.back.gaps).toMatchObject({
+    reference: { available: 1 },
+    evidence: { unlocated: 1 },
+    names: { absent: 1 },
+  });
+});
+
+it('measures whether any same-project fact source existed before ranking without feeding it into retrieval', async () => {
+  const { x, evidence, refs } = gapInput();
+  const load = async () => ({ refs, deny: new Set<string>() });
+  const before = await feedbackFreeReport(x, load, evidence);
+  expect(before.first.gaps?.pool).toMatchObject({ anchored: 1, sameProject: 1, unnamed: 1, shared: 1 });
+  refs[0].scopeId = '1';
+  const changed = await feedbackFreeReport(x, load, evidence);
+  expect(changed.first.gaps?.pool).toMatchObject({ anchored: 1, sameProject: 0, shared: 0 });
+  expect(changed.first.gaps?.shared).toMatchObject({ different: 1, retrieved: 1 });
+  expect(changed.first.gaps?.sourceName.hit).toBe(1);
+  expect(changed.back.gaps?.pool.sameProject).toBe(1);
+  evidence.endpoints[0].workspaceId = 'foreign';
+  const restricted = await feedbackFreeReport(x, load, evidence);
+  expect(restricted.first.gaps?.shared.retrieved).toBe(0);
+  expect(restricted.first.gaps?.stage.retrieved).toBe(1);
+});
+it('reports a later surviving version without using it to reconstruct first-run facts', async () => {
+  const { x, evidence, refs } = gapInput();
+  evidence.runs[1].last = false;
+  evidence.runs.push({ ...evidence.runs[1], first: false, last: true, runId: 'newer', at: '8' });
+  evidence.facts[1].runId = 'newer';
+  evidence.facts[1].createdAt = '7';
+  const report = await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), evidence);
+  expect(report.first.gaps?.evidence).toMatchObject({ missingStored: 1, laterFacts: 1, anchored: 0 });
+  expect(report.back.gaps?.evidence).toMatchObject({ anchored: 1, missingStored: 0, laterFacts: 0 });
+});
+
+it('separates prior uploaded speech from completed Stage work without consulting later analyses', async () => {
+  const { x, evidence, refs } = gapInput();
+  const load = async () => ({ refs, deny: new Set<string>() });
+  evidence.runs[0].at = '4';
+  const report = await feedbackFreeReport(x, load, evidence);
+  expect(report.first.gaps?.intake).toMatchObject({ sameProject: 1, alsoAnchored: 1, same: 1, retrieved: 1 });
+  expect(report.first.gaps?.pool.sameProject).toBe(0);
+  expect(report.first.gaps?.intakeName.hit).toBe(1);
+  expect(report.first.gaps?.completion).toMatchObject({
+    pool: { sameProject: 1 },
+    stage: { same: 1 },
+    shared: { same: 1 },
+  });
+  evidence.runs[0].at = '41';
+  expect((await feedbackFreeReport(x, load, evidence)).first.gaps?.completion?.pool.sameProject).toBe(0);
+  expect(report.back.gaps?.completion).toBeUndefined();
+  evidence.runs.shift();
+  expect((await feedbackFreeReport(x, load, evidence)).first.gaps?.intake).toEqual(report.first.gaps?.intake);
+  x.docs[0].when = '4';
+  expect((await feedbackFreeReport(x, load, evidence)).first.gaps?.intake.retrieved).toBe(0);
+});
