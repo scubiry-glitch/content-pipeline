@@ -37,6 +37,8 @@ const decision = (d: string) => `jsonb_build_array(${d}.id,${d}.source,${d}.titl
 
 // The owning run must be the original run of this meeting, not a later
 // backfill replay under another meeting's lock. A missing version is unknown.
+// Keep the original direct:v1 payload intact. Re-raise counts, latest meeting
+// and resolution status are derived and cannot move the original question.
 const material = `WITH jobs AS (
  SELECT j.id,j.scope_id,j.finished_at,j.metadata,
  row_number() OVER(PARTITION BY j.scope_id ORDER BY j.finished_at,j.id) AS n
@@ -50,27 +52,38 @@ const material = `WITH jobs AS (
  r.src_type||':'||r.src_id::text AS "from",r.dst_type||':'||r.dst_id::text AS "to",r.rel,
  ${stamp('r.created_at')} AS created,
  ${stamp('coalesce(s.created_at,a.created_at)')} AS "sourceCreated",
- ${stamp('coalesce(c.created_at,d.created_at)')} AS "targetCreated",
+ ${stamp('coalesce(c.created_at,d.created_at,q.created_at)')} AS "targetCreated",
  ${stamp('j.finished_at')} AS "firstAt",coalesce(j.id=r.run_id,false) AS "sameRun",
- coalesce(c.raw_name,d.proposer_raw_name,c.person_id::text,d.proposer_person_id::text,'')<>'' AS assigned,
+ coalesce(c.raw_name,d.proposer_raw_name,q.owner_raw_name,c.person_id::text,d.proposer_person_id::text,q.owner_person_id::text,'')<>'' AS assigned,
  j.metadata#>'{staged,stage2,versions}' AS saved,
  CASE WHEN j.id=r.run_id AND r.created_by='llm' AND a.content IS NOT NULL AND b.content IS NOT NULL
  AND (c.id IS NULL OR c.state IN ('on_track','at_risk','slipped','done'))
  AND r.evidence->0->>'quote' IS NOT NULL
- THEN encode(sha256(convert_to(jsonb_build_array('stage2:direct:v1',r.workspace_id,r.run_id,r.id,
+ THEN encode(sha256(convert_to((jsonb_build_array(
+  CASE WHEN q.id IS NULL THEN 'stage2:direct:v1' ELSE 'stage2:question:v1' END,r.workspace_id,r.run_id,r.id,
   r.src_type,r.src_id,r.dst_type,r.dst_id,r.rel,r.prompt_version,r.evidence,r.attrs,
   ${document('a')},${document('b')},${decision('s')},${decision('d')},
-  c.id,c.source,c.text,c.person_id,c.raw_name,c.anchor_turns,c.evidence_refs)::text,'UTF8')),'hex') END AS fingerprint
+  c.id,c.source,c.text,c.person_id,c.raw_name,c.anchor_turns,c.evidence_refs)
+  || CASE WHEN q.id IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(
+   q.id,q.source,q.first_raised_meeting_id,q.text,q.owner_person_id,q.owner_raw_name,
+   q.anchor_turns,q.metadata->'quote',q.metadata->'origin',q.metadata->'summaryConflict') END)::text,'UTF8')),'hex') END AS fingerprint
  FROM mn_relations r JOIN assets a ON a.id=r.meeting_id::text AND ${visible('a')}
  LEFT JOIN jobs j ON j.scope_id=r.meeting_id AND j.n=1
  LEFT JOIN mn_decisions s ON r.src_type='mn.decision' AND s.id=r.src_id AND s.meeting_id=r.meeting_id AND ${live('s')}
  LEFT JOIN mn_decisions d ON r.dst_type='mn.decision' AND d.id=r.dst_id AND ${live('d')}
  LEFT JOIN mn_commitments c ON r.dst_type='mn.commitment' AND c.id=r.dst_id AND ${live('c')}
- JOIN assets b ON b.id=coalesce(c.meeting_id,d.meeting_id)::text AND b.id<>a.id AND ${visible('b')}
+ LEFT JOIN mn_open_questions q ON r.dst_type='mn.question' AND q.id=r.dst_id AND ${live('q')}
+ AND q.source='staged' AND q.metadata->>'origin' IS DISTINCT FROM 'summary'
+ AND NOT (q.metadata ? 'summaryConflict') AND nullif(trim(q.metadata->>'quote'),'') IS NOT NULL
+ JOIN assets b ON b.id=coalesce(c.meeting_id,d.meeting_id,q.first_raised_meeting_id)::text AND b.id<>a.id AND ${visible('b')}
  WHERE r.workspace_id=$1 AND r.status='active' AND r.layer='L2' AND a.id=ANY($2::text[])
  AND ($3::uuid IS NULL AND b.id=ANY($2::text[]) OR r.run_id=$3 AND j.id=$3)
  AND ((r.rel IN ('progresses','completes','cancels') AND r.src_type='mn.meeting' AND r.src_id=r.meeting_id AND c.id IS NOT NULL)
- OR (r.rel IN ('based_on','reaffirms','supersedes') AND s.id IS NOT NULL AND d.id IS NOT NULL))
+ OR (r.rel IN ('based_on','reaffirms','supersedes') AND s.id IS NOT NULL AND d.id IS NOT NULL)
+ OR (q.id IS NOT NULL AND (
+  (r.rel='re_raises' AND r.src_type='mn.meeting' AND r.src_id=r.meeting_id)
+  OR (r.rel='resolves' AND s.id IS NOT NULL AND s.source='staged'
+   AND s.metadata->>'origin' IS DISTINCT FROM 'summary' AND NOT (coalesce(s.metadata,'{}'::jsonb) ? 'summaryConflict')))))
 )`;
 
 export async function captureRelationVersions(db: Db, workspace: string, meeting: string, runId: string) {

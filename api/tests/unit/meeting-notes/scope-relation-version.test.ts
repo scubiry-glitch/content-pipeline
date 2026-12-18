@@ -4,7 +4,11 @@ import {
   type EvolutionInput,
 } from '../../../src/modules/meeting-notes/scope/evolutionGraph.js';
 import { captureRelationVersions } from '../../../src/modules/meeting-notes/runs/staged/relationVersion.js';
-import { relationHistory } from '../../../scripts/knowledge/meeting-relation-history.js';
+import {
+  directHistory,
+  questionHistory,
+  relationHistory,
+} from '../../../scripts/knowledge/meeting-relation-history.js';
 
 const workspace = 'mine';
 const docs = ['旧灯退回并更换零件', '维修雨灯后寄回展厅', '灯具已复验合格'].map((text, i) => ({
@@ -109,4 +113,51 @@ it('binds capture to one workspace and one running analysis and persists unique 
   expect(query.mock.calls[0][1]).toEqual([workspace, ['m1'], 'r']);
   expect(await captureRelationVersions({ query }, '', 'm1', 'r')).toBeUndefined();
   expect(query).toHaveBeenCalledTimes(1);
+});
+
+it('verifies re-raised and resolved questions separately without treating them as inherited work', () => {
+  const question = { ...nodes[0], key: 'mn.question:old', turns: [1], quote: docs[0].text };
+  const evidence = edges.map((e, i) => ({
+    ...e,
+    rel: i ? 'resolves' : 're_raises',
+    from: i ? e.from : 'mn.meeting:' + e.meeting,
+    to: question.key,
+  }));
+  const x = { ...input, nodes: [...nodes, question], edges: evidence };
+  const proof = versions.map((v, i) => ({ ...v, ...evidence[i], prior: question.meeting }));
+  const inspect = (data = x, rows = proof, q = question) => questionHistory(data, rows, [q]);
+  expect(inspect()).toMatchObject({
+    re_raises: { back: 1, recovered: 1, verified: 1 },
+    resolves: { back: 1, recovered: 1, verified: 1 },
+  });
+  const projects = new Map(docs.map((d, i) => [d.id, new Set([i === 1 ? 'different' : 'original'])]));
+  const graded = questionHistory(x, proof, [question], projects);
+  expect(graded.re_raises.project).toEqual({ shared: 0, different: 1, missing: 0, multiple: 0 });
+  expect(graded.resolves.project.shared).toBe(1);
+  projects.get('m0')!.add('ambiguous');
+  expect(questionHistory(x, proof, [question], projects).resolves.project.multiple).toBe(1);
+  expect(questionHistory(x, proof, [question, question]).re_raises.back).toBe(0);
+  const timely = structuredClone(x);
+  timely.nodes.forEach((n) => (n.at = '1'));
+  timely.edges.forEach((e) => (e.at = '1'));
+  expect(inspect(timely, []).re_raises).toMatchObject({ first: 0, verified: 0, back: 1 });
+  expect(inspect(timely).re_raises).toMatchObject({ first: 1, verified: 1, recovered: 0 });
+  expect(directHistory(x, proof)).toEqual({ first: [], back: [] });
+  expect(inspect(x, []).resolves).toMatchObject({ back: 1, verified: 0 });
+  expect(inspect(x, [...proof, proof[1]]).resolves.verified).toBe(0);
+  expect(inspect(x, proof, { ...question, workspace: 'other' }).resolves.back).toBe(0);
+  expect(inspect(x, proof, { ...question, quote: '这句话在原文里找不到' }).re_raises.back).toBe(0);
+  const late = structuredClone(x);
+  late.docs[0].when = late.docs[1].when;
+  expect(inspect(late).re_raises.verified).toBe(0);
+  const summary = structuredClone(x);
+  summary.docs[2].text = [
+    'Get达人',
+    '📑 智能总结',
+    docs[2].text,
+    '原文',
+    '🟢 说话人1 [00:00:03] 灯具还没检查',
+  ].join('\n\n');
+  summary.edges[1].turns = [3];
+  expect(inspect(summary).resolves.back).toBe(0);
 });
