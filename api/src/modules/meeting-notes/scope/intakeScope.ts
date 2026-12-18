@@ -1,3 +1,4 @@
+import { visibleFields } from './visibility.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
 import { planTags } from './autoScope.js';
 import { ScopeService } from './scopeService.js';
@@ -15,7 +16,7 @@ export function intakeTags(m: MeetingClue, catalog: Catalog[], blocked: { name: 
   if (!at) return [];
   const prior = catalog.filter((s) => s.createdAt && s.createdAt < at);
   const raw = { ...m, names: [] };
-  const source = norm(m.title + '\n' + m.text.replace(/<!--[\s\S]*?-->/g, ''));
+  const source = norm(m.title + '\n' + visibleFields(m.text));
   return planTags([raw], [], prior).flatMap((t) => {
     if (
       !t.id ||

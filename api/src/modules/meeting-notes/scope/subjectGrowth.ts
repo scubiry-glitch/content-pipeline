@@ -1,3 +1,4 @@
+import { visibleFields } from './visibility.js';
 import { storylineEvidence } from './storylineEvidence.js';
 import { createHash } from 'node:crypto';
 import type { SuggestDb } from './suggestRepository.js';
@@ -40,16 +41,19 @@ export function meetingHeading(title: string) {
 }
 
 export function meetingNames(m: MeetingClue, knownProjects: readonly string[] = []) {
-  const text = clauses(m.title + '\n' + m.text).join('\n');
+  const text = clauses(m.title + '\n' + visibleFields(m.text)).join('\n');
   const projects: string[] = [],
     clients: string[] = [];
   for (const n of m.names)
     if (text.includes(n.name.normalize('NFKC'))) (n.kind === 'project' ? projects : clients).push(n.name);
   for (const hit of text.matchAll(
-    /(?:^|[\s,、])(?:合作方|相关方|合作机构|客户|参与机构)\s*:\s*([\p{L}\d·、]{2,80})/gu,
+    /(?:^|[\s,、])(?:合作方|相关方|合作机构|客户|参与机构)[^\S\n]*:[^\S\n]*([\p{L}\d·、]{2,80})/gu,
   ))
     clients.push(...hit[1].split('、'));
-  for (const hit of text.matchAll(/(?:^|[\s,、])项目(?:名称)?\s*:\s*([\p{L}\d·]{2,60})/gu)) projects.push(hit[1]);
+  for (const hit of text.matchAll(
+    /(?:^|[\s,、])项目(?:名称)?[^\S\n]*:[^\S\n]*([\p{L}\d·]{2,60})/gu,
+  ))
+    projects.push(hit[1]);
   const title = meetingHeading(m.title);
   const project = /^([\p{L}\d·]{2,25}项目)(?=$|[\s_:·\-]|周会|例会|评审|沟通会|会议纪要)/u.exec(title);
   if (project) projects.push(project[1]);
@@ -77,18 +81,50 @@ export function meetingNames(m: MeetingClue, knownProjects: readonly string[] = 
   return { projects: unique(projects), clients: unique(clients), text };
 }
 
+const participation =
+  /^(?:\(简称[^)]*\))?\s*(作为|成为|担任|为|转为)\s*(意向方|执行方|出资方|主办方|承办方|甲方|乙方|供应商|负责人|合作方)/;
+
+// Scan within one clause. Ambiguous and rejected labels still shield shorter
+// names, but cannot themselves contribute a role or a history entry.
+function mentions(text: string, owners: Map<string, Set<string>>) {
+  const rows = clauses(text).map(norm).filter(Boolean);
+  const body = rows.join('\n');
+  const keys = [...owners.keys()].filter((key) => body.includes(key));
+  const found = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const hits: { at: number; key: string }[] = [];
+    for (const key of keys) {
+      for (let at = row.indexOf(key); at >= 0; at = row.indexOf(key, at + key.length))
+        hits.push({ at, key });
+    }
+    hits.sort((a, b) => a.at - b.at || b.key.length - a.key.length);
+    let end = 0;
+    for (const { at, key } of hits) {
+      if (at < end) continue;
+      end = at + key.length;
+      if (owners.get(key)!.size !== 1) continue;
+      if (!found.has(key)) found.set(key, new Set());
+      if (/如果|假设|可能|是否|不再|[?]/.test(row)) continue;
+      const evidence = participation.exec(row.slice(end));
+      if (!evidence) continue;
+      // “为甲方提供服务” identifies a beneficiary, not the role of the subject.
+      if (evidence[1] === '为' && /^\s*[\p{L}\d]/u.test(row.slice(end + evidence[0].length))) continue;
+      found.get(key)!.add(evidence[2]);
+    }
+  }
+  return found;
+}
+
 // 只由独立会议及注册表推导，不以旧建议、历史自动标签或模型生成的摘要作第二份证据。
 export function developSubjects(ws: string, meetings: MeetingClue[], registered: Registered[]) {
   const sources = [...new Map(meetings.map((m) => [m.id, m])).values()]
     .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.id.localeCompare(b.id))
     .map((m) => ({ ...m, ...meetingNames(m) }));
-  // Normalize the transcript once per meeting, independently of how many subjects are registered.
-  const bodies = new Map(sources.map((m) => [m.id, norm(m.text)]));
   const owners = new Map<string, Set<string>>();
   const names = new Map<string, string>();
   const aliases = new Map<string, Set<string>>();
   const add = (name: string, alias: string) => {
-    if (!valid(name) || !valid(alias)) return;
+    if (!valid(norm(name)) || !valid(norm(alias))) return;
     const id = norm(name),
       key = norm(alias);
     if (!names.has(id)) names.set(id, name);
@@ -107,20 +143,23 @@ export function developSubjects(ws: string, meetings: MeetingClue[], registered:
         if (a) add(c, a[1]);
       }
     }
+  const evidence = new Map(sources.map((m) => [m.id, mentions(m.text, owners)]));
   const profiles = [];
   for (const [key, name] of names) {
     const existing = registered.find((r) => norm(r.name) === key);
     if (existing && existing.state !== 'confirmed') continue;
     const labels = [...aliases.get(key)!].filter((a) => owners.get(norm(a))?.size === 1);
     const history = sources.flatMap((m) => {
-      const matched = labels.find((a) => bodies.get(m.id)!.includes(norm(a)));
-      if (!matched) return [];
-      const clause = clauses(m.text).find((c) => norm(c).includes(norm(matched)))!;
-      const after = norm(clause).split(norm(matched))[1] ?? '';
-      const role =
-        /^(?:\(简称[^)]*\))?\s*(?:作为|成为|担任|为|转为)\s*(意向方|执行方|出资方|主办方|承办方|甲方|乙方|供应商|负责人|合作方)/.exec(
-          after,
-        )?.[1] ?? null;
+      const seen = evidence.get(m.id)!;
+      const present = labels.filter((label) => seen.has(norm(label)));
+      if (!present.length) return [];
+      // A title or introductory mention must not hide an explicit alias later.
+      const roles = new Map<string, string>();
+      for (const label of present) {
+        for (const role of seen.get(norm(label))!) if (!roles.has(role)) roles.set(role, label);
+      }
+      const role = roles.size === 1 ? [...roles.keys()][0] : null;
+      const matched = role ? roles.get(role)! : present[0];
       return [{ meetingId: m.id, date: m.date, projects: m.projects, role, matched }];
     });
     if (history.length < (existing ? 1 : 2)) continue;

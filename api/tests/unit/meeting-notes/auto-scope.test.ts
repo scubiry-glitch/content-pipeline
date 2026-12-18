@@ -131,3 +131,12 @@ it('描述列出的唯一对象需在标题和正文独立出现，不能仅复�
   expect(planTags(rows, [], [scope, { ...scope, id: 'q', name: '东港' }])).toEqual([]);
   expect(planTags(rows, [], [{ ...scope, status: 'archived' }])).toEqual([]);
 });
+
+it.each([
+  ['首场。<!-- 合作方：青屿社 -->', '次场。<!-- 合作方：青屿社'],
+  ['合作方：青屿社。<!--版本一-->', '合作方：青屿社。<!--版本二-->'],
+  ['合作方：<!--附注-->青屿社。首场', '合作方：青屿社。次场'],
+])('隐藏字段、隐藏差异或拼接不能补出独立来源 %s', (a, b) => {
+  const docs = [m('a', '启动', a), m('b', '跟进', b)];
+  expect(planTags(docs, developSubjects('w', docs, []), [])).toEqual([]);
+});

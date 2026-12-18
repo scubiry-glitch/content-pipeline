@@ -11,3 +11,9 @@ export const visibleSources = `NOT EXISTS(SELECT FROM jsonb_array_elements(g.rea
 export const visibleSuggestion = `${visibleMeeting('g.meeting_id', 'g.workspace_id')}
  AND ${visibleSources} AND EXISTS (SELECT FROM mn_scopes target WHERE target.workspace_id=g.workspace_id AND target.id=g.scope_id
  AND target.kind=g.scope_kind AND target.status='active')`;
+
+// Extracted fields cannot bridge an HTML comment. A preview may end inside one.
+// Keep the original content for Stage turn numbers and source fingerprints.
+export function visibleFields(text: string) {
+  return text.replace(/<!--[\s\S]*?(?:-->|$)/gu, '\n');
+}

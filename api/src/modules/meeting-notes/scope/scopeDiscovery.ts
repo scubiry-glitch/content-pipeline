@@ -1,3 +1,4 @@
+import { visibleFields } from './visibility.js';
 import { createHash } from 'node:crypto';
 import type { TypedMeetingSubject } from '../../content-library/index.js';
 import type { BusinessMeeting, BusinessScope } from './businessScope.js';
@@ -52,7 +53,7 @@ export function meetingFamilies(docs: { id: string; text: string }[], same: Read
   }
   const prints = new Map<string, string>();
   for (const m of docs) {
-    const body = compact(m.text);
+    const body = compact(visibleFields(m.text));
     if (!body) continue;
     if (prints.has(body)) union(m.id, prints.get(body)!);
     else prints.set(body, m.id);

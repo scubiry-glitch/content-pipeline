@@ -1,3 +1,4 @@
+import { visibleFields } from './visibility.js';
 import { tokenized } from './projectAgenda.js';
 import { meetingHeading, type MeetingClue } from './subjectGrowth.js';
 type Scope = { kind: string; name: string; description?: string | null; status: string; id: string };
@@ -38,7 +39,7 @@ export function scopeEvidence(m: MeetingClue, agendas: string[], scopes: Scope[]
   const clients = new Set<string>();
   const projects: (Scope & { technical: boolean; anchored: boolean; settlement: boolean })[] = [];
   if (!heading || deny.test(heading) || avoid.test(heading)) return { clients, projects };
-  const body = norm(m.text.replace(/<!--[\s\S]*?-->/g, ''));
+  const body = norm(visibleFields(m.text));
   const rows = [
     ...new Set(
       body
