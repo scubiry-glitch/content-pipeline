@@ -129,6 +129,9 @@ function extendLines(
   const contexts = agendaContexts(sorted);
   const aliases = contextualAliases(sorted);
   const fallback = new Set<string>();
+  // 项目内边界相同。先按词收集引用，只为跨会复现的词构建复合键和成员索引。
+  const project = sorted[0]?.project;
+  const projectTerms = new Map<string, Evidence[]>();
   for (const node of sorted) {
     if (
       node.projectConflict ||
@@ -145,6 +148,12 @@ function extendLines(
       ...(alias ? [alias] : []),
     ]) {
       if (phaseOnly.test(label)) continue;
+      if (project) {
+        const members = projectTerms.get(label);
+        if (members) members.push(node);
+        else projectTerms.set(label, [node]);
+        continue;
+      }
       const weak = !boundary && !independentTopic(node, label);
       const context = contexts.get(node.meetingId);
       if (weak && (!context || node.decision || !contextObject(label, context))) continue;
@@ -158,11 +167,18 @@ function extendLines(
       bins.set(k, bin);
     }
   }
+  for (const [label, nodes] of projectTerms) {
+    if (!nodes.some((n) => n.meetingId !== nodes[0].meetingId)) continue;
+    bins.set(JSON.stringify([project, label]), {
+      label,
+      members: new Map(nodes.map((n) => [sourceKey(n), n])),
+    });
+  }
   // 多主体节点只在另一场有唯一的单主体同题证据时借用边界。先收集再加入，禁止链式传播。
   const additions: Array<[{ members: Map<string, Evidence> }, Evidence]> = [];
-  for (const { label, members } of bins.values()) {
+  for (const { label, members } of project ? [] : bins.values()) {
     for (const node of members.values()) {
-      if (node.project || node.subjects.length < 2 || label.length < 4) continue;
+      if (node.subjects.length < 2 || label.length < 4) continue;
       const targets = node.subjects.filter((subject) => {
         const anchor = bins.get(JSON.stringify([subject, label]));
         return (

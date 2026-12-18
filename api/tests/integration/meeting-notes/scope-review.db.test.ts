@@ -365,7 +365,8 @@ it('A → C → D → E 使用真实投影，归属后可查同一承诺，撤�
   expect(result.bindings[0].scopeId).toBe(p);
   const projection = await get(board);
   expect(projection.unassigned).toContainEqual(expect.objectContaining({ id: task, meetingId: id, anchors: [3] }));
-  expect(projection.availability.growth).toBe('disabled');
+  expect(projection.availability.growth).toBe('enabled');
+  expect(projection.items).toEqual([]); // 无第二场证据时仍属于线外事项。
   await sql('UPDATE assets SET metadata=\'{"archived":true}\' WHERE id=$1', [id]);
   expect(JSON.stringify(await get(board))).not.toContain(task);
   expect((await request()).statusCode).toBe(404);

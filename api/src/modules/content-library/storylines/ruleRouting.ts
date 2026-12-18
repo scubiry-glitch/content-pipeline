@@ -79,7 +79,7 @@ function nodeRecord(node: RoutingCandidate) {
 }
 
 /** Imported route patterns are regular expressions. A malformed expression is a literal in 115. */
-function patternTest(patterns: string[] = []) {
+export function patternTest(patterns: string[] = []) {
   const checks = patterns.filter(Boolean).map(pattern => {
     try {
       const regex = new RegExp(pattern, 'i');

@@ -298,3 +298,12 @@ it('评估报告与估值报告需同项目、共同主体、同场独立估值�
   expect(discoverLines([a, b, { ...clue, title: '本次不涉及房产估值' }])).toEqual([]);
   expect(discoverLines([a, b, clue].map((n) => ({ ...n, project: 'pending:p' })))).toEqual([]);
 });
+
+it('G8 同一项目同场的多份事实必须等到独立会议出现，保留所有原始成员和顺序', () => {
+  const title = '议题：东桥竣工测量复验';
+  const first = [q('1', title, 'a', 'p'), q('2', title, 'a', 'p')];
+  expect(discoverLines(first)).toEqual([]);
+  const lines = discoverLines([...first, q('3', title, 'b', 'p'), q('4', title, 'c', 'p')]);
+  expect(lines).toHaveLength(1);
+  expect(lines[0].members.map(m => m.node.id)).toEqual(['1', '2', '3', '4']);
+});

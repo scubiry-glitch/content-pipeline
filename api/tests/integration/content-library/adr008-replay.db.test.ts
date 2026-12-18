@@ -26,6 +26,7 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
+const mixed = randomUUID();
 const focusWs = randomUUID(), reasoning = randomUUID(), business = randomUUID(), semantic = randomUUID(), independent = randomUUID(),
   evolving = randomUUID(),
   branching = randomUUID(),
@@ -50,7 +51,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
+      if (!new Set<string>([mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -65,7 +66,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
+  fixture = await routingTestDatabase([mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -581,7 +582,7 @@ it('未绑定会议可只读识别跨会主体与项目，重复文档不增证�
     const prior = await meeting('青山项目 合作方：远航社', '2026-12-11', '议题：海岛运输');
     const today = await meeting('青山项目 合作方：远航社', '2026-12-16', '议题：海岛运输');
     await db.query(
-      "UPDATE assets SET created_at=CASE WHEN id=$2 THEN '2026-12-11'::timestamptz ELSE '2026-12-16'::timestamptz END, content=title WHERE workspace_id=$1",
+      "UPDATE assets SET created_at=CASE WHEN id=$2 THEN '2026-12-11'::timestamptz ELSE '2026-12-16'::timestamptz END, content=title||CASE WHEN id=$2 THEN '第一次' ELSE '第二次' END WHERE workspace_id=$1",
       [shadow, prior.id],
     );
     await db.query(
@@ -996,4 +997,133 @@ it('G7 · 空配置从会议识别主线，双入口同源，停用、范围隔�
   ]);
   expect((await read()).json().data.items).toEqual([]);
   expect((await find()).targets).toEqual([]);
+});
+
+it('G8 · 新线先出现，配置首条正式路由后仍在，跨会决定续入原线，两端与事件记录同源', async () => {
+  selected = mixed;
+  const { pool } = fixture;
+  const send = consumer(true);
+  const list = async (path = '') => {
+    const r = await app.inject('/api/v1/knowledge/storylines' + path + '?workspaceId=' + mixed);
+    expect(r.statusCode, r.body.slice(0, 100)).toBe(200);
+    return r.json().data.items;
+  };
+  const journal = async () =>
+    (
+      await pool.query(
+        'SELECT meeting_id,assignments FROM cl_storyline_growth_events WHERE workspace_id=$1 ORDER BY event_id',
+        [mixed],
+      )
+    ).rows;
+  await pool.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [mixed]);
+  const a = await meeting('调研', '2026-01-01', '议题：海岛应急供水');
+  const b = await meeting('复盘', '2026-01-02', '议题：海岛应急供水');
+  const copy = await pool.query(
+    'UPDATE assets SET content=$3 WHERE workspace_id=$1 AND id=ANY($2::text[])',
+    [mixed, [a.id, b.id], '同一场调研的两份记录'],
+  );
+  expect(copy.rowCount).toBe(2);
+  expect(await list()).toEqual([]);
+  await pool.query('UPDATE assets SET content=$3 WHERE workspace_id=$1 AND id=$2', [
+    mixed, b.id, '独立的复盘会议',
+  ]);
+  const c = await meeting('验收', '2026-01-03', '议题：海岛应急供水', false, 'decision');
+  const catalog = async () => (await app.inject('/api/v1/knowledge/storylines?catalog=main')).json().data;
+  const initial = await list();
+  expect((await catalog()).items[0].key).toEqual(initial[0].key);
+  expect(initial).toHaveLength(1);
+  expect(initial[0].key).toMatch(/^auto:/);
+  expect(await journal()).toHaveLength(0);
+  const { pauseAutomation } = await import('../../../src/modules/content-library/storylines/bootstrap.js');
+  await withWorkspaceTx(mixed, (db) => pauseAutomation(db, mixed, true));
+  await send(c.id);
+  await nightly(mixed);
+  expect(await journal()).toHaveLength(0);
+  await withWorkspaceTx(mixed, (db) => pauseAutomation(db, mixed, false));
+  expect((await list())[0].key).toEqual(initial[0].key);
+  await send(c.id);
+  expect(await journal()).toHaveLength(3);
+  await withWorkspaceTx(mixed, async (db) => {
+    const { createEntry } = await import('../../../src/kernel/registry/index.js');
+    const subject = await createEntry(db, mixed, {
+      kind: 'entity',
+      role: 'subject',
+      name: '海港集团',
+      state: 'confirmed',
+    });
+    const topic = await createEntry(db, mixed, {
+      kind: 'topic',
+      role: 'issue',
+      name: '试车管理',
+      state: 'confirmed',
+    });
+    await db.query("INSERT INTO content_dashboard_config VALUES ($1,'route',$2,$3,$4,$5)", [
+      mixed,
+      'fleet',
+      {
+        subjectsAny: ['海港集团'],
+        matchAny: ['北桥试车'],
+        priority: 10,
+        signal: 'high',
+        conceptGroup: '运输',
+      },
+      topic.id,
+      subject.id,
+    ]);
+    await db.query(
+      `UPDATE workspaces SET settings='{"contentLibraryQuality":{"storylineSignals":true}}' WHERE id=$1`,
+      [mixed],
+    );
+  });
+  const d = await meeting('海港集团', '2026-01-04', '北桥试车提前', false, 'decision');
+  const e = await meeting('后续确认', '2026-01-05', '保险改为分期结算', false, 'decision');
+  const link = (status: 'active' | 'retracted') =>
+    withWorkspaceTx(mixed, (db) =>
+      upsertRelation(db, {
+        workspaceId: mixed,
+        srcType: 'mn.decision',
+        srcId: e.question,
+        dstType: 'mn.decision',
+        dstId: d.question,
+        meetingId: e.id,
+        layer: 'L2',
+        rel: 'based_on',
+        status,
+        createdBy: 'rule',
+        evidence: [{ turn: 1 }],
+      }),
+    );
+  await link('active');
+  await send(e.id);
+  const lines = await list();
+  expect(lines).toHaveLength(2);
+  expect(lines).toContainEqual(expect.objectContaining({ key: initial[0].key, memberCount: 3 }));
+  const route = lines.find((x: any) => x.key.startsWith('route:'));
+  expect(route).toMatchObject({ conceptGroup: '运输', memberCount: 2 });
+  const focus = await list('/focus');
+  expect(focus.map((x: any) => x.id).sort()).toEqual(lines.map((x: any) => x.lineId).sort());
+  const history = await journal();
+  expect(history.filter((x) => x.meeting_id === e.id).at(-1)?.assignments[0][1]).toBe(route.key);
+  await send(e.id);
+  await nightly(mixed);
+  expect(await journal()).toEqual(history);
+  await link('retracted');
+  await send(e.id);
+  expect((await list()).find((x: any) => x.key === route.key).memberCount).toBe(1);
+  expect((await journal()).filter((x) => x.meeting_id === e.id).at(-1)?.assignments[0][1]).toBeNull();
+  await pool.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=ANY($2::text[])', [
+    mixed,
+    [a.id, b.id],
+  ]);
+  expect((await list()).map((x: any) => x.key)).toEqual([route.key]);
+  await pool.query(
+    `UPDATE workspaces SET settings=settings||'{"storylineAutomation":{"growth":false}}'::jsonb WHERE id=$1`,
+    [mixed],
+  );
+  const frozen = await journal();
+  await send(e.id);
+  await nightly(mixed);
+  expect(await journal()).toEqual(frozen);
+  expect(await list('/focus')).toEqual([]);
+  expect((await list()).map((x: any) => x.key)).toEqual([route.key]);
 });

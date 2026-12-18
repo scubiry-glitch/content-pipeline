@@ -211,6 +211,7 @@ export function StorylineFocus({ scopeId, view, fallback }: View) {
       <header>
         <h2>{view === 'meeting' ? '跨会议题' : '故事线'}</h2>
         <span>
+          {view === 'knowledge' && <><Link to={base}>故事线目录</Link> ·{' '}</>}
           <Link to={execution}>执行跟踪</Link> ·{' '}
           {view === 'meeting' ? (
             <>

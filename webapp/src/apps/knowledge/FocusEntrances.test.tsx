@@ -39,7 +39,7 @@ const render = async (url: string) => {
   await act(async () => root.unmount());
   return content;
 };
-it('知识库与议题脉络的默认 URL 直接展示自动结果，显式搜索、指定旧线与原始视图不被覆盖', async () => {
+it('知识库空目录和已有目录均保留原界面，可显式查看跨会重点，显式搜索、指定旧线与原始视图不被覆盖', async () => {
   const read = vi.mocked(knowledgeRequest);
   read.mockResolvedValue({
     data: {
@@ -48,7 +48,9 @@ it('知识库与议题脉络的默认 URL 直接展示自动结果，显式搜�
       ],
     },
   });
-  expect(await render('/kb/storylines')).toContain('联调记录');
+  expect(await render('/kb/storylines')).toContain('当前范围暂无故事线');
+  expect(read).not.toHaveBeenCalled();
+  expect(await render('/kb/storylines?view=focus')).toContain('联调记录');
   expect(read.mock.calls.at(-1)?.[0]).toEqual('/knowledge/storylines/focus?workspaceId=w');
   expect(await render('/meeting/scopes?scopeId=sc&tab=topics')).toContain('联调记录');
   expect(read.mock.calls.at(-1)?.[0]).toEqual('/knowledge/storylines/focus?workspaceId=w&scopeId=sc');

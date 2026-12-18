@@ -1,4 +1,4 @@
-import { sourceKey, type Evidence } from './aggregation.js';
+import { sourceKey, type AggregateLine, type Evidence } from './aggregation.js';
 import { discoverLines } from './discovery.js';
 import type { StorylineQueryClient } from './repository.js';
 
@@ -11,7 +11,12 @@ export function advanceDiscovery(
   previous: GrowthState = new Map(),
   subjects = new Map<string, string>(),
 ) {
-  const state = new Map(previous);
+  const positions = arrivalPositions(nodes, previous);
+  const lines = discoverLines(nodes, subjects, positions);
+  return { lines, ...growthDelta(nodes, previous, positions, lines) };
+}
+
+export function arrivalPositions(nodes: Evidence[], previous: GrowthState) {
   let last = 0;
   for (const e of previous.values()) last = Math.max(last, e.position);
   const arrivals = new Map<string, string>();
@@ -22,25 +27,44 @@ export function advanceDiscovery(
     const prior = previous.get(meeting);
     positions.set(meeting, prior?.active ? prior.position : ++last);
   }
-  const lines = discoverLines(nodes, subjects, positions);
-  const owners = new Map(lines.flatMap((l) => l.members.map((m) => [sourceKey(m.node), l.key] as const)));
+  return positions;
+}
+
+// Log the final visible ownership after editorial changes. A routing hit is not
+// a withdrawal, and overlapping lines must not silently pick a winner.
+export function growthDelta(
+  nodes: Evidence[],
+  previous: GrowthState,
+  positions: Map<string, number>,
+  lines: AggregateLine[],
+) {
+  const state = new Map(previous);
+  const owners = new Map<string, Set<string>>();
+  for (const line of lines)
+    for (const { node } of line.members) {
+      const key = sourceKey(node);
+      if (!owners.has(key)) owners.set(key, new Set());
+      owners.get(key)!.add(line.key);
+    }
   const current = new Map<string, Entry>();
   for (const [meeting, position] of positions)
     current.set(meeting, { meeting, position, active: true, assignments: [] });
   for (const [key, n] of new Map(nodes.map((n) => [sourceKey(n), n])))
     if (n.meetingId && !n.projectConflict)
-      current.get(n.meetingId)!.assignments.push([key, owners.get(key) ?? null]);
+      for (const owner of [...(owners.get(key) ?? [null])].sort())
+        current.get(n.meetingId)!.assignments.push([key, owner]);
   for (const [id, e] of previous)
     if (e.active && !current.has(id)) current.set(id, { ...e, active: false, assignments: [] });
   const changes = [];
   for (const [id, e] of current) {
     e.assignments.sort(([a], [b]) => a.localeCompare(b));
     const old = previous.get(id);
-    if (old?.active === e.active && JSON.stringify(old.assignments) === JSON.stringify(e.assignments)) continue;
+    if (old?.active === e.active && JSON.stringify(old.assignments) === JSON.stringify(e.assignments))
+      continue;
     state.set(id, e);
-    const priorAssignments = new Map(old?.assignments);
-    const changed = e.assignments.some(
-      ([key, value]) => priorAssignments.get(key) && priorAssignments.get(key) !== value,
+    const currentPairs = new Set(e.assignments.map((pair) => JSON.stringify(pair)));
+    const changed = old?.assignments.some(
+      (pair) => pair[1] !== null && !currentPairs.has(JSON.stringify(pair)),
     );
     const reason = !e.active
       ? 'withdrawn'
@@ -53,7 +77,7 @@ export function advanceDiscovery(
             : 'recomputed';
     changes.push({ ...e, reason });
   }
-  return { lines, state, changes };
+  return { state, changes };
 }
 
 export async function readGrowthState(db: StorylineQueryClient, ws: string, scope: string | null) {

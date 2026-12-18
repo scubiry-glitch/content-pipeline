@@ -133,6 +133,25 @@ async function loadQuestionFacets(
   return new Map(rows.map((r) => [String(r.id), { questionCategory: str(r.category), questionStatus: str(r.status) }]));
 }
 
+// Candidate lines share the same key and detail when promoted. Repetition alone
+// does not put a phrase in the main directory. Preserve search and deep links.
+function isCandidate(p: KnowledgeProjection, line: KnowledgeLine) {
+  if (!line.key.startsWith('auto:') || line.decisionLinks?.length) return false;
+  const days = new Set<string>(), work = new Set<string>();
+  let decision = false;
+  for (const member of line.members) {
+    const node = p.nodeByKey.get(sourceKey(member));
+    if (!node?.meetingId || !node.at) continue;
+    const day = node.at.slice(0, 10);
+    days.add(day);
+    if (node.signalType === 'decision' || node.signalType === 'commitment') {
+      decision = true;
+      work.add(day);
+    } else if (node.kind === 'meeting_question') work.add(day);
+  }
+  return days.size < 3 || work.size < 2 || !decision;
+}
+
 export function storyCards(p: KnowledgeProjection) {
   const topics = new Map(p.topics.map((t) => [t.id, t.label])),
     subjects = new Map(p.subjects.map((s) => [s.id, s.name]));
@@ -142,6 +161,7 @@ export function storyCards(p: KnowledgeProjection) {
     const groups = lineRouteValues(l, p.routeGroups);
     return {
       ...lineSummary(l),
+      ...(isCandidate(p, l) ? { candidate: true } : {}),
       topicLabel: topics.get(l.topicId ?? '') ?? null,
       subjectNames: l.subjectIds.map((id) => subjects.get(id) ?? id),
       lastAt: dates.at(-1) ?? null,

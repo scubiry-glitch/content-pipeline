@@ -1,4 +1,6 @@
-import { advanceDiscovery, readGrowthState } from './growthJournal.js';
+import { extendAnchors } from './extendAnchors.js';
+import { discoverLines } from './discovery.js';
+import { arrivalPositions, growthDelta, readGrowthState } from './growthJournal.js';
 import {
   deriveIssueLines,
   projectAggregation,
@@ -13,7 +15,7 @@ import { assignGraphLineSubject, graphAssignmentsReady, readSubjectAssignments }
 import { ingestTopicLineage, type StorylineQueryClient } from './repository.js';
 import { scopedQuestionLines } from '../topics/projection.js';
 import { loadRoutingInputs } from './routingInputs.js';
-import { planSubjectRoutes, routeKey, type RoutedLine } from './ruleRouting.js';
+import { patternTest, planSubjectRoutes, routeKey, type RoutedLine } from './ruleRouting.js';
 
 export async function loadCatalog(db: StorylineQueryClient, ws: string): Promise<Catalog> {
   const subjects = await db.query(
@@ -197,15 +199,45 @@ export async function prepareAggregation(
   const existingMembers = new Set(base.flatMap((line) => line.members.map((m) => sourceKey(m.node))));
   const unassigned = derived.review.filter(ref => !existingMembers.has(sourceKey(ref)));
   // 自动线先按原始来源恢复身份，再由 applyDecisions 排除指定成员。否则两场中移除一场后无法撤销。
-  const rejected = new Set(edits.filter(e => !e.included && !e.key.startsWith('auto:')).map(sourceKey));
-  const discovery = inputs.growth ? advanceDiscovery(unassigned.flatMap(ref => {
-    const node = visible.get(sourceKey(ref));
-    return node && ref.reason !== 'protected' && !rejected.has(sourceKey(ref)) ? [node] : [];
-  }), await readGrowthState(db,ws,scope), currentSubjects) : undefined;
-  const auto = discovery?.lines ?? [];
-  const joined = new Set(auto.flatMap(l => l.members.map(m => sourceKey(m.node))));
+  const active = derived.lines.filter((l) => !stored.get(l.key)?.merged_into);
+  const formalKeys = new Set([...active, ...base].map((l) => l.key));
+  const rejected = new Set(
+    edits.filter((e) => !e.key.startsWith('auto:') && (!e.included || formalKeys.has(e.key))).map(sourceKey),
+  );
+  const previous = inputs.growth ? await readGrowthState(db, ws, scope) : new Map();
+  const positions = arrivalPositions(inputs.candidates, previous);
+  const pending = !inputs.growth
+    ? []
+    : unassigned.flatMap((ref) => {
+        const node = visible.get(sourceKey(ref));
+        return node && ref.reason !== 'protected' && !rejected.has(sourceKey(ref)) ? [node] : [];
+      });
+  let families = new Map<string, string>();
+  if (pending.length) {
+    const { visibleFamilies } = await import('../../meeting-notes/index.js');
+    families = await visibleFamilies(db, ws, [...positions.keys()]);
+  }
+  const excluded = new Map(inputs.rules.map((r) => [routeKey(r.id), patternTest(r.excludeAny)]));
+  const pinned = new Set(edits.map(sourceKey));
+  const extended = extendAnchors(
+    active,
+    pending,
+    (line, node) =>
+      pinned.has(sourceKey(node)) ||
+      !!stored.get(line.key)?.archived ||
+      !!excluded.get(line.key)?.([node.title, node.goal, node.summary].join('\n')) ||
+      reviewed.blocked(node, line.topicId),
+    families,
+  );
+  const auto = discoverLines(extended.pending, currentSubjects, positions).filter(
+    (l) => new Set(l.members.map((m) => families.get(m.node.meetingId!) ?? m.node.meetingId)).size >= 2,
+  );
+  const joined = new Set([
+    ...extended.joined,
+    ...auto.flatMap((l) => l.members.map((m) => sourceKey(m.node))),
+  ]);
   const result = projectAggregation(
-    [...base, ...auto, ...derived.lines.filter((l) => !stored.get(l.key)?.merged_into)],
+    [...base, ...auto, ...extended.lines],
     catalog,
     [...unassigned.filter(ref => !joined.has(sourceKey(ref))), ...held],
   );
@@ -235,7 +267,9 @@ export async function prepareAggregation(
   };
   return {
     catalog,
-    growthChanges: discovery?.changes ?? [],
+    get growthChanges() {
+      return inputs.growth ? growthDelta(inputs.candidates, previous, positions, adjusted.lines).changes : [];
+    },
     writable,
     stored,
     view,

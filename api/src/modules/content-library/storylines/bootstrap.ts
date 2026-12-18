@@ -120,11 +120,19 @@ export async function bootstrapStorylines(
 export async function pauseAutomation(db: StorylineQueryClient, ws: string, paused: boolean) {
   const row = (await db.query('SELECT settings FROM workspaces WHERE id=$1 FOR UPDATE', [ws])).rows[0];
   if (!row) return;
-  const settings = row.settings;
-  if (!record(settings) || !record(settings.storylineAutomation))
-    throw Object.assign(new Error('工作区尚未初始化故事线策略'), { statusCode: 409 });
-  const next = { ...settings, storylineAutomation: { ...settings.storylineAutomation, paused } };
-  if (settings.storylineAutomation.paused !== paused)
+  const settings = row.settings ?? {};
+  if (!record(settings) || ('storylineAutomation' in settings && !record(settings.storylineAutomation)))
+    throw Object.assign(new Error('工作区故事线策略无效'), { statusCode: 409 });
+  const policy = record(settings.storylineAutomation) ? settings.storylineAutomation : {};
+  const next: Record<string, unknown> = { ...settings };
+  // 恢复时区分原本缺省和显式空策略，暂停期间追加的其他设置也必须保留。
+  const updated: Record<string, unknown> = { ...policy, paused };
+  if (paused && !('storylineAutomation' in settings)) updated.resumeDefaults = true;
+  if (!paused) delete updated.resumeDefaults;
+  if (!paused && policy.resumeDefaults === true && Object.keys(updated).length === 1)
+    delete next.storylineAutomation;
+  else next.storylineAutomation = updated;
+  if ((policy.paused === true) !== paused)
     await db.query('UPDATE workspaces SET settings=$2::jsonb WHERE id=$1', [ws, JSON.stringify(next)]);
   return { data: { paused }, meta: buildViewMeta([{}]) };
 }

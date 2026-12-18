@@ -18,7 +18,8 @@ export function registerMeetingGrowth(
       const meeting = run.scope.id;
       const { rows } = await db.query(
         `SELECT DISTINCT v.workspace_id::text AS ws,
-          w.settings#>'{storylineAutomation,growth}' AS enabled
+          CASE WHEN coalesce(w.settings,'{}'::jsonb) ? 'storylineAutomation'
+            THEN w.settings#>'{storylineAutomation,growth}' ELSE 'true'::jsonb END AS enabled
          FROM v_mn_meeting v JOIN workspaces w ON w.id=v.workspace_id WHERE v.id=$1`,
         [meeting],
       );

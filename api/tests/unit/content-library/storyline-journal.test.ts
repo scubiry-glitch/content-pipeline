@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { advanceDiscovery } from '../../../src/modules/content-library/storylines/growthJournal.js';
+import { advanceDiscovery, growthDelta } from '../../../src/modules/content-library/storylines/growthJournal.js';
 import type { Evidence } from '../../../src/modules/content-library/storylines/aggregation.js';
 const row = (id: string, day: string): Evidence => ({
   kind: 'meeting_question',
@@ -35,4 +35,16 @@ it('阶段编号本身不能生成议题，带具体对象的标题仍可归线'
   expect(run('二期三期')).toEqual([]);
   expect(run('第一阶段第二阶段')).toEqual([]);
   expect(run('二期仓库盘点')).toHaveLength(1);
+});
+
+it('G8 多条正式线共用来源时，顺序不影响日志，撤回其中一个归属需要复核', () => {
+  const node = row('a', '01');
+  const positions = new Map([['a', 1]]);
+  const lines = ['r', 's'].map(key => ({
+    key, label: key, topicId: null, fixed: true, subjects: [], members: [{ node, origins: [key] }],
+  }));
+  const first = growthDelta([node], new Map(), positions, lines);
+  expect(first.changes[0].assignments.map(pair => pair[1])).toEqual(['r', 's']);
+  expect(growthDelta([node], first.state, positions, [...lines].reverse()).changes).toEqual([]);
+  expect(growthDelta([node], first.state, positions, lines.slice(1)).changes[0].reason).toBe('review-required');
 });

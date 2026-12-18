@@ -273,6 +273,7 @@ it('时间候选边使用带类型的来源键，清除日期后即时撤回', a
     owner,
     meeting,
   ]);
+  await fixture.pool.query("INSERT INTO assets(workspace_id,id,confidentiality) VALUES ($1,$2,'internal')",[owner,meeting]);
   await fixture.pool.query('UPDATE v_question_ledger SET first_meeting=$2 WHERE workspace_id=$1', [
     owner,
     meeting,
@@ -461,6 +462,8 @@ it('运维视图按来源类型和范围查证据，私有概念写入隔离，�
     "INSERT INTO v_mn_meeting VALUES ($1,$2,'试点周会一','2026-01-05T00:00:00Z'),($1,$3,'试点周会二','2026-01-12T00:00:00Z')",
     [owner, firstMtg, lastMtg],
   );
+  await fixture.pool.query("INSERT INTO assets(workspace_id,id,confidentiality) VALUES ($1,$2,'internal'),($1,$3,'internal')",
+    [owner, firstMtg, lastMtg]);
   await fixture.pool.query("UPDATE v_question_ledger SET first_meeting=$2,last_meeting=$3 WHERE workspace_id=$1 AND id='same'", [
     owner,
     firstMtg,

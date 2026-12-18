@@ -60,7 +60,6 @@ export async function loadKnowledgeProjection(
   scope: string | null,
   source?: SourceKind,
   meetingOnly = false,
-  discoverForReading = false,
 ) {
   const { inputs, view, catalog, diagnostics, byLine, aliases, excluded } = await readDiagnosedAggregation(
     db,
@@ -68,7 +67,6 @@ export async function loadKnowledgeProjection(
     scope,
     new Date(),
     meetingOnly ? ['meeting_question', 'meeting_signal'] : source ? [source] : undefined,
-    discoverForReading,
   );
   const records = inputs.candidates;
   const details = await readSourceDetails(db, ws, records, 'nodes');

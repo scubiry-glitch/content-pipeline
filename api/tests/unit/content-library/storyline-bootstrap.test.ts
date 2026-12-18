@@ -133,3 +133,21 @@ describe('G1 独立生长', () => {
     });
   });
 });
+
+it('G8 未初始化的工作区可暂停并恢复默认生长，不开启自动打标或覆盖会议信号白名单', async () => {
+  const { pauseAutomation } = await import('../../../src/modules/content-library/storylines/bootstrap.js');
+  const initial = { contentLibraryQuality: { storylineSignals: { decision: true } } };
+  const db = workspace(initial);
+  await pauseAutomation(db, 'ws', true);
+  expect(db.read()).toEqual({ ...initial, storylineAutomation: { paused: true, resumeDefaults: true } });
+  await pauseAutomation(db, 'ws', false);
+  expect(db.read()).toEqual(initial);
+});
+
+it('G8 已存在空策略时，暂停恢复不得变为隐式开启', async () => {
+  const { pauseAutomation } = await import('../../../src/modules/content-library/storylines/bootstrap.js');
+  const db = workspace({ storylineAutomation: {} });
+  await pauseAutomation(db, 'ws', true);
+  await pauseAutomation(db, 'ws', false);
+  expect(db.read()).toEqual({ storylineAutomation: { paused: false } });
+});

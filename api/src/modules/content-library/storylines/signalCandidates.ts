@@ -35,27 +35,34 @@ export async function loadSignalCandidates(
 ): Promise<RoutingCandidate[]> {
   const source = SIGNAL_SOURCE[signalType];
   const textSelect = source.text.map((col, i) => `left(x.${col},2000) AS t${i + 1}`).join(', ');
-  const viaMeeting = 'EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.scope_id=s.id AND sm.meeting_id::text=m.id::text)';
-  const ownScope = source.scope ? `s.id::text=x.${source.scope}::text OR ${viaMeeting}` : viaMeeting;
-  const inScope = source.scope ? `x.${source.scope}=$2::uuid OR EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.meeting_id::text=m.id::text AND sm.scope_id=$2::uuid)`
-    : 'EXISTS (SELECT 1 FROM mn_scope_members sm WHERE sm.meeting_id::text=m.id::text AND sm.scope_id=$2::uuid)';
-  const sql = `SELECT x.id::text AS id, ${textSelect}, m.title AS meeting,m.id::text AS meeting_id,
-      (SELECT count(*)>1 FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind='project' AND (${ownScope})) AS project_conflict,
-      (SELECT min(s.id::text) FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind='project' AND (${ownScope}) HAVING count(*)=1) AS project,
-      (SELECT min(s.name) FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind='project' AND (${ownScope}) HAVING count(*)=1) AS project_name,
+  // Resolve the scope set once per meeting. A node may also carry a scope
+  // directly. The union must not count that project twice.
+  const extra = source.scope ? `s.id::text=x.${source.scope}::text OR ` : '';
+  const inScope = source.scope ? `x.${source.scope}=$2::uuid OR ` : '';
+  const sql = `WITH membership AS (
+      SELECT sm.meeting_id::text AS mid, array_agg(sm.scope_id) AS ids
+      FROM mn_scope_members sm WHERE sm.workspace_id=$1 GROUP BY sm.meeting_id
+    )
+    SELECT x.id::text AS id, ${textSelect}, m.title AS meeting,m.id::text AS meeting_id,
+      grouped.*,
       to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
       EXISTS (SELECT 1 FROM content_storyline_members pm JOIN content_storylines ps
         ON ps.workspace_id=pm.workspace_id AND ps.id=pm.storyline_id
         WHERE pm.workspace_id=$1 AND pm.source_kind='meeting_signal' AND pm.source_id=x.id::text AND pm.pinned
-          AND ps.merged_into IS NULL AND ps.scope_id IS NOT DISTINCT FROM $2::uuid) AS pinned,
-      ARRAY(SELECT s.id::text FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')
-        AND (${ownScope}) ORDER BY s.id::text) AS scope_ids,
-      ARRAY(SELECT s.name FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')
-        AND (${ownScope}) ORDER BY s.name) AS scopes
+          AND ps.merged_into IS NULL AND ps.scope_id IS NOT DISTINCT FROM $2::uuid) AS pinned
     FROM ${source.table} x JOIN v_mn_meeting m ON m.workspace_id=$1 AND m.id::text=x.${source.meeting}::text
+    LEFT JOIN membership b ON b.mid=m.id::text
+    CROSS JOIN LATERAL (
+      SELECT count(*) FILTER (WHERE s.kind='project')>1 AS project_conflict,
+        CASE WHEN count(*) FILTER (WHERE s.kind='project')=1 THEN min(s.id::text) FILTER (WHERE s.kind='project') END AS project,
+        CASE WHEN count(*) FILTER (WHERE s.kind='project')=1 THEN min(s.name) FILTER (WHERE s.kind='project') END AS project_name,
+        array_agg(s.id::text ORDER BY s.id::text) AS scope_ids, array_agg(s.name ORDER BY s.name) AS scopes
+      FROM mn_scopes s WHERE s.workspace_id=$1 AND s.kind IN ('project','client')
+        AND (${extra}s.id=ANY(b.ids))
+    ) grouped
     JOIN assets a ON a.workspace_id=$1 AND a.id=m.id::text AND a.is_deleted IS NOT TRUE AND a.is_hidden IS NOT TRUE
       AND a.confidentiality IN ('internal','public') AND a.metadata->>'archived' IS DISTINCT FROM 'true'
-    WHERE ($2::uuid IS NULL OR ${inScope})${nodeVisibility(columns)}${source.lifecycle ? " AND x.node_status='active'" : ''}${source.valid ? ` AND ${source.valid}` : ''}
+    WHERE ($2::uuid IS NULL OR ${inScope}$2::uuid=ANY(b.ids))${nodeVisibility(columns)}${source.lifecycle ? " AND x.node_status='active'" : ''}${source.valid ? ` AND ${source.valid}` : ''}
     ORDER BY x.id::text`;
   const rows = await db.query(sql, [workspaceId, scopeId]);
   const out: RoutingCandidate[] = [];

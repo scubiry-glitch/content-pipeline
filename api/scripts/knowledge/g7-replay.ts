@@ -204,51 +204,46 @@ async function history(client: Client, scope: string) {
     };
     const index = (await loadKnowledgeProjection(db, ws, null)).lines.length;
     const output = [];
-    for (const scoped of [false, true])
-      for (const preview of [false, true]) {
-        const scopeId = scoped ? scope : null;
-        const start = Date.now();
-        const p = await loadKnowledgeProjection(db, ws, scopeId, undefined, true, preview);
-        const f = (await readFocus(db, ws, p, scopeId ?? undefined)).data;
-        if (preview) {
-          const fresh = await loadKnowledgeProjection(db, ws, scopeId, undefined, true, true);
-          const again = (await readFocus(db, ws, fresh, scopeId ?? undefined)).data;
-          if (
-            JSON.stringify(f) !== JSON.stringify(again) ||
-            new Set(f.items.map((t) => t.id)).size !== f.total ||
-            f.items.some(
-              (t) =>
-                !t.label.trim() ||
-                !t.facts.length ||
-                t.meetings < 2 ||
-                t.events.some((e) => !e.turn || !t.facts.some((x) => x.kind + ':' + x.id === e.to)),
-            )
-          )
-            throw Error('unstable');
-        }
-        const freq = f.items.reduce((v: Record<string, number>, l) => {
-          v[l.meetings] = (v[l.meetings] ?? 0) + 1;
-          return v;
-        }, {});
-        output.push({
-          scoped,
-          preview,
-          growth: p.growth,
-          lines: p.lines.length,
-          total: f.total,
-          primary: f.items.filter((t) => t.primary).length,
-          relations: f.items.filter((t) => t.basis === 'relation').length,
-          primaryLabels: new Set(f.items.filter((t) => t.primary).map((t) => t.label)).size,
-          events: f.items.flatMap((t) => t.events).length,
-          distinctEvents: new Set(f.items.flatMap((t) => t.events.map((e) => JSON.stringify(e)))).size,
-          allMeetings: new Set(f.items.flatMap((t) => [...t.facts, ...t.events].map((x) => x.meetingId)))
-            .size,
-          evidence: new Set(f.items.flatMap((t) => t.facts.map((x) => x.kind + x.id))).size,
-          meetings: new Set(f.items.flatMap((t) => t.facts.map((x) => x.meetingId))).size,
-          freq,
-          time: Date.now() - start,
-        });
-      }
+    for (const scoped of [false, true]) {
+      const scopeId = scoped ? scope : null;
+      const start = Date.now();
+      const p = await loadKnowledgeProjection(db, ws, scopeId, undefined, true);
+      const f = (await readFocus(db, ws, p, scopeId ?? undefined)).data;
+      const fresh = await loadKnowledgeProjection(db, ws, scopeId, undefined, true);
+      const again = (await readFocus(db, ws, fresh, scopeId ?? undefined)).data;
+      if (
+        JSON.stringify(f) !== JSON.stringify(again) ||
+        new Set(f.items.map((t) => t.id)).size !== f.total ||
+        f.items.some(
+          (t) =>
+            !t.label.trim() ||
+            !t.facts.length ||
+            t.meetings < 2 ||
+            t.events.some((e) => !e.turn || !t.facts.some((x) => x.kind + ':' + x.id === e.to)),
+        )
+      )
+        throw Error('unstable');
+      const freq = f.items.reduce((v: Record<string, number>, l) => {
+        v[l.meetings] = (v[l.meetings] ?? 0) + 1;
+        return v;
+      }, {});
+      output.push({
+        scoped,
+        growth: p.growth,
+        lines: p.lines.length,
+        total: f.total,
+        primary: f.items.filter((t) => t.primary).length,
+        relations: f.items.filter((t) => t.basis === 'relation').length,
+        primaryLabels: new Set(f.items.filter((t) => t.primary).map((t) => t.label)).size,
+        events: f.items.flatMap((t) => t.events).length,
+        distinctEvents: new Set(f.items.flatMap((t) => t.events.map((e) => JSON.stringify(e)))).size,
+        allMeetings: new Set(f.items.flatMap((t) => [...t.facts, ...t.events].map((x) => x.meetingId))).size,
+        evidence: new Set(f.items.flatMap((t) => t.facts.map((x) => x.kind + x.id))).size,
+        meetings: new Set(f.items.flatMap((t) => t.facts.map((x) => x.meetingId))).size,
+        freq,
+        time: Date.now() - start,
+      });
+    }
     return { config, index, counts, output, recognition: await recognition(client, ws) };
   } finally {
     await client.query('ROLLBACK');

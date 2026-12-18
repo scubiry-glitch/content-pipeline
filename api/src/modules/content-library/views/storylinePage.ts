@@ -1,5 +1,6 @@
 type IndexCard = {
   key: string;
+  candidate?: boolean;
   label: string;
   subjectNames: string[];
   topicLabel: string | null;
@@ -8,6 +9,7 @@ type IndexCard = {
 };
 
 type PageQuery = {
+  catalog?: 'main';
   limit: number;
   offset: number;
   q?: string;
@@ -21,6 +23,7 @@ export function storylinePage<T extends IndexCard>(cards: T[], query: PageQuery)
   const { limit, offset, tier, first, order } = query;
   const search = query.q?.toLocaleLowerCase();
   const matched = cards.filter(card =>
+    (query.catalog !== 'main' || !card.candidate || search || card.key === first) &&
     (!tier || card.signal.tier === tier) &&
     (!search || [card.label, card.topicLabel ?? '', ...card.subjectNames].some(s => s.toLocaleLowerCase().includes(search))),
   );

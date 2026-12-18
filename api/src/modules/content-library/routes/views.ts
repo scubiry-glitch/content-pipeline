@@ -75,7 +75,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
         }
         const meetingOnly = focus || ('meetingOnly' in query && query.meetingOnly === 'true');
         if (source && meetingOnly) return reply.code(400).send({ message: '来源筛选不能同时指定' });
-        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source, meetingOnly, focus);
+        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source, meetingOnly);
         return read(projection, query, req, db, ws);
       });
     });
@@ -128,6 +128,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   register('/storylines/stream', stories, (p, q) => storyStream(p, q));
   register('/storylines', stories.extend({
     order: z.literal('members').optional(),
+    catalog: z.literal('main').optional(),
     first: z.string().min(1).max(1024).optional(),
   }), (p, q, _req, _db, ws) => {
     const found = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;

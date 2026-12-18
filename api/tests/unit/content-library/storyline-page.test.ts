@@ -28,3 +28,14 @@ it('指定直达键不能绕过搜索、信号级别或范围，检索主体与�
   expect(storylinePage(cards, { ...args, q: '议题' }).items).toEqual([cards[4]]);
   expect(storylinePage(cards.slice(0, 8), { ...args, q: '故事线63' }).total).toBe(0);
 });
+
+it('主目录保留正式线与有依据的自动线，弱线索可搜索、直达，不随强线索出现而消失', () => {
+  const strong = { ...cards[0], key: 'auto:strong', candidate: false };
+  const weak = { ...cards[1], key: 'auto:weak', candidate: true };
+  const mixed = [weak, strong, cards[2]];
+  const args = { ...page, catalog: 'main' as const };
+  expect(storylinePage(mixed, args).items).toEqual([strong, cards[2]]);
+  expect(storylinePage(mixed, { ...args, q: weak.label }).items).toEqual([weak]);
+  expect(storylinePage(mixed, { ...args, first: weak.key }).items[0]).toEqual(weak);
+  expect(storylinePage(mixed, page).total).toBe(3);
+});

@@ -131,8 +131,6 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     </div>
   );
 
-  if (!page.total && !selectedKey && !query && !params.has('source') && !params.has('view'))
-    return <StorylineFocus view="knowledge" scopeId={context.scopeId} />;
   return (
     <div className="kb-fill kb-story-browser" data-collapsed={collapsed} data-single={narrow || !card}>
       {showIndex && (
@@ -146,6 +144,9 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               <div className="kb-story-index-head">
                 <div className="kb-story-index-title">
                   <strong>故事线</strong>
+                  <Link className="sl-open" to={'/kb/storylines?' + new URLSearchParams({
+                    view: 'focus', ...(context.scopeId ? { scopeId: context.scopeId } : {}),
+                  })}>跨会重点</Link>
                   <Link className="sl-open" to={boardLink('knowledge', params, selectedKey)}>执行跟踪</Link>
                   <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (

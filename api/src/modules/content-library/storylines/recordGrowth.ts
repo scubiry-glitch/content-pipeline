@@ -8,14 +8,15 @@ export async function recordStorylineGrowth(db: StorylineQueryClient, ws: string
   const row = (
     await db.query(
       `SELECT settings->'storylineAutomation' AS policy,
- to_regclass('cl_storyline_growth_events') IS NOT NULL AS installed
- FROM workspaces WHERE id=$1 FOR SHARE`,
+        coalesce(settings,'{}'::jsonb) ? 'storylineAutomation' AS configured,
+        to_regclass('cl_storyline_growth_events') IS NOT NULL AS installed
+       FROM workspaces WHERE id=$1 FOR SHARE`,
       [ws],
     )
   ).rows[0];
   const policy = row?.policy;
-  if (!row?.installed || policy?.growth !== true || policy.paused === true) return 0;
-  const limited = Object.hasOwn(policy, 'pilotScopeId');
+  if (!row?.installed || (row.configured && policy?.growth !== true) || policy?.paused === true) return 0;
+  const limited = Object.hasOwn(policy ?? {}, 'pilotScopeId');
   const scope = limited ? policy.pilotScopeId : null;
   if (limited && (typeof scope !== 'string' || !scope)) return 0;
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended('line-growth:'||$1::text,0))", [ws]);
