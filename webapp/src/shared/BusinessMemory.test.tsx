@@ -1,0 +1,67 @@
+import { act, create } from 'react-test-renderer';
+import { it, expect, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { BusinessMemory } from './BusinessMemory';
+import { knowledgeRequest } from '../apps/knowledge/knowledgeApi';
+vi.mock('../apps/knowledge/knowledgeApi', () => ({ knowledgeRequest: vi.fn() }));
+vi.mock('./LedgerHistory', () => ({ LedgerHistory: () => null }));
+it('懒加载，仅核对选中的事项，外发和人工确认进展单独操作，切换会议清空', async () => {
+  const read = vi.mocked(knowledgeRequest);
+  const data = {
+    sourceVersion: 'version',
+    canReview: true,
+    canRecord: true,
+    items: [
+      {
+        id: 'c',
+        sourceId: 'old',
+        action: '对账单',
+        at: 1,
+        via: 'report',
+        baseline: [],
+        history: [{ meetingId: 'second', turn: 2, quote: '编号红杉五号' }],
+        origin: [{ turn: 1, text: '提交对账单', kind: 'source' }],
+        current: [{ turn: 3, text: '红杉五号送审' }],
+      },
+    ],
+  };
+  read
+    .mockResolvedValueOnce({ data })
+    .mockResolvedValueOnce({
+      data: {
+        change: 'progresses',
+        origin: { turn: 1, quote: '提交对账单' },
+        report: { turn: 3, quote: '红杉五号送审' },
+      },
+    })
+    .mockResolvedValueOnce({ data: { relationId: 'r' } });
+  const view = (id: string) => (
+    <MemoryRouter>
+      <BusinessMemory id={id} scopeId="s" />
+    </MemoryRouter>
+  );
+  const r = create(view('new'));
+  const click = async (label: string) =>
+    act(async () => {
+      await r.root
+        .findAllByType('button')
+        .find((x) => x.children.join('').includes(label))!
+        .props.onClick();
+    });
+  const content = () => JSON.stringify(r.toJSON());
+  expect(read).not.toHaveBeenCalled();
+  await click('跨会跟进');
+  expect(read.mock.calls[0][0]).toContain('new/business-memory?scopeId=s');
+  expect(content()).toContain('编号红杉五号');
+  expect(content()).not.toContain('确认记入进展');
+  await click('确认发送');
+  expect(read.mock.calls[1][3]).toEqual({ confirmed: true, sourceVersion: 'version', commitmentId: 'c' });
+  expect(content()).toContain('建议');
+  expect(read).toHaveBeenCalledTimes(2);
+  await click('确认记入进展');
+  expect(read.mock.calls[2][0]).toContain('/progress?scopeId=s');
+  expect(read.mock.calls[2][3]).toMatchObject({ turn: 3, quote: '红杉五号送审' });
+  expect(content()).toContain('已记入');
+  await act(async () => r.update(view('next')));
+  expect(content()).not.toContain('编号红杉五号');
+});

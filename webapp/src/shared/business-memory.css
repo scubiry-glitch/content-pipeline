@@ -1,0 +1,42 @@
+.mn-memory {
+  padding: 8px clamp(12px, 4vw, 40px);
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.mn-memory > button,
+.mn-memory details p button,
+.mn-memory details > button {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.mn-memory button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.mn-memory details {
+  padding-block: 10px;
+  border-top: 1px solid #8884;
+}
+.mn-memory summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.mn-memory small {
+  font-weight: normal;
+  opacity: 0.8;
+}
+.mn-memory p {
+  margin-block: 6px;
+  max-width: 75ch;
+}
+.mn-memory a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

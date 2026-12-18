@@ -5,6 +5,7 @@
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { NavLink, Outlet, useMatch, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Icon, MonoMeta, Chip } from './_atoms';
+import { BusinessMemory } from '../../shared/BusinessMemory';
 import { knowledgeReturn } from '../../shared/knowledgeReturn';
 import { followUpReturn } from '../../apps/meeting/today/followUpLinks';
 import { meetingNotesApi, type MeetingRunMode } from '../../api/meetingNotes';
@@ -477,6 +478,9 @@ export function MeetingDetailShell() {
           <ContentSkeleton variant="detail" label="正在读取会议…" showBar />
         ) : (
           <div className="mf-fade-in">
+            {canUseLive && apiState === 'ok' && apiDetail?.analysis?.meetingId === id && (
+              <BusinessMemory id={id} scopeId={params.get('scopeId')} />
+            )}
             <Suspense fallback={<PageLoading variant="detail" label="正在切换纪要视图…" />}>
               <Outlet key={id + (forceMock ? '/demo' : '/live')} context={{
                 shellTitle: effectiveTitle,

@@ -16,6 +16,69 @@ security:
   - ApiKeyAuth: []
 
 paths:
+  /meeting-notes/meetings/{id}/business-memory:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: scopeId, in: query, required: false, schema: {type: string, format: uuid}}
+    get:
+      summary: 按需预览原承诺、本场及此前汇报的节选，不调用模型
+      security: [{SessionCookie: []}]
+      responses:
+        '200': {description: data 含 meetingId、sourceVersion、items、more、canReview、canRecord 和外层 meta。已有记录与候选独立展示}
+        '400': {description: 参数无效}
+        '403': {description: 需要成员会话}
+        '404': {description: 本场在当前范围不可用}
+        '502': {description: 读取失败}
+    post:
+      summary: 对预览中的一个承诺进行跨会复核，逐次外发审计，最多两次模型请求
+      security: [{SessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sourceVersion, commitmentId, confirmed]
+              properties:
+                sourceVersion: {type: string, pattern: '^[a-f0-9]{64}$'}
+                commitmentId: {type: string, format: uuid}
+                confirmed: {type: boolean, enum: [true]}
+      responses:
+        '200': {description: data.change 为变化建议，判定明确时附 origin 和 report 引文，另附 ViewMeta。未写入账本}
+        '400': {description: 需要有效确认}
+        '403': {description: 会话或外发策略不允许}
+        '404': {description: 当前范围不可用}
+        '409': {description: 请重新预览}
+        '502': {description: 复核失败}
+  /meeting-notes/meetings/{id}/business-memory/progress:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: scopeId, in: query, required: false, schema: {type: string, format: uuid}}
+    post:
+      summary: 成员独立确认本场原话为旧承诺的进展，仅追加人工 progresses 关系
+      security: [{SessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sourceVersion, commitmentId, confirmed, turn, quote]
+              properties:
+                sourceVersion: {type: string, pattern: '^[a-f0-9]{64}$'}
+                commitmentId: {type: string, format: uuid}
+                confirmed: {type: boolean, enum: [true]}
+                turn: {type: integer, minimum: 1}
+                quote: {type: string, minLength: 4, maxLength: 150}
+      responses:
+        '200': {description: data.relationId 和 ViewMeta}
+        '400': {description: 确认或引文参数无效}
+        '403': {description: 成员会话或写入策略不允许}
+        '404': {description: 当前范围不可用}
+        '409': {description: 预览变化、引文不匹配、存在歧义或关系冲突}
+        '502': {description: 写入失败}
   /meeting-notes/commitments/{id}/evidence:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}

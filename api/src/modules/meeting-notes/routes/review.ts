@@ -2,6 +2,7 @@
 // 复核子路由：未解析人名、待确认 L2 关系、人物去重合并与撤销（ADR-006 P2.1 / ADR-005 G2.4）
 
 import { registerSpeakerAdvice } from './speakerAdvice.js';
+import { registerBusinessMemory } from './businessMemory.js';
 import { registerActionEvidence } from './actionEvidence.js';
 import type { FastifyInstance } from 'fastify';
 import { authenticate } from '../../../middleware/auth.js';
@@ -32,6 +33,7 @@ import { UUID_RE, reviewError, type MeetingNotesRouteCtx } from './context.js';
 export function registerReviewRoutes(fastify: FastifyInstance, { engine }: MeetingNotesRouteCtx): void {
   registerSpeakerAdvice(fastify, { engine });
   registerActionEvidence(fastify, engine.deps);
+  registerBusinessMemory(fastify, engine.deps);
   // ===== P4b 复核：未解析人名 =====
   fastify.get('/unresolved-mentions', { preHandler: authenticate }, async (request) => {
     const q = request.query as { status?: string; limit?: string };

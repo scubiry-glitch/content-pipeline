@@ -15,6 +15,7 @@ import { stagedOwnerFilter } from './runOwner.js';
 //
 // 每个 stage 的统计合并写入 mn_runs.metadata.staged.<stage>，前端 / 评估脚本据此对比。
 
+import { shadowNote } from '../../memory/shadow.js';
 import { exchangeTarget } from '../../../../config/meetingExchange.js';
 import { withMeetingSources } from './meetingExchange.js';
 import { stageCheckpoint } from './checkpoint.js';
@@ -347,13 +348,18 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
               replay,
             },
           });
+          const memoryNote = !explicitOnly && !s2.skipped && !s2.errors.length &&
+            recall.anchor.workspaceId === asset.workspace_id
+            ? await shadowNote(deps.db, recall.anchor.workspaceId, ctx.meetingId,
+                recall.candidates.filter(c => c.nodeType === 'mn.commitment').map(c => c.id))
+            : '';
           await ctx.writeStep(
             'synth',
             1.0,
             s2.skipped
               ? `staged · Stage 2 跳过：${s2.skipped}`
               : `staged · Stage 2 完成：候选 ${s2.stats.candidates} 条，关系 ${s2.stats.edges} 条（待确认 ${s2.stats.proposed}）` +
-                (replay && replay.replayed.length > 0 ? `，重放 ${replay.replayed.length} 场后续会议` : ''),
+                (replay && replay.replayed.length > 0 ? `，重放 ${replay.replayed.length} 场后续会议` : '') + memoryNote,
           );
         });
       } catch (e) {

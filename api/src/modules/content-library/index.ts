@@ -304,3 +304,4 @@ export { bellaArtwork } from './infographics/bellaArtwork.js';
 export { readDocumentSignals } from './researchSignals.js';
 export { recordStorylineGrowth } from './storylines/recordGrowth.js';
 export { readLedgerReferences } from './views/ledgerReferences.js';
+export { memoryLineHints } from './storylines/memoryHints.js';

@@ -4,3 +4,8 @@
 export function summaryReconcileEnabled(): boolean {
   return process.env.MN_STAGED_SUMMARY !== '0';
 }
+
+/** G11 只读比较。仅在显式开启时为 Stage 2 计算候选差异。 */
+export function businessMemoryShadowEnabled(): boolean {
+  return process.env.MN_BUSINESS_MEMORY_SHADOW === '1';
+}
