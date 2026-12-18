@@ -1,0 +1,181 @@
+/* 知识库执行跟踪。会议内嵌的同一份证据继续使用会议页布局。 */
+.kb-content .exec-board {
+  width: 100%;
+  overflow: visible;
+  font-size: 14px;
+  color: var(--kb-ink);
+  font-variant-numeric: tabular-nums;
+}
+.exec-board > header h2 { font-size: 23px; }
+.exec-toolbar, .exec-toolbar label, .exec-board .sl-tools, .exec-pages {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--kb-ink-2);
+}
+.exec-toolbar { flex-wrap: wrap; margin-left: auto; }
+.exec-toolbar input, .exec-toolbar select { box-sizing: border-box; height: 36px; }
+.exec-board .exec-toolbar button, .exec-board .exec-pages button {
+  display: inline-grid;
+  place-items: center;
+  height: 36px;
+  width: 36px;
+  padding: 0;
+  background: var(--kb-surface);
+  border-color: var(--kb-line);
+  cursor: pointer;
+}
+.exec-board button:disabled { opacity: .4; cursor: default; }
+.exec-board button:hover:not(:disabled) { color: var(--kb-accent); background: var(--kb-accent-soft); }
+.exec-pages { padding-left: 12px; border-left: 1px solid var(--kb-line); gap: 10px; font-size: 12px; }
+.exec-board .exec-pages button { height: 28px; width: 28px; }
+.exec-board .sl-totals { margin: 6px 0 0; font-size: 13px; color: var(--kb-ink-2); }
+.exec-board > small { font-size: 12px; color: var(--kb-ink-2); }
+.exec-layout {
+  display: grid;
+  grid-template-columns: clamp(224px, 19vw, 280px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(14px, 1.6vw, 26px);
+  margin-top: 18px;
+}
+.exec-index {
+  position: sticky;
+  top: calc(var(--ui-bar-height) + 16px);
+  max-height: calc(100dvh - var(--ui-bar-height) - 32px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border: 1px solid var(--kb-line-soft);
+  border-radius: 8px;
+  background: var(--kb-surface-2);
+  padding: 8px;
+}
+.exec-board .exec-index h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px 7px;
+  font: 700 13px/1.5 var(--kb-serif);
+  letter-spacing: .02em;
+}
+.exec-index h3::before {
+  content: '';
+  width: 4px;
+  height: 12px;
+  background: var(--kb-accent);
+  opacity: .75;
+  border-radius: 2px;
+}
+.exec-index .exec-count[data-attention="true"] {
+  color: var(--kb-accent);
+  font-weight: 600;
+}
+.exec-board .exec-index h3:not(:first-child) {
+  border-top: 1px solid var(--kb-line);
+  padding-top: 13px;
+  margin-top: 10px;
+}
+.exec-index h3 span, .exec-count {
+  flex: none;
+  margin-left: auto;
+  font: 400 11px var(--kb-sans);
+  color: var(--kb-ink-3);
+}
+.exec-board .exec-index button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 8px;
+  font-size: 12.5px;
+  text-align: left;
+  border: none;
+  cursor: pointer;
+}
+.exec-index button span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.exec-board .exec-index .exec-top {
+  margin-top: 8px;
+  color: var(--kb-ink-2);
+  font-size: 12px;
+}
+.exec-index button small { flex: none; color: var(--kb-amber); opacity: 1; }
+.exec-board .exec-index button:hover:not(:disabled) { background: var(--kb-surface-hover); color: var(--kb-ink); }
+.exec-board .exec-index button[aria-current] {
+  background: var(--kb-sage-soft);
+  box-shadow: inset 2px 0 var(--kb-sage);
+  font-weight: 600;
+}
+.exec-content > [id] { scroll-margin-top: calc(var(--ui-bar-height) + 16px); }
+.exec-content > [id]:focus-visible { outline: 2px solid var(--kb-sage); outline-offset: 2px; }
+.exec-board article, .exec-content > details, .exec-board > details {
+  padding: clamp(14px, 1.6vw, 22px);
+  border: 1px solid var(--kb-line);
+  border-radius: var(--kb-radius);
+  background: var(--kb-surface);
+  margin: 0 0 16px;
+}
+.exec-board > details { margin-top: 16px; }
+.exec-board article header { gap: 4px 14px; }
+.exec-board article h3 { font: 600 19px/1.45 var(--kb-serif); }
+.exec-board article small { color: var(--kb-ink-2); opacity: 1; font-size: 12px; }
+.kb-content .exec-board article > section:not(.sl-brief) {
+  box-shadow: none;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--kb-line-soft) !important;
+}
+.exec-board article section > strong { color: var(--kb-ink-2); font-size: 13px; }
+.exec-board article .sl-action > strong { color: var(--kb-accent); }
+.exec-board li { margin: 6px 0; }
+.exec-board li::marker { color: var(--kb-ink-3); }
+.exec-board li b { color: var(--kb-sage); margin-right: 4px; }
+.exec-board .sl-action li b { color: var(--kb-accent); }
+.exec-board summary { color: var(--kb-ink); }
+.exec-board summary::marker { color: var(--kb-ink-3); font-size: 11px; }
+.exec-board summary:hover, .exec-board a:hover { color: var(--kb-accent); }
+.exec-board a { color: var(--kb-indigo); font-size: 13px; text-decoration: none; }
+.exec-board a:hover { text-decoration: underline; }
+.exec-board article button {
+  font-size: 12px;
+  color: var(--kb-ink-2);
+  border-color: var(--kb-line);
+  cursor: pointer;
+}
+.exec-board article footer { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--kb-line-soft); }
+.exec-board article footer a::after { content: ' ›'; }
+@media (max-width: 860px) {
+  .exec-board > header { gap: 8px; }
+  .exec-layout { display: block; margin-top: 12px; }
+  .exec-index { top: var(--ui-bar-height); z-index: 2; padding: 6px 10px; margin-bottom: 10px; }
+  .exec-index label { display: flex; align-items: center; gap: 8px; }
+  .exec-index svg { flex: none; color: var(--kb-ink-2); }
+  .kb-content .exec-index select {
+    appearance: none;
+    width: 100%;
+    min-width: 0;
+    padding: 0 !important;
+    height: 38px;
+    font-size: 16px;
+    border: none !important;
+    background: transparent !important;
+  }
+  .exec-content > [id] { scroll-margin-top: calc(var(--ui-bar-height) + 66px); }
+  .exec-board .sl-tools { flex: 1; min-width: 0; flex-wrap: nowrap; }
+  .exec-toolbar { width: 100%; order: 1; flex-wrap: nowrap; }
+  .exec-toolbar label { flex: 1; min-width: 0; }
+  .exec-toolbar label span { display: none; }
+  .exec-toolbar input { width: 100%; min-width: 0; }
+  .exec-toolbar select { width: 43%; min-width: 0; }
+  .exec-pages { border: none; padding: 0; }
+  .exec-board .exec-pages button, .exec-board .exec-toolbar button,
+  .exec-toolbar input, .exec-toolbar select { min-height: 40px; }
+  .exec-board .exec-pages button { width: 36px; }
+  .exec-board summary { padding-block: 6px; }
+}

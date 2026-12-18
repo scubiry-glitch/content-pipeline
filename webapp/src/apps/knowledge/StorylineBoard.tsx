@@ -10,7 +10,10 @@ import { meetingTranscriptTurnLink } from '../../shared/appLinks';
 import { knowledgeRequest } from './knowledgeApi';
 import { isSourceKind } from './sourceKinds';
 import { boardLink } from './storylineNavigation';
+import { useExecutionIndex } from './ExecutionIndex';
+import { ExecutionTools } from './ExecutionTools';
 import './storyline-board.css';
+import './execution-index.css';
 
 export { boardLink };
 
@@ -116,7 +119,11 @@ export function Rows({ facts }: { facts: Evidence[] }) {
     </ul>
   );
 }
-function Card({ line, view }: { line: Line; view: View }) {
+function Card({ line, view, anchor }: {
+  line: Line;
+  view: View;
+  anchor: React.HTMLAttributes<HTMLElement>;
+}) {
   const [params] = useSearchParams();
   const targeted = [line.key, line.lineId].includes(params.get('line') ?? '');
   const issue = targeted ? params.get('issue') : null;
@@ -150,7 +157,7 @@ function Card({ line, view }: { line: Line; view: View }) {
       return change && change !== 'repeat' ? [{ ...f, reasons: [change] }] : [];
     });
   return (
-    <article>
+    <article {...anchor}>
       <header>
         <h3>{line.label}</h3>
         <small>
@@ -219,13 +226,12 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
       ['risk', 'tension', 'commitment', 'question'].includes(f.kind) &&
       !['done', 'cancelled', 'closed', 'resolved'].includes(f.state ?? ''),
   );
-  return (
+  const { nav, target } = useExecutionIndex(data, view === 'knowledge', groups.length, critical.length);
+  const cards = data.items.map(line => (
+    <Card key={line.lineId} line={line} view={view} anchor={target('line-' + line.lineId)} />
+  ));
+  const additional = (
     <>
-      <p>
-        {data.total} 条故事线 · {data.totals.assigned} / {data.totals.sources} 条证据已归线 · {data.totals.actions}{' '}
-        项承诺
-      </p>
-      {data.availability&&<small>{(['signals','subjects','growth'] as const).map(k=>({signals:'会议信号',subjects:'主体发现',growth:'故事线生长'}[k]+' '+{enabled:'已开启',disabled:'未开启',unknown:'未知'}[data.availability![k]])).join(' · ')}</small>}
       {!data.total && <p role="status">尚未形成故事线，已有事项可在下方核对。</p>}
       {!!data.unassigned.length && data.unassignedBrief && (
         <details open={!data.total}>
@@ -234,7 +240,7 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
         </details>
       )}
       {groups.length > 0 && (
-        <details className="sl-action" open={!data.unassignedBrief}>
+        <details {...target('decisions')} className="sl-action" open={!data.unassignedBrief}>
           <summary>
             未归线的决策与行动（{groups.length} 项决策，{shown.size} 项行动）
           </summary>
@@ -247,7 +253,7 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
         </details>
       )}
       {critical.length > 0 && (
-        <details className="sl-action" open={!data.total}>
+        <details {...target('attention')} className="sl-action" open={!data.total}>
           <summary>未归线的风险、问题与行动（{critical.length}）</summary>
           <Rows facts={critical} />
         </details>
@@ -255,22 +261,42 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
       {data.issueMode === 'fallback' && <small role="status">本次未使用本地语义模型，已按会议证据归组。</small>}
       <IssueReview data={data} Rows={Rows} />
       {!!data.profiles?.length && (
-        <details>
+        <details {...target('roles')}>
           <summary>主体与角色变化（{data.profiles.length}）</summary>
           {data.profiles.map((p) => (
             <RoleHistory key={p.id} profile={p} />
           ))}
         </details>
       )}
-      {data.items.map((line) => (
-        <Card key={line.lineId} line={line} view={view} />
-      ))}
+    </>
+  );
+  const unassigned = (
+    <>
       {!!data.unassigned.length && (
-        <details>
+        <details {...target('unassigned')}>
           <summary>全部未归线证据（{data.unassigned.length}）</summary>
           <Rows facts={data.unassigned} />
         </details>
       )}
+    </>
+  );
+  return (
+    <>
+      <p className="sl-totals">
+        {data.total} 条故事线 · {data.totals.assigned} / {data.totals.sources} 条证据已归线 · {data.totals.actions}{' '}
+        项承诺
+      </p>
+      {data.availability&&<small>{(['signals','subjects','growth'] as const).map(k=>({signals:'会议信号',subjects:'主体发现',growth:'故事线生长'}[k]+' '+{enabled:'已开启',disabled:'未开启',unknown:'未知'}[data.availability![k]])).join(' · ')}</small>}
+      {nav ? (
+        <div className="exec-layout">
+          {nav}
+          <div className="exec-content">
+            {cards}
+            {additional}
+            {unassigned}
+          </div>
+        </div>
+      ) : <>{additional}{cards}{unassigned}</>}
     </>
   );
 }
@@ -321,38 +347,18 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
     setParams(next);
   };
   const current = result?.request === request ? result : undefined;
+  const knowledge = view === 'knowledge';
+  const reload = () => { setResult(undefined); setRetry(n => n + 1); };
   return (
-    <div className="sl-board">
-      <header>
-        <h2>{view === 'meeting' ? '故事线 · 执行跟踪' : '执行跟踪'}</h2>
-        {view === 'meeting' && <Link to={'?' + previous}>原始议题</Link>}
-      </header>
-      <div className="sl-tools">
-        <label>
-          从 <input type="date" value={since} onChange={(e) => change('since', e.target.value)} /> 看变化
-        </label>
-        <select aria-label="来源" value={source ?? ''} onChange={(e) => change('source', e.target.value)}>
-          <option value="">全部可见来源</option>
-          <option value="meeting">仅会议</option>
-          <option value="meeting_question">会议问题</option>
-          <option value="meeting_signal">会议信号</option>
-          <option value="document">文档</option>
-          <option value="discussion">讨论</option>
-        </select>
-      </div>
+    <div className={knowledge ? 'kb-fill sl-board exec-board' : 'sl-board'}>
+      <ExecutionTools knowledge={knowledge} previous={previous} since={since} source={source}
+        page={page} total={current?.data?.total} change={change} reload={reload} />
       {!workspaceId ? (
         <p>请选择工作区</p>
       ) : current?.failed ? (
         <p role="alert">
           执行跟踪读取失败。
-          <button
-            onClick={() => {
-              setResult(undefined);
-              setRetry((n) => n + 1);
-            }}
-          >
-            重试
-          </button>
+          <button onClick={reload}>重试</button>
         </p>
       ) : current?.data ? (
         <>
@@ -367,14 +373,14 @@ export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string
             </div>
           )}
           {!!current.data.choices?.length&&<p role="status">旧链接对应多条故事线，请重选。{current.data.choices.map(c=><button key={c.lineId} onClick={()=>change('line',c.lineId)}>{c.label}</button>)}</p>}
-          <button onClick={()=>{setResult(undefined);setRetry(n=>n+1)}}>重新读取故事线</button>
+          {!knowledge && <button onClick={reload}>重新读取故事线</button>}
           <BoardContent data={current.data} view={view} />
-          <footer>
+          {!knowledge && <footer>
             {page > 0 && <button onClick={() => change('boardPage', String(page - 1))}>上一页</button>}
             {(page + 1) * 20 < current.data.total && (
               <button onClick={() => change('boardPage', String(page + 1))}>下一页</button>
             )}
-          </footer>
+          </footer>}
         </>
       ) : (
         <p role="status">正在读取故事线…</p>
