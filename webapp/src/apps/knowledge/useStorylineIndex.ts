@@ -33,7 +33,7 @@ export function useStorylineIndex(context: StoryContext, query: string, selected
         const cards = offset && previous ? previous.cards : [];
         const seen = new Set(cards.map(c => c.key));
         return {
-          lens: data.lens, counts: data.counts, outside: offset ? previous?.outside : data.outside,
+          lens: data.lens, counts: data.counts, basisCounts: data.basisCounts, outside: offset ? previous?.outside : data.outside,
           first, resolvedKey: data.resolvedKey, choices: data.choices,
           cards: [...cards, ...items.filter(item => !seen.has(item.key))],
           total,

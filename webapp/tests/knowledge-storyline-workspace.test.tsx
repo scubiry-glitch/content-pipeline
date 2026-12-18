@@ -18,6 +18,7 @@ let back: () => void;
 let narrow = false;
 let workspaceId = 'w';
 let calls: URL[];
+let executionFixture: object | null | undefined;
 const cards = [
   { key: 'a', label: '北区开业', subjectNames: ['北区'], topicLabel: '门店', memberCount: 12 },
   { key: 'b', label: '产品评审', subjectNames: ['工作室'], topicLabel: '设计', memberCount: 5 },
@@ -42,6 +43,7 @@ async function render(path: string) {
             <Route path="storylines" element={<StorylineWorkspace />} />
             <Route path="storylines/:id" element={<StorylineDeepLinkRedirect />} />
           </Route>
+          <Route path="/ceo/external/library/execution" element={<p>账本</p>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -64,6 +66,7 @@ beforeEach(() => {
   narrow = false;
   workspaceId = 'w';
   calls = [];
+  executionFixture = undefined;
   vi.stubGlobal('window', {
     scrollY: 376, scrollTo: vi.fn(),
     matchMedia: () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} }),
@@ -89,6 +92,12 @@ beforeEach(() => {
       } });
     }
     const card = cards.find((c) => request.pathname.includes('/storylines/' + c.key));
+    if (request.pathname.endsWith('/execution') && executionFixture !== undefined)
+      return Response.json({ data: { line: executionFixture } });
+    if (request.pathname.endsWith('/execution')) return Response.json({ data: { line: {
+      ...card, lineId: 'id-' + card?.key, current: [{id:'d', kind:'decision', text:'本条执行'}],
+      attention: [], changes: [], issues: [], meetingCount: 2, sourceCount: 1,
+    } } });
     return Response.json({ data: { ...card, members: [member], origins: [], goal: { text: '产品交付' }, analysis: [] } });
   });
 });
@@ -198,7 +207,9 @@ it('切换分析、泳道和证据使用同一条线，刷新或后退时显示�
   expect(view('脉络').props['aria-pressed']).toBe(true);
   await act(async () => view('分析').props.onClick());
   expect(url.searchParams.get('tab')).toBe('analysis');
-  await act(async () => view('泳道').props.onClick());
+  await act(async () => view('脉络').props.onClick());
+  const lane = () => button('泳道分析');
+  await act(async () => lane().props.onClick());
   expect(url.searchParams.get('view')).toBe('lanes');
   expect(url.searchParams.get('line')).toBe('b');
   expect(area('泳道维度')).toBe(1);
@@ -206,7 +217,7 @@ it('切换分析、泳道和证据使用同一条线，刷新或后退时显示�
   expect(url.searchParams.get('tab')).toBe('evidence');
   expect(url.searchParams.has('view')).toBe(false);
   await act(async () => back());
-  expect(view('泳道').props['aria-pressed']).toBe(true);
+  expect(lane().props['aria-pressed']).toBe(true);
   expect(calls.filter((u) => u.pathname.endsWith('/storylines/b/detail'))).toHaveLength(1);
 });
 
@@ -394,17 +405,31 @@ it('页内导航独立于目录，收起目录后仍可带着当前线进入执�
   await render('/kb/storylines?scopeId=p&line=b&tab=analysis&lens=discovery&basis=change');
   await act(async () => button('收起故事线索引').props.onClick());
   const nav = root.root.findByProps({ 'aria-label': '故事线页内导航' });
-  const [directory, focus, board] = nav.findAllByType('a');
+  expect(nav.findAllByType('a')).toHaveLength(2);
+  const [directory, focus] = nav.findAllByType('a');
   expect(directory.props['aria-current']).toBe('page');
   const focusQuery = new URL(focus.props.href, 'http://local').searchParams;
   expect(focusQuery.get('view')).toBe('focus');
   expect(focusQuery.get('scopeId')).toBe('p');
   expect(focusQuery.has('line')).toBe(false);
-  const boardQuery = new URL(board.props.href, 'http://local').searchParams;
-  expect(Object.fromEntries(boardQuery)).toMatchObject({
-    view: 'execution', scopeId: 'p', line: 'b', lens: 'discovery', basis: 'change',
-  });
-  expect(boardQuery.has('tab')).toBe(false);
+  const tabs = button('故事线视图').findAllByType('button');
+  expect(tabs.map(t => t.children[0])).toEqual(['脉络', '执行跟踪', '分析', '证据 1']);
+  await act(async () => tabs[1].props.onClick());
+  expect(url.searchParams.get('tab')).toBe('execution');
+  const req = calls.find(u => u.pathname.endsWith('/storylines/b/execution'))!;
+  expect(req.searchParams.get('scopeId')).toBe('p');
+  expect(calls.some(u => u.pathname.endsWith('/board'))).toBe(false);
+});
+
+it('旧执行地址指向该线的执行页，切线保留页签且清除旧引用', async () => {
+  await render('/kb/storylines?view=execution&line=b&issue=old&scopeId=p');
+  expect(url.searchParams.get('tab')).toBe('execution');
+  expect(url.searchParams.has('view')).toBe(false);
+  await act(async () => entries().find(n => n.props['data-story-key'] === 'a')!.props.onClick());
+  expect(url.searchParams.get('line')).toBe('a');
+  expect(url.searchParams.get('tab')).toBe('execution');
+  expect(url.searchParams.has('issue')).toBe(false);
+  expect(result()).toContain('本条执行');
 });
 
 it('从跨会重点返回目录保留范围与发现筛选，去掉重点页的定位参数', async () => {
@@ -425,4 +450,22 @@ it('带搜索的旧重点链接按实际内容高亮目录，窄屏打开详情�
   const [directory, focus] = nav.findAllByType('a');
   expect(directory.props['aria-current']).toBe('page');
   expect(focus.props.href).toBe('/kb/storylines?view=focus');
+});
+
+it('旧全局执行链接保留范围、日期和分页，转到执行账本', async () => {
+  await render('/kb/storylines?view=execution&scopeId=p&since=2026-12-01&boardPage=2');
+  expect(url.pathname).toBe('/ceo/external/library/execution');
+  expect(Object.fromEntries(url.searchParams)).toEqual({ scopeId: 'p', since: '2026-12-01', boardPage: '2' });
+});
+
+it('空记录与不匹配的响应明确区分，重试后只展示当前线', async () => {
+  executionFixture = { key: 'a', label: '意外的其他线' };
+  await render('/kb/storylines?line=b&tab=execution&scopeId=p&since=2026-12-01&version=v&ledger=l');
+  expect(result()).toContain('本线执行记录读取失败');
+  expect(result()).not.toContain('意外的其他线');
+  const cross = links().find(u => u.pathname === '/ceo/external/library/execution')!;
+  expect(Object.fromEntries(cross.searchParams)).toEqual({ scopeId: 'p', since: '2026-12-01' });
+  executionFixture = null;
+  await act(async () => root.root.findAllByType('button').find(b => b.children[0] === '重试')!.props.onClick());
+  expect(result()).toContain('本线暂无可见执行记录');
 });

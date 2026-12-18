@@ -20,6 +20,7 @@ import {
   loadCeoWorldShell,
 } from './preload';
 
+const ExecutionLedger = lazy(() => import('./external/ExecutionLedger'));
 const CeoWorldShell = lazy(loadCeoWorldShell);
 const CeoExternalMeetingsPane = lazy(loadCeoExternalMeetings);
 const CeoExternalLibraryPane = lazy(loadCeoExternalLibrary);
@@ -43,6 +44,7 @@ export const ceoRoutes = (
     <Route index element={<Navigate to="internal/ceo" replace />} />
     <Route path="external" element={<Navigate to="meetings" replace />} />
     <Route path="external/meetings" element={<CeoExternalMeetingsPane />} />
+    <Route path="external/library/execution" element={<ExecutionLedger />} />
     <Route path="external/library" element={<CeoExternalLibraryPane />} />
     <Route path="internal" element={<Navigate to="ceo" replace />} />
     <Route path="internal/ceo" element={<CEOHomePane />} />

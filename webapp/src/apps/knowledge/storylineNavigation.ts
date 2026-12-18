@@ -1,6 +1,12 @@
 export function boardLink(view: 'meeting' | 'knowledge', params: URLSearchParams, key?: string | null) {
   const q = new URLSearchParams(params);
   if (key) q.set('line', key);
+  if (view === 'knowledge' && key && q.get('source') !== 'meeting') {
+    q.delete('view');
+    q.delete('boardPage');
+    q.set('tab', 'execution');
+    return '/kb/storylines?' + q;
+  }
   q.set('view', 'execution');
   if (view === 'meeting') q.set('tab', 'topics');
   else q.delete('tab');
@@ -28,6 +34,5 @@ export function storylineSections(params: URLSearchParams) {
   return [
     { key: 'directory', label: '故事线目录', to: directory.size ? base + '?' + directory : base },
     { key: 'focus', label: '跨会重点', to: base + '?' + (active === 'focus' ? params : focus) },
-    { key: 'execution', label: '执行跟踪', to: boardLink('knowledge', active === 'execution' ? params : directory) },
   ];
 }

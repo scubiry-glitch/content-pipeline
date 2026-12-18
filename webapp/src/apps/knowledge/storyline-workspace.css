@@ -302,3 +302,14 @@
   cursor: pointer;
 }
 .kb-related-line a { white-space: nowrap; }
+
+.kb-lane-switch { display: flex; justify-content: flex-end; margin: -6px 0 6px; }
+.kb-story-browser .kb-lane-switch button {
+  font-size: 13px;
+  padding: 6px 4px;
+  background: transparent;
+  border: 0;
+  color: var(--kb-accent);
+  cursor: pointer;
+}
+.kb-lane-switch button:hover { text-decoration: underline; }

@@ -179,3 +179,14 @@
   .exec-board .exec-pages button { width: 36px; }
   .exec-board summary { padding-block: 6px; }
 }
+
+.kb-studio.ceo-execution-ledger { min-height: 0; }
+.ceo-execution-ledger .kb-content { min-width: 0; box-sizing: border-box; }
+.ceo-execution-ledger .kb-content > a { color: var(--kb-accent); font-size: 13px; }
+.ceo-execution-ledger .exec-board { padding-inline: 0; }
+.kb-content .kb-line-execution { padding: 0; margin: 0; }
+.kb-line-execution > .sl-tools { flex-wrap: wrap; gap: 10px; }
+.kb-line-execution .sl-tools input { border-color: var(--kb-line); }
+.kb-line-execution .sl-tools a { color: var(--kb-accent); text-decoration: none; }
+.kb-line-execution .sl-tools a:hover { text-decoration: underline; }
+.kb-line-execution > article { padding: 0; border: 0; margin-top: 14px; }

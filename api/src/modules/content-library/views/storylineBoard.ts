@@ -42,6 +42,7 @@ export function buildBoard(
   signalDecisions?: ReadonlyMap<string, string>,
   matcher?: import('../storylines/issueGrouping.js').IssueMatcher,
   edges?: BusinessEdge[],
+  includeUnassigned = true,
 ) {
   // 消歧字段只供内部使用，不进入证据和版本摘要。
   const hints = new Map(raw.map((f) => [idOf(f), f]));
@@ -126,7 +127,7 @@ export function buildBoard(
         (b.lastChange ?? '').localeCompare(a.lastChange ?? '') ||
         a.lineId.localeCompare(b.lineId),
     );
-  const unassigned = [...byId]
+  const unassigned = !includeUnassigned ? [] : [...byId]
     .filter(([key]) => !assigned.has(key))
     .map(([, fact]) => fact)
     .sort((a, b) => idOf(a).localeCompare(idOf(b)));
@@ -168,7 +169,7 @@ export async function readBoard(
   db: StorylineQueryClient,
   ws: string,
   p: KnowledgeProjection,
-  q: { scopeId?: string; since?: string; limit: number; offset: number; first?: string; source?: string },
+  q: { scopeId?: string; since?: string; limit: number; offset: number; first?: string; source?: string; singleLine?: boolean },
   modelRoot = storylineIssueModel(),
 ) {
   const { readStorylineLedger, readIssueLinks, readBusinessRelations } = await import(
@@ -271,6 +272,7 @@ export async function readBoard(
     p.signalDecisions,
     p.growth ? matchIssues(raw, hints) : undefined,
     edges,
+    !q.singleLine,
   );
   const resolution = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;
   const first = board.items.findIndex((i) => i.key === resolution?.line?.key);
@@ -279,6 +281,9 @@ export async function readBoard(
   );
   if (first > 0) board.items.unshift(...board.items.splice(first, 1));
   const total = board.items.length;
+  const included = q.singleLine
+    ? new Set(board.items.flatMap(item => item.issues.flatMap(issue => issue.facts.flatMap(f => f.sources.map(idOf)))))
+    : null;
   const meetings = new Set(raw.flatMap((f) => f.meetingId ?? []));
   const profiles = (p.profiles ?? []).flatMap((profile) => {
     const history = profile.history.filter((h) => meetings.has(h.meetingId));
@@ -296,8 +301,24 @@ export async function readBoard(
       items: board.items.slice(q.offset, q.offset + q.limit),
     },
     meta: p.meta(
-      p.nodes.filter((n) => sources.has(sourceKey(n))),
-      visibleLedger.map((f) => ({ updated_at: f.updated })),
+      p.nodes.filter(n => included ? included.has(sources.get(sourceKey(n)) ?? '') : sources.has(sourceKey(n))),
+      visibleLedger.filter(f => !included || included.has(idOf(f))).map(f => ({ updated_at: f.updated })),
     ),
   };
+}
+
+export async function readLineExecution(
+  db: StorylineQueryClient,
+  ws: string,
+  p: KnowledgeProjection,
+  ref: string,
+  q: { scopeId?: string; source?: string; since?: string },
+) {
+  const { line, choices } = resolveLine(ws, p.lines, ref, p.aliases);
+  if (!line) return choices.length ? { data: { choices }, meta: p.meta([]) } : undefined;
+  // 与总账使用相同的词频、关系上下文和证据版本。只限制要汇总的线，不能提前裁剪证据。
+  const scoped = { ...p, lines: [line] };
+  const board = await readBoard(db, ws, scoped, { ...q, singleLine: true, limit: 1, offset: 0 });
+  const item = board.data.items.find(item => item.key === line.key) ?? null;
+  return { data: { line: item }, meta: board.meta };
 }

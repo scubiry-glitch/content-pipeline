@@ -1,5 +1,5 @@
 import { readFocus } from '../views/storylineFocus.js';
-import { readBoard } from '../views/storylineBoard.js';
+import { readBoard, readLineExecution } from '../views/storylineBoard.js';
 import { resolveLine } from '../storylines/identity.js';
 import { applyOwnershipReview, ownershipReview } from '../storylines/ownershipReview.js';
 import { registerInfographic } from './infographic.js';
@@ -142,6 +142,10 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     const keys = new Set(data.items.map(l => l.key));
     return { data: { ...data, resolvedKey: found?.line?.key, choices: found?.choices?.map(key => ({ key, label: p.lines.find(l => l.key === key)?.label })) }, meta: p.meta(p.lines.filter(l => keys.has(l.key)).flatMap(l => l.members)) };
   });
+  register('/storylines/:id/execution', common.extend({
+    since: z.string().datetime({ offset: true }).optional(),
+    meetingOnly: z.literal('true').optional(),
+  }), (p, q, req, db, ws) => readLineExecution(db, ws, p, idOf(req), q));
   register('/storylines/:id/detail', common, (p, q, req, db, ws) => {
     const { line, choices } = resolveLine(ws, p.lines, idOf(req), p.aliases);
     if (choices?.length) return { data: { choices }, meta: p.meta([]) };

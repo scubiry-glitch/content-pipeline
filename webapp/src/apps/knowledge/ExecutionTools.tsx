@@ -40,7 +40,7 @@ export function ExecutionTools({ knowledge, previous, since, source, page, total
   const pages = Math.max(page + 1, Math.ceil((total ?? 0) / 20));
   return (
     <header>
-      <h2 tabIndex={-1}>执行跟踪</h2>
+      <h2 tabIndex={-1}>跨线跟进</h2>
       <div className="exec-toolbar">
         {filters}
         <button type="button" aria-label="重新读取故事线" title="刷新" onClick={reload} disabled={total == null}>

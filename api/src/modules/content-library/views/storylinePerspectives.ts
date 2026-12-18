@@ -135,6 +135,9 @@ export async function readPerspectives(
     discovery: buckets.discovery.length,
     leads: buckets.leads.length,
   };
+  // 先按当前可见范围计数，再筛选、分页，两个分项互斥。
+  const changes = buckets.discovery.filter(row => row.perspective.quality === 'change').length;
+  const basisCounts = { change: changes, recurring: counts.discovery - changes };
   const found = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;
   const selected = all.find((c) => c.key === found?.line?.key);
   const lens =
@@ -170,6 +173,7 @@ export async function readPerspectives(
       offset: q.offset,
       lens,
       counts,
+      basisCounts,
       outside,
       resolvedKey: found?.line?.key,
       choices: found?.choices?.map((key) => ({ key, label: byKey.get(key)?.label })),

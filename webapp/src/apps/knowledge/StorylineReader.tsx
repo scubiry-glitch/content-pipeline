@@ -1,3 +1,4 @@
+import { LineExecution } from './LineExecution';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 // 每次选择故事线都单独挂载，避免上一次的异步分析或因果边出现在新故事线下。
 import { useEffect, useMemo, useState } from 'react';
@@ -57,12 +58,15 @@ export function StorylineReader({ card, context, onSelect }: Props) {
   });
   const laneMode = params.get('view') === 'lanes';
   const detailTab = params.get('tab');
-  const tab = laneMode ? 'lanes' : detailTab === 'analysis' || detailTab === 'evidence' ? detailTab : 'spine';
+  const tab = laneMode ? 'spine' : detailTab === 'execution' || detailTab === 'analysis' || detailTab === 'evidence' ? detailTab : 'spine';
   const setTab = (next: string) => {
     const updated = new URLSearchParams(params);
     if (next === 'lanes') updated.set('view', 'lanes');
     else updated.delete('view');
-    if (next === 'analysis' || next === 'evidence') updated.set('tab', next);
+    if (next !== 'execution') {
+      for (const field of ['issue', 'version', 'ledger']) updated.delete(field);
+    }
+    if (next === 'execution' || next === 'analysis' || next === 'evidence') updated.set('tab', next);
     else updated.delete('tab');
     setParams(updated);
   };
@@ -166,23 +170,28 @@ export function StorylineReader({ card, context, onSelect }: Props) {
       </header>
       <div role="group" aria-label="故事线视图" className="kb-story-views">
         {[
-          ['spine', '脉络'], ['analysis', '分析'],
-          ['evidence', members ? `证据 ${shown.length}` : '证据'], ['lanes', '泳道分析'],
+          ['spine', '脉络'], ['execution', '执行跟踪'], ['analysis', '分析'],
+          ['evidence', members ? `证据 ${shown.length}` : '证据'],
         ].map(([key, label]) => (
           <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}>
             {label}
           </button>
         ))}
       </div>
-      {(failed || degraded) && (
+      {tab === 'execution' && <LineExecution lineKey={card.key} context={context} onSelect={onSelect} />}
+      {tab !== 'execution' && (failed || degraded) && (
         <div className="kb-story-message" role="alert">
           {failed ? '故事线详情加载失败。' : '部分分析或关联数据未能加载。'}
           <button type="button" onClick={() => refresh((v) => v + 1)}>重试</button>
         </div>
       )}
-      {!failed && !members && <ContentSkeleton variant="detail" rows={6} label="正在加载故事线详情…" showBar />}
-      {members && (
+      {tab !== 'execution' && !failed && !members && <ContentSkeleton variant="detail" rows={6} label="正在加载故事线详情…" showBar />}
+      {tab !== 'execution' && members && (
         <div className="kb-story-panel">
+          {tab === 'spine' && <div className="kb-lane-switch">
+            <button type="button" aria-label="泳道分析" aria-pressed={laneMode}
+              onClick={() => setTab(laneMode ? 'spine' : 'lanes')}>{laneMode ? '返回时间线' : '泳道分析'}</button>
+          </div>}
           {laneMode ? (
             <>
               <LaneDimensionSwitch value={laneBy} onChange={(next) => {

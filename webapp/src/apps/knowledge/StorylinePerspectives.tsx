@@ -29,9 +29,10 @@ const rel: Record<string, string> = {
   rejected_at: '否决备选',
   abstracted_from: '提炼判断',
 };
-export function StorylinePicker({ lens, basis, counts }: {
+export function StorylinePicker({ lens, basis, counts, basisCounts }: {
   lens: Lens;
   basis?: Basis;
+  basisCounts?: Record<Basis, number>;
   counts: Record<Lens, number>;
 }) {
   const [params, setParams] = useSearchParams();
@@ -55,11 +56,10 @@ export function StorylinePicker({ lens, basis, counts }: {
       <strong aria-hidden="true">{current === 'index' ? '故事线' : choices.find(([key]) => key === current)?.[1]}</strong>
       <ChevronDown size={16} aria-hidden="true" />
       <select aria-label="故事线视角" value={current} onChange={(e) => choose(e.target.value)}>
-        {choices.map(([key, label]) => (
-          <option key={key} value={key}>
-            {key === 'change' || key === 'recurring' ? label : `${label} · ${counts[key]} 条`}
-          </option>
-        ))}
+        {choices.map(([key, label]) => {
+          const count = key === 'change' || key === 'recurring' ? basisCounts?.[key] : counts[key];
+          return <option key={key} value={key}>{count == null ? label : `${label} · ${count} 条`}</option>;
+        })}
       </select>
     </label>
   );

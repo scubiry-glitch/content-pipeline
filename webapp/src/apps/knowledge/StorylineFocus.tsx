@@ -229,7 +229,7 @@ export function StorylineFocus({ scopeId, view, fallback }: View) {
           )}
         </span>
       </header>
-      <p className="sf-intro">优先展示有明确进展的事项和至少三场会议持续讨论的重点。同场副本只计一次。</p>
+      <p className="sf-intro">只看会议证据，含未归线事项。优先展示有跨会进展，或至少三场独立会议持续讨论且仍有决议、承诺或问题的事项。</p>
       {entries ? (
         <Result key={request} items={entries} />
       ) : read?.error ? (

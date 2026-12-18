@@ -17,6 +17,7 @@ export type Perspective = {
 };
 export type LensInfo = {
   lens?: Lens;
+  basisCounts?: Record<Basis, number>;
   counts?: Record<Lens,number>;
   outside?: Card;
 };

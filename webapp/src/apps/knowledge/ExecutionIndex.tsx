@@ -51,11 +51,13 @@ function ExecutionIndex({ data, decisions, critical, targets, id }: {
   if (data.unassigned.length) extras.push({ key: 'unassigned', title: '全部未归线证据', count: data.unassigned.length });
   const entries = [...items, ...extras];
   const selected = entries.find(entry => entry.key === active) ?? items[0];
+  const scrollPane = () => navRef.current?.closest<HTMLElement>('.ceo-world-content');
+  const scrollY = () => scrollPane()?.scrollTop ?? window.scrollY;
   function top() {
     jumpY.current = null;
     setActive('');
     navRef.current?.closest('.exec-board')?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    (scrollPane() ?? window).scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function jump(key: string) {
@@ -67,7 +69,7 @@ function ExecutionIndex({ data, decisions, critical, targets, id }: {
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: 'start', behavior: 'instant' });
     // 靠近页尾时无法顶对齐，保留点击项直到用户再次滚动。
-    if (typeof window !== 'undefined') jumpY.current = window.scrollY;
+    if (typeof window !== 'undefined') jumpY.current = scrollY();
   }
 
   useEffect(() => {
@@ -75,7 +77,7 @@ function ExecutionIndex({ data, decisions, critical, targets, id }: {
     let frame = 0;
     function sync() {
       frame = 0;
-      if (window.scrollY === jumpY.current) return;
+      if (scrollY() === jumpY.current) return;
       jumpY.current = null;
       const top = mobile ? 140 : 100;
       let last: string | undefined;
@@ -87,9 +89,10 @@ function ExecutionIndex({ data, decisions, critical, targets, id }: {
       setActive(last ?? '');
     }
     const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(sync); };
-    window.addEventListener('scroll', onScroll, { passive: true });
+    const host = scrollPane() ?? window;
+    host.addEventListener('scroll', onScroll, { passive: true });
     return () => {
-      window.removeEventListener('scroll', onScroll);
+      host.removeEventListener('scroll', onScroll);
       if (frame) window.cancelAnimationFrame(frame);
     };
   }, [targets, mobile]);

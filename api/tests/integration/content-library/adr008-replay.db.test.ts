@@ -249,6 +249,14 @@ it.each(['cold', 'warm'])(
     }
     expect(new Set(keys.values()).size).toBe(20);
     expect(last.total).toBe(count + 20);
+    const line = last.items.find((item: any) => item.lineId === keys.get(0));
+    for (const ref of [line.key, line.lineId]) {
+      const one = await app.inject('/api/v1/knowledge/storylines/' + encodeURIComponent(ref) + '/execution');
+      expect(one.statusCode).toBe(200);
+      expect(one.headers['cache-control']).toBe('no-store');
+      expect(one.json().data).toEqual({ line });
+    }
+    expect((await app.inject('/api/v1/knowledge/storylines/missing/execution')).statusCode).toBe(404);
     expect(last.totals.assigned - initial.totals.assigned).toBe(100);
     const profiles = last.profiles.filter((s: any) => s.name !== '松泉社');
     expect(profiles.map((s: any) => s.name).sort()).toEqual(['远山集团', '青屿集团'].sort());
@@ -1198,6 +1206,8 @@ it('G9 · 同一条线既可长期聚焦也能再次发现；保留未归档的�
   const index = await read();
   expect(index).toMatchObject({ lens: 'index', counts: { index: 1, discovery: 2, leads: 1 } });
   const change = await read('&lens=discovery&limit=1');
+  expect(change.basisCounts).toEqual({ change: 1, recurring: 1 });
+  expect((await read('&lens=discovery&basis=change')).basisCounts).toEqual(change.basisCounts);
   expect((await read('&lens=discovery&basis=recurring')).items.map((x: any) => x.key)).toEqual([
     initial.items[0].key,
   ]);

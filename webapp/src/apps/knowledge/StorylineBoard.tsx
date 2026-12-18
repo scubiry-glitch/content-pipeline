@@ -119,7 +119,8 @@ export function Rows({ facts }: { facts: Evidence[] }) {
     </ul>
   );
 }
-function Card({ line, view, anchor }: {
+export function Card({ line, view, anchor, embedded }: {
+  embedded?: boolean;
   line: Line;
   view: View;
   anchor: React.HTMLAttributes<HTMLElement>;
@@ -131,9 +132,9 @@ function Card({ line, view, anchor }: {
     const q = new URLSearchParams(params);
     for (const key of ['boardPage', 'ledger', 'version']) q.delete(key);
     q.set('issue', id);
-    return boardLink(view, q, line.lineId);
+    return boardLink(view, q, embedded ? line.key : line.lineId);
   }
-  const requested = params.get('line') === line.lineId && params.get('version');
+  const requested = targeted && params.get('version');
   const ledger = requested && params.get('ledger');
   const referenced = ledger
     ? line.issues.flatMap((i) => i.facts.flatMap((f) => f.sources)).filter((f) => f.kind + ':' + f.id === ledger)
@@ -159,7 +160,7 @@ function Card({ line, view, anchor }: {
   return (
     <article {...anchor}>
       <header>
-        <h3>{line.label}</h3>
+        {!embedded && <h3>{line.label}</h3>}
         <small>
           {line.meetingCount} 场会议 · {line.sourceCount} 条证据 {line.stalled ? ' · 停滞' : ''}
         </small>
@@ -193,15 +194,16 @@ function Card({ line, view, anchor }: {
       )}
       <DecisionLinks line={line} />
       <IssueGroups issues={line.issues} Rows={Rows} target={issue} issueLink={issueLink} />
-      <footer>
+      {(!embedded || params.has('scopeId')) && <footer>
         {view === 'meeting' && issue && (
           <Link to={boardLink('knowledge', params, line.lineId)}>在知识库查看子议题</Link>
         )}
-        <Link to={'/kb/storylines?' + detail}>{meetingOnly?'切换到综合来源查看知识脉络与证据':'知识脉络与证据'}</Link>
+        {!embedded && <Link to={'/kb/storylines?' + detail}>{meetingOnly?'切换到综合来源查看知识脉络与证据':'知识脉络与证据'}</Link>}
+        {!embedded && view === 'knowledge' && !meetingOnly && <Link to={boardLink(view, detail, line.key)}>本线执行跟踪</Link>}
         {view === 'knowledge' && params.has('scopeId') && (
           <Link to={boardLink('meeting', targeted ? params : detail, line.lineId)}>在会议中查看</Link>
         )}
-      </footer>
+      </footer>}
     </article>
   );
 }

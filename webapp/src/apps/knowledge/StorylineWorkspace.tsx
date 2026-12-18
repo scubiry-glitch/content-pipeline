@@ -1,7 +1,6 @@
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { StorylineFocus } from './StorylineFocus';
 import { storylineView } from './storylineNavigation';
-import { StorylineBoard } from './StorylineBoard';
 // 入口状态一律随 URL 走，便于从证据页返回同一条线、同一组筛选。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
@@ -25,7 +24,7 @@ export function StorylineDeepLinkRedirect() {
   const tab = next.get('tab');
   if (tab === 'members' || tab === 'relatedDocs') next.set('tab', 'evidence');
   else if (tab === 'fiveW2H' || tab === 'consensus' || tab === 'factCheck') next.set('tab', 'analysis');
-  else if (tab !== 'analysis' && tab !== 'evidence') next.delete('tab');
+  else if (tab !== 'analysis' && tab !== 'evidence' && tab !== 'execution') next.delete('tab');
   return <Navigate to={next.size ? `/kb/storylines?${next}` : '/kb/storylines'} replace />;
 }
 
@@ -43,7 +42,15 @@ export function StorylineWorkspace() {
   if (!workspaceId) return <p role="status">请选择工作区。</p>;
   const view = storylineView(params);
   if (view === 'focus') return <StorylineFocus view="knowledge" scopeId={scopeId} />;
-  if (view === 'execution') return <StorylineBoard view="knowledge" scopeId={scopeId} />;
+  if (view === 'execution') {
+    const next = new URLSearchParams(params);
+    next.delete('view');
+    if (!next.get('line') || rawSource === 'meeting')
+      return <Navigate replace to={'/ceo/external/library/execution?' + next} />;
+    next.delete('boardPage');
+    next.set('tab', 'execution');
+    return <Navigate replace to={'/kb/storylines?' + next} />;
+  }
   // 工作区或数据范围改变时，旧索引和旧详情不能继续留在页面上。
   return <StorylineBrowser key={JSON.stringify([context, params.get('q')?.trim()])} context={context} />;
 }
@@ -90,14 +97,15 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     const next = new URLSearchParams(params);
     if (!cards?.some((item) => item.key === key)) next.delete('q');
     next.set('line', key);
-    next.delete('tab');
+    if (next.get('tab') !== 'execution') next.delete('tab');
+    for (const field of ['issue', 'ledger', 'version', 'view']) next.delete(field);
     setParams(next);
   };
 
   const clear = (field: 'q' | 'source' | 'line') => {
     const next = new URLSearchParams(params);
     next.delete(field);
-    if (field === 'line') next.delete('tab');
+    if (field === 'line') for (const key of ['tab', 'issue', 'ledger', 'version', 'view']) next.delete(key);
     setParams(next);
   };
 
@@ -151,7 +159,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               <div className="kb-story-index-head">
                 <div className="kb-story-index-title">
                   {page.lens && page.counts ? (
-                    <StorylinePicker lens={page.lens} counts={page.counts} basis={context.basis} />
+                    <StorylinePicker lens={page.lens} counts={page.counts} basisCounts={page.basisCounts} basis={context.basis} />
                   ) : <strong>故事线</strong>}
                   <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (

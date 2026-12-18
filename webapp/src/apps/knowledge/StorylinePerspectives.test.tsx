@@ -39,7 +39,7 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
   const mock = vi.mocked(knowledgeRequest);
   mock.mockImplementation(async (path) => {
     const lens = new URLSearchParams(String(path).split('?')[1]).get('lens') ?? 'index';
-    return { data: { counts: { index: 1, discovery: 1, leads: 0 }, lens, total: 1, items: [card] } } as never;
+    return { data: { counts: { index: 1, discovery: 10, leads: 0 }, basisCounts: { change: 7, recurring: 3 }, lens, total: 1, items: [card] } } as never;
   });
   let tree!: ReturnType<typeof create>;
   await act(async () => {
@@ -77,6 +77,10 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
   expect(picker().findAllByType('option').map(o => o.props.value)).toEqual([
     'index', 'discovery', 'change', 'recurring', 'leads',
   ]);
+  expect(picker().findAllByType('option').slice(2, 4).map(o => o.children.join(''))).toEqual([
+    '跨会变化 · 7 条', '持续讨论 · 3 条',
+  ]);
+  expect(picker().findAllByType('option').at(-1)?.children.join('')).toBe('待核线索 · 0 条');
   expect(await choose('change')).toMatchObject({ lens: 'discovery', basis: 'change' });
   expect(await choose('recurring')).toMatchObject({ lens: 'discovery', basis: 'recurring' });
   const leads = await choose('leads');
