@@ -30,6 +30,14 @@ it('accepts a project alone as the heading without counting a copied heading as 
   expect(originalProject(p.name, body, [p])).toBe('p');
   expect(originalProject(p.name, p.name + '\n\n' + a, [p])).toBeUndefined();
 });
+it('counts only distinct recorded turns, keeping a visible rejection outside the transcript', () => {
+  const transcript = (summary: string, extra = '') =>
+    ['Get达人', '📑 智能总结', summary, '原文', '🟢 说话人1 [00:00:03] ' + a, extra].join('\n\n');
+  const second = '🟣 说话人2 [00:00:12] ' + b;
+  expect(originalProject(title, transcript(b), [p])).toBeUndefined();
+  expect(originalProject(title, transcript('例会', second), [p])).toBe('p');
+  expect(originalProject(title, transcript('不属于北岸防洪。', second), [p])).toBeUndefined();
+});
 it.each([
   ['no heading', '', body],
   ['title only', title, '其他事宜'],

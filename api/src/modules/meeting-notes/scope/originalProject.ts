@@ -1,4 +1,5 @@
 import { buildStage0 } from '../runs/staged/stage0.js';
+import { visibleActivityTurns } from './activityTurns.js';
 import { readCaptured } from './deliveryScopes.js';
 import type { DeliveryScope } from './deliveryGrowth.js';
 import { tokenized } from './projectAgenda.js';
@@ -35,13 +36,14 @@ export function originalProject(title: string, content: string, scopes: Scope[])
     scopes.some((s) => s !== project && (s.parentId === project.id || norm(s.name).includes(name)))
   )
     return;
-  const text = content.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
-  if (!norm(text).includes(name)) return;
+  const text = norm(content.replace(/<!--[\s\S]*?(?:-->|$)/g, ' '));
+  if (!text.includes(name)) return;
+  // A visible rejection still counts outside the recorded speech.
+  if (text.split(/[。!?;\n]/).some((part) => part.includes(name) && vetoProject.test(part))) return;
   const witnesses = new Map<string, number>();
-  for (const turn of buildStage0({ content: text }).turns) {
+  for (const turn of visibleActivityTurns(content, buildStage0({ content }).turns)) {
     for (const part of norm(turn.text).split(/[。!?;\n]/)) {
       if (!part.includes(name)) continue;
-      if (vetoProject.test(part)) return;
       if (
         (heading !== name && part.includes(heading)) ||
         !eligibleSubject(name, part, part) ||
