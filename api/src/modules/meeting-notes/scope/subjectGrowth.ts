@@ -1,4 +1,4 @@
-import { visibleFields } from './visibility.js';
+import { visibleExtractionNames, visibleFields } from './visibility.js';
 import { storylineEvidence } from './storylineEvidence.js';
 import { createHash } from 'node:crypto';
 import type { SuggestDb } from './suggestRepository.js';
@@ -188,7 +188,7 @@ export async function readGrowthInputs(
   const source = await db.query(
     `SELECT v.id::text AS id,v.title,v.meeting_date::text AS date,
    to_char(a.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ingested_at,left(a.content,16384) AS text,
-   coalesce(x.names,'[]'::jsonb) AS names, ($2::uuid IS NULL OR EXISTS (
+   ${visibleExtractionNames} AS names, ($2::uuid IS NULL OR EXISTS (
     SELECT 1 FROM mn_scope_members ms JOIN mn_scopes s ON s.id=ms.scope_id
     WHERE s.workspace_id=$1 AND s.id=$2 AND ms.meeting_id::text=v.id)) AS in_scope
    FROM v_mn_meeting v JOIN assets a ON a.id=v.id AND a.workspace_id=v.workspace_id

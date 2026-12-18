@@ -17,3 +17,16 @@ export const visibleSuggestion = `${visibleMeeting('g.meeting_id', 'g.workspace_
 export function visibleFields(text: string) {
   return text.replace(/<!--[\s\S]*?(?:-->|$)/gu, '\n');
 }
+
+// Legacy batches were fingerprinted before comment removal. Keep that hash,
+// but recheck each literal against the exact preview the extractor received.
+// Aliases v (meeting), a (asset) and x (extraction) are bound by the caller.
+export const visibleExtractionNames = `(
+  SELECT coalesce(jsonb_agg(item ORDER BY ordinal), '[]'::jsonb)
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.names)='array' THEN x.names ELSE '[]'::jsonb END)
+       WITH ORDINALITY AS extracted(item,ordinal)
+  WHERE jsonb_typeof(item->'name')='string'
+    AND (item->>'name') !~ '[[:cntrl:]]'
+    AND position((item->>'name') in regexp_replace(
+      concat_ws(chr(10),v.title,left(a.content,1600)), '<!--.*?(-->|$)', chr(10), 'gs'))>0
+)`;

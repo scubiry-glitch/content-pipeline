@@ -18,7 +18,7 @@ const M2 = '22222222-2222-4222-8222-222222222222';
 function harness(opts: { pending: { id: string; sample: string }[]; groups?: unknown[] }) {
   const queue = [...opts.pending];
   const db = {
-    query: vi.fn(async (sql: string) => {
+    query: vi.fn(async (sql: string, _params?: unknown[]) => {
       if (/pg_advisory_xact_lock/.test(sql)) return { rows: [] };
       if (/count\(\*\)::int AS n/.test(sql)) return { rows: [{ n: 0 }] };
       if (/WITH texts AS/.test(sql)) {
@@ -36,7 +36,9 @@ function harness(opts: { pending: { id: string; sample: string }[]; groups?: unk
 }
 
 describe('refreshCandidates', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
   it('返回本次抽取的会议数与聚合出的待审候选数', async () => {
     registry.ensureEntry.mockResolvedValue({ id: 'e1' });
@@ -51,6 +53,20 @@ describe('refreshCandidates', () => {
     expect(sql.find(q => q.includes('SET names'))).toMatch(/recordedAt.*statement_timestamp/s);
     expect(sql.find(q => q.includes('WITH signals'))).toContain('x.fingerprint=md5(');
     expect(registry.ensureEntry).toHaveBeenCalledWith(h.db, WS, expect.objectContaining({ name: '新项目', role: 'project' }), ['candidate']);
+  });
+
+  it('模型输入和名称校验只看可见内容，注释前后的片段不拼接', async () => {
+    const h = harness({ pending: [{
+      id: M1, sample: '明海集团\n新<!--仅内部-->项目。<!--尾注集团',
+    }] });
+    h.llm.completeWithSystem.mockResolvedValueOnce(JSON.stringify({
+      names: ['明海集团', '新项目', '尾注集团'].map(name => ({ name, kind: 'client' })),
+    }));
+    await refreshCandidates(WS, { llm: h.llm } as never, h.tx as never);
+    expect(h.llm.completeWithSystem).toHaveBeenCalledWith(expect.any(String), '明海集团\n新\n项目。\n', expect.anything());
+    const saved = h.db.query.mock.calls.find(([sql]) => sql.includes('SET names'))![1]!;
+    expect(JSON.parse(String(saved[3]))).toEqual([{ name: '明海集团', kind: 'client' }]);
+    expect(h.db.query.mock.calls.find(([sql]) => sql.includes('WITH signals'))![0]).toContain('<!--');
   });
 
   it('没有待抽取的会议时不调模型，只重新聚合', async () => {

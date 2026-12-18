@@ -14,6 +14,7 @@ import { classifyIntake, registerFailedIntake } from '../../../src/modules/meeti
 import { enqueueScopeFeedback, registerScopeFeedback, runScopeSuggestAll } from '../../../src/modules/meeting-notes/scope/suggestTriggers.js';
 import { ScopeService } from '../../../src/modules/meeting-notes/scope/scopeService.js';
 import { acceptScopeSuggestion, rejectScopeSuggestion } from '../../../src/modules/meeting-notes/scope/suggestRepository.js';
+import { readGrowthInputs } from '../../../src/modules/meeting-notes/scope/subjectGrowth.js';
 import { reconcileTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
 
 it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤回', async () => {
@@ -1375,6 +1376,17 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
     expect(await decisionLinks()).toEqual(paired);
     await db.query("UPDATE kernel_registry_entries SET state='rejected' WHERE workspace_id=$1 AND id=$2",[w,organization]);
     expect(await decisionLinks()).toEqual([]);
+    // A valid input hash does not make an old hidden extraction visible.
+    const hiddenSample = randomUUID();
+    await db.query("INSERT INTO assets(id,workspace_id,title,content) VALUES($1,$2,'周会',$3)", [
+      hiddenSample, w, '北<!--甲方\n隐山集团-->岭。明海集团到场。<!--另一条-->继续讨论。<!--尾注集团',
+    ]);
+    await db.query(
+      "INSERT INTO mn_scope_extractions SELECT workspace_id,id::uuid,$3,md5(concat_ws(chr(10),title,left(content,1600))) FROM assets WHERE workspace_id=$1 AND id=$2",
+      [w, hiddenSample, JSON.stringify(['北岭', '隐山集团', '明海集团', '尾注集团'].map(name => ({ kind: 'client', name })))],
+    );
+    const visibleSample = await readGrowthInputs(db, w, null, new Set([hiddenSample]));
+    expect(visibleSample.meetings[0].names).toEqual([{ kind: 'client', name: '明海集团' }]);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

@@ -1,6 +1,6 @@
 import { visibleFamilies } from './visibleFamilies.js';
 import { randomUUID } from 'node:crypto';
-import { visibleAsset, visibleMeeting } from './visibility.js';
+import { visibleAsset, visibleExtractionNames, visibleFields, visibleMeeting } from './visibility.js';
 import { decideScope, ReviewError } from './decision.js';
 import { snapshots } from './reviewRead.js';
 import { excluded, reviewOf } from './review.js';
@@ -66,14 +66,15 @@ export async function refreshCandidates(
     const row = await reserve(ws, tx);
     if (!row) break;
     try {
+      const sample = visibleFields(row.sample);
       const raw = await deps.llm.completeWithSystem(
         '从会议文本中提取有明确名称的项目(project)和机构(client)，仅用原文连续出现的名称，排除人名、地点和主题。输出 JSON {"names":[{"name":"…","kind":"client"}]}。',
-        row.sample,
+        sample,
         { responseFormat: 'json', temperature: 0, maxTokens: 600 },
       );
       const found = names
         .parse(JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')).names)
-        .filter((n) => row.sample.includes(n.name));
+        .filter((n) => !/\p{Cc}/u.test(n.name) && sample.includes(n.name));
       await tx(ws, (db) =>
         db.query(
           `UPDATE mn_scope_extractions SET names=(
@@ -107,7 +108,7 @@ export async function refreshCandidates(
       SELECT n.kind,n.name,x.meeting_id FROM mn_scope_extractions x
       JOIN v_mn_meeting v ON v.workspace_id=x.workspace_id AND v.id=x.meeting_id::text
       JOIN assets a ON a.workspace_id=$1 AND a.id=v.id AND x.fingerprint=md5(concat_ws(chr(10),v.title,left(a.content,1600)))
-      CROSS JOIN LATERAL jsonb_to_recordset(x.names) n(kind text,name text)
+      CROSS JOIN LATERAL jsonb_to_recordset(${visibleExtractionNames}) n(kind text,name text)
       WHERE x.workspace_id=$1
       UNION ALL SELECT 'project', m.line_label,v.id::uuid FROM content_storyline_membership m
       JOIN v_question_ledger q ON q.workspace_id=m.workspace_id AND q.id::text=m.member_id

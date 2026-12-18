@@ -1,4 +1,4 @@
-import { visibleFields } from './visibility.js';
+import { visibleExtractionNames, visibleFields } from './visibility.js';
 import { createHash } from 'node:crypto';
 import type { TypedMeetingSubject } from '../../content-library/index.js';
 import type { BusinessMeeting, BusinessScope } from './businessScope.js';
@@ -83,7 +83,7 @@ export async function readScopeDiscovery(
   const visible = new Map(docs.map((m) => [m.id, m]));
   const claims: SubjectClaim[] = [];
   const { rows } = await db.query(
-    `SELECT a.id,x.names FROM mn_scope_extractions x
+    `SELECT a.id,${visibleExtractionNames} AS names FROM mn_scope_extractions x
    JOIN assets a ON a.workspace_id=$1 AND a.id=x.meeting_id::text
    JOIN v_mn_meeting v ON v.workspace_id=$1 AND v.id=a.id
    WHERE x.workspace_id=$1 AND a.id=ANY($2::text[]) AND x.fingerprint=md5(concat_ws(chr(10),v.title,left(a.content,1600)))

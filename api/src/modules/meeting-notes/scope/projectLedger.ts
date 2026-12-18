@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { resolveWork, workIndex, sourceActions, type WorkInput } from './stageWork.js';
 
-export type ProjectSeed = { workspace: string; meeting: string; key: string; name: string; at: string };
+export type ProjectSeed = { workspace: string; meeting: string; key: string; name: string; at: string | null };
 type Packet = ReturnType<ReturnType<typeof workIndex>>;
 type Entry = Packet['sources'] extends Map<string, infer S> ? S : never;
 type Evidence = { quote: string; claim?: string; person?: string };
@@ -51,7 +51,7 @@ export function projectLedger(input: WorkInput, seeds: ProjectSeed[] = []) {
   );
   const validate = (items: ProjectSeed[]) =>
     items.flatMap((s) => {
-      if (s.workspace !== input.workspace || !s.at || s.name.trim().length < 2 || s.name.length > 100)
+      if (s.workspace !== input.workspace || (s.at !== null && !s.at) || s.name.trim().length < 2 || s.name.length > 100)
         return [];
       const source = byId.get(s.meeting);
       const origin = source?.facts.find((t) => t.fact.key === s.key);
@@ -127,7 +127,7 @@ export function projectLedger(input: WorkInput, seeds: ProjectSeed[] = []) {
     for (const { s, source, origin } of drafts) {
       if (
         !eligible(source) ||
-        (first && !valid(s.at, target.d.when)) ||
+        (first && (!s.at || s.at < source.d.when || !valid(s.at, target.d.when))) ||
         !written(origin.fact) ||
         work.reserved(s.name, 'project')
       )

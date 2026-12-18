@@ -874,16 +874,12 @@ export async function auditBusiness(
     if (methodsOnly === 'project-ledger') {
       const { ledgerStudy } = await import('./meeting-ledger.js');
       const { workEvidence } = await import('../../src/modules/meeting-notes/scope/stageWork.js');
-      const versions = await db.query(
-        `SELECT a.id,to_char(x.attempted_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
-         FROM mn_scope_extractions x JOIN assets a ON a.workspace_id=$1 AND a.id=x.meeting_id::text
-         JOIN v_mn_meeting v ON v.workspace_id=$1 AND v.id=a.id
-         WHERE x.workspace_id=$1 AND a.id=ANY($2::text[])
-           AND x.fingerprint=md5(concat_ws(chr(10),v.title,left(a.content,1600)))`, [ws, ids]);
-      const attempts = new Map<string,string>(versions.rows.map(r => [r.id,r.at]));
+      // A reservation is not an observation. Undated legacy batches remain
+      // usable on backfill only, after readGrowthInputs has rechecked the sample.
+      const { readEvidenceClock } = await import('./meeting-role-evidence.js');
+      const { namesAt } = await readEvidenceClock(db, ws, ids);
       const seeds = sample.flatMap(d => {
-        const at = attempts.get(d.id);
-        if (!at) return [];
+        const at = namesAt.get(d.id) ?? null;
         const names = input.find(m => m.id === d.id)?.names ?? [];
         return names.filter(n => n.kind === 'project' && !banned(n)).flatMap(n =>
           workEvidence(d).filter(f => f.kind !== 'excerpt' && f.quote.includes(n.name)).map(f =>

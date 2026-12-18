@@ -335,3 +335,9 @@ it('holds the current meetings fixed across fictional comparisons', () => {
   expect(f.prompts.join('')).not.toMatch(/private|gold|expected/);
   expect(() => f.score(1, [])).toThrow();
 });
+
+it.each([null, '0', '3'])('未确定在目标入库前完成的抽取只供回标核对 %s', (at) => {
+  const packet = projectLedger({ ...input, catalog: [] }, [{ ...seed, at }]);
+  expect(packet('b', true).request.projects).toHaveLength(0);
+  expect(packet('b', false).request.projects).toHaveLength(1);
+});
