@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { ingestFacts } from '../../../src/modules/content-library/index.js';
+import { captureFactSpans, restoreFactSpans } from '../../../src/modules/meeting-notes/runs/staged/factSpans.js';
+import { readCaptured } from '../../../src/modules/meeting-notes/scope/deliveryScopes.js';
 import { snapshotFactWork } from '../../../src/modules/meeting-notes/runs/staged/stageFactWork.js';
 import { captureOverflow } from '../../../src/modules/meeting-notes/runs/staged/actionOverflow.js';
 import { snapshotActions } from '../../../src/modules/meeting-notes/runs/staged/actionVersion.js';
@@ -826,6 +828,20 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
         })]);
       await db.query("INSERT INTO mn_runs VALUES($1,$2,'meeting',$3,'mn','succeeded',$4,now())",
         [runId,w,meeting,JSON.stringify({ staged:{stage3:{groups:4,failedGroups:0},stage5:{analysis:'written'}} })]);
+      if (!i) {
+        const ctx = { workspace: w, meeting, runId, promptVersion: 'stage3@v14' };
+        const factSpans = captureFactSpans(ctx, quote, [{ object: '展板', anchorTurns: [1], quote }]);
+        const batch = { promptVersion: ctx.promptVersion, factSpans, persisted: { items: { facts: 1 } } };
+        await db.query(`UPDATE mn_runs SET metadata=jsonb_set(metadata,'{staged,stage3}',
+          (metadata#>'{staged,stage3}') || $3::jsonb) WHERE workspace_id=$1 AND id=$2`,
+          [w, runId, JSON.stringify(batch)]);
+        const saved = (await readCaptured(db,w,[meeting],true))[0];
+        const key = { ...saved, runId: saved.runId!, promptVersion: saved.promptVersion! };
+        expect(restoreFactSpans(key, quote, Number(saved.persistedFacts), saved.factSpans))
+          .toEqual([{turn:1,terms:['展板']}]);
+        expect('factSpans' in (await readCaptured(db,w,[meeting]))[0]).toBe(false);
+        expect(await readCaptured(db,randomUUID(),[meeting],true)).toEqual([]);
+      }
       await reconcileTags(db,w);
       expect(await agencyLinks()).toBe(i===0?0:2);
     }

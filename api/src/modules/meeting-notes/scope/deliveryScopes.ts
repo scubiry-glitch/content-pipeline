@@ -31,6 +31,7 @@ type Run = {
   commitments?: string;
   runId?: string;
   work?: unknown;
+  factSpans?: unknown;
   persistedFacts?: string | null;
   promptVersion?: string;
   assigned?: boolean;
@@ -38,7 +39,7 @@ type Run = {
 };
 
 // Never skip a run with no snapshot: a later success must not become first by accident.
-export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Promise<Run[]> {
+export async function readCaptured(db: SuggestDb, ws: string, ids: string[], audit = false): Promise<Run[]> {
   if (!ws || !ids.length) return [];
   return (
     await db.query(
@@ -52,6 +53,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  r.metadata#>>'{staged,stage3,groups}' AS groups,
  r.metadata#>>'{staged,stage15,nodes,commitments}' AS commitments,
  r.metadata->'stageActionVersions' AS "actionVersions", r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
+ ${audit ? `r.metadata#>'{staged,stage3,factSpans}' AS "factSpans",` : ''}
  r.metadata#>>'{staged,stage3,persisted,items,facts}' AS "persistedFacts",
  r.metadata#>>'{staged,stage3,promptVersion}' AS "promptVersion",
  CASE WHEN r.metadata#>>'{staged,stage3,promptVersion}' = ANY($3::text[])

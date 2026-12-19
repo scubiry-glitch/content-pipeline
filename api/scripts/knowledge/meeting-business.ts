@@ -313,7 +313,7 @@ export async function auditBusiness(
     timing = await readEvidenceClock(db, ws, ids, methodsOnly === 'feedback-free');
     const { readIntake, intakeStudy } = await import('./meeting-intake.js');
     const { readCaptured, readDeliveries } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
-    const captured = await readCaptured(db, ws, ids);
+    const captured = await readCaptured(db, ws, ids, methodsOnly === 'feedback-free');
     const { initialTitles, receipts, sources: receiptSources } = await readIntake(db, ws, ids, blind ? 'feedback-free' : undefined);
     timing.initialTitles = initialTitles;
     if (memoryMode) memoryTriggers = new Set([...timing.finished.keys(), ...receipts.keys()]);

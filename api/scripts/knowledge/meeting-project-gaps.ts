@@ -1,5 +1,6 @@
 import { summaryActionLimit } from '../../src/modules/meeting-notes/runs/staged/actionOverflow.js';
-import { languageInduction } from './meeting-language-induction.js';
+import { restoreFactSpans } from '../../src/modules/meeting-notes/runs/staged/factSpans.js';
+import { languageInduction, namingComparison } from './meeting-language-induction.js';
 import { compareClientReading } from './meeting-client-reading.js';
 import { agendaControl } from './meeting-agenda-control.js';
 import { prepareContinuity, type SubjectAnchor, spokenParties } from './meeting-spoken-parties.js';
@@ -35,6 +36,8 @@ type Run = {
   groups?: string;
   commitments?: string;
   overflow?: unknown;
+  factSpans?: unknown;
+  promptVersion?: string;
   persistedFacts?: string | null;
 };
 export type GapEvidence = Partial<
@@ -156,6 +159,22 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
       : Number(r.persistedFacts) > 0
         ? 'missingStored'
         : 'unproven';
+  const laterFacts = status === 'missingStored' && x.facts.some(
+    (f) => f.workspaceId === doc.workspace && f.meetingId === doc.id &&
+      !!f.runId && f.runId !== r.runId && f.createdAt > r.at,
+  );
+  // A replaced object is evidence about a prior reading only. Never add it
+  // to current relations, entity anchors, live assignments or first votes.
+  const last = first && laterFacts && !r.last && r.factSpans
+    ? x.runs.filter(t => t.workspace === doc.workspace && t.meeting === doc.id && t.last) : [];
+  const replaced = last.length === 1 && last[0].runId && last[0].runId !== r.runId &&
+    x.facts.some(f => f.workspaceId === doc.workspace && f.meetingId === doc.id &&
+      f.runId === last[0].runId && f.createdAt > r.at && f.createdAt <= last[0].at);
+  const archived = replaced && r.promptVersion
+    ? restoreFactSpans(
+        { workspace: doc.workspace, meeting: doc.id, runId: r.runId, promptVersion: r.promptVersion },
+        x.texts.get(doc.id)?.text ?? '', Number(r.persistedFacts), r.factSpans,
+      ) : [];
   return {
     id: doc.id,
     assignment: r.assigned ? {
@@ -167,16 +186,8 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
     when: doc.when,
     at: r.at,
     status,
-    laterFacts:
-      status === 'missingStored' &&
-      x.facts.some(
-        (f) =>
-          f.workspaceId === doc.workspace &&
-          f.meetingId === doc.id &&
-          !!f.runId &&
-          f.runId !== r.runId &&
-          f.createdAt > r.at,
-      ),
+    laterFacts,
+    archived,
     speech,
     entities,
     subjects: parties,
@@ -481,6 +492,7 @@ export function prepareGaps(
   const speech = new Map([...original].map(([id, turns]) => [id, norm(turns.map((t) => t.text).join('\n'))]));
   const first = retrieve(workspace, targets, catalog, evidence, true, speech, original, labels);
   const back = retrieve(workspace, targets, catalog, evidence, false, speech, original, labels);
+  const compare = namingComparison(first.induction, back.induction);
   const opportunities = evidence.intake && {
     first: prepareOpportunity(
       workspace,
@@ -528,7 +540,7 @@ export function prepareGaps(
   ) => {
     const responsibility = (initial ? first : back).responsibility;
     const induction = (initial ? first : back).induction.score(frozen, refs, deny);
-    const laterNaming = first.induction.laterNaming!(frozen, refs, deny);
+    const { laterNaming, reanalysis } = compare(frozen, refs, deny);
     const reading = (initial ? first : back).reading(frozen, refs, deny);
     const agenda = (initial ? first : back).agenda(frozen, refs, deny);
     const targets = (initial ? first : back).targets(frozen, refs, deny);
@@ -549,6 +561,6 @@ export function prepareGaps(
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
     const quantities = (initial ? first : back).quantities(covered, refs, deny);
     const opportunity = (initial ? opportunities?.first : opportunities?.back)?.(covered, refs);
-    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda, reading, induction, laterNaming, responsibility };
+    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda, reading, induction, laterNaming, reanalysis, responsibility };
   };
 }

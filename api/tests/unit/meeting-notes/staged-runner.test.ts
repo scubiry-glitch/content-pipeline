@@ -459,7 +459,12 @@ it.each(['unrelated', 'failed', 'conflict', 'cleanup', 'knowledge'])(
         expect(meta.errors).toHaveLength(1);
         expect(meta.factWork).toMatchObject([{ role: 'participant' }]);
         expect(meta.factWorkCounts.retained).toBe(1);
-      } else expect(meta.factWork).toBeUndefined();
+        expect(meta.factSpans.rows).toHaveLength(1);
+        expect(JSON.stringify(meta.factSpans)).not.toContain('图纸');
+      } else {
+        expect(meta.factWork).toBeUndefined();
+        expect(meta.factSpans).toBeUndefined();
+      }
     } finally {
       vi.unstubAllEnvs();
     }

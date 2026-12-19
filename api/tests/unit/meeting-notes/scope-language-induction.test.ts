@@ -210,3 +210,67 @@ it.each(['tie', 'not yet listed', 'other family copy', 'same turn', 'competing n
     if (why === 'competing name') expect(p?.conflicts).toBe(1);
   },
 );
+
+it('separates later reanalysis from a verified first-run work object after replacement', async () => {
+  const { runs, facts, texts, replay } = laterStudy();
+  const q = runs[5];
+  runs.push({ ...q, runId: 'new', at: '81', first: false });
+  q.last = false;
+  facts[5].runId = 'new';
+  facts[5].createdAt = '80';
+  Object.assign(q, { persistedFacts: '1', promptVersion: 'stage3@v14' });
+  const old = await replay();
+  expect(old.first.gaps?.laterNaming.project.createdLater).toMatchObject({
+    targetWork: 0,
+    source: 1,
+    both: 0,
+    missingStored: 1,
+  });
+  expect(old.first.gaps?.reanalysis.project.createdLater.corroborated).toBe(1);
+  const { captureFactSpans, restoreFactSpans } = await import(
+    '../../../src/modules/meeting-notes/runs/staged/factSpans.js'
+  );
+  const source = texts.get('q')!.text;
+  const ctx = { workspace: 'w', meeting: 'q', runId: 'q', promptVersion: 'stage3@v14' };
+  const fact = { anchorTurns: [2], quote: facts[5].quote, object: facts[5].object };
+  const save = (content = source) => captureFactSpans(ctx, content, [fact]);
+  expect(save('<!--\n\n' + fact.quote + '\n\n-->')).toBeUndefined();
+  expect(save('初稿\n\n' + fact.quote.repeat(2))).toBeUndefined();
+  const partial = captureFactSpans(ctx, source, [{ ...fact, object: '整理舞台灯光材料' }]);
+  const words = restoreFactSpans(ctx, source, 1, partial)[0];
+  expect(words.turn).toBe(2);
+  expect(words.terms.length).toBeGreaterThan(0);
+  expect(words.terms.every((t) => fact.quote.includes(t))).toBe(true);
+  expect(restoreFactSpans(ctx, source, 2, partial)).toEqual([]);
+  expect(captureFactSpans(ctx, source, [{ ...fact, object: '不涉及舞台灯光' }])).toBeUndefined();
+  const saved = save()!;
+  const changed = structuredClone(saved);
+  changed.rows[0][4][0][0]++;
+  expect(restoreFactSpans(ctx, source, 1, changed)).toEqual([]);
+  expect(captureFactSpans(ctx, source, Array(129).fill(fact))).toBeUndefined();
+  expect(JSON.stringify(saved)).not.toContain(fact.object);
+  Object.assign(q, { factSpans: saved });
+  const restored = await replay();
+  expect(restored.first.gaps?.laterNaming.project.createdLater.corroborated).toBe(1);
+  expect(restored.first.gaps?.induction).toEqual(old.first.gaps?.induction);
+  expect(restored.first.earliest).toEqual(old.first.earliest);
+  expect(restored.back.earliest).toEqual(old.back.earliest);
+  const miss = async () => (await replay()).first.gaps?.laterNaming.project.createdLater.both;
+  facts[5].runId = 'failed';
+  expect(await miss()).toBe(0);
+  facts[5].runId = 'new';
+  texts.get('q')!.text += '\n\n新版本';
+  expect(await miss()).toBe(0);
+  texts.get('q')!.text = source;
+  for (const patch of [
+    { workspace: 'foreign' },
+    { runId: 'new' },
+    { meeting: 'a' },
+    { promptVersion: 'other' },
+  ]) {
+    Object.assign(q, { factSpans: captureFactSpans({ ...ctx, ...patch }, source, [fact]) });
+    expect(await miss()).toBe(0);
+  }
+  Object.assign(q, { factSpans: { ...saved, rows: [[1, 0, 0, 9, 0, 2]] } });
+  expect(await miss()).toBe(0);
+});

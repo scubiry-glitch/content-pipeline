@@ -1,4 +1,4 @@
-import { workTerms } from '../../src/modules/meeting-notes/scope/workProfiles.js';
+import { groundedTerms } from '../../src/modules/meeting-notes/runs/staged/factSpans.js';
 import { eligibleSubject } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import { generic } from '../../src/modules/meeting-notes/scope/scopeEvidence.js';
 import { veto } from '../../src/modules/meeting-notes/scope/projectProof.js';
@@ -12,6 +12,8 @@ type Example = {
   when: string;
   at: string;
   speech: string;
+  status?: string;
+  archived?: { turn: number; terms: string[] }[];
   work: { turn: number; object: string; quote: string }[];
 };
 type Row = { example?: Example };
@@ -88,12 +90,12 @@ export function languageInduction(
       used = new Set<number>();
     const ground = (turn: number, statement: string, quote: string) => {
       used.add(turn);
-      if (veto.test(statement) || veto.test(quote)) return;
-      for (const w of workTerms(statement, '\0', quote)) stage.add(w);
+      for (const w of groundedTerms(statement, quote)) stage.add(w);
     };
     for (const f of q.work) ground(f.turn, f.object, f.quote);
     for (const a of teams?.grounded?.[first ? 'first' : 'back'].get(q.id) ?? [])
       if (a.at === q.at) ground(a.turn, a.statement, a.quote);
+    const byTurn = new Map<number, Terms>();
     const speech = new Set<string>(),
       all = new Set<string>();
     for (const t of turns.get(q.id) ?? []) {
@@ -102,7 +104,13 @@ export function languageInduction(
         for (const { segment: w, isWordLike } of words.segment(line)) {
           if (!isWordLike || w.length < 2 || !/[\p{L}]/u.test(w)) continue;
           all.add(w);
-          if (!used.has(t.n)) speech.add(w);
+          if (!used.has(t.n)) {
+            speech.add(w);
+            if (q.archived?.length) {
+              if (!byTurn.has(t.n)) byTurn.set(t.n, new Set());
+              byTurn.get(t.n)!.add(w);
+            }
+          }
         }
       }
     }
@@ -113,7 +121,7 @@ export function languageInduction(
         .filter((s) => !q.speech.split(/[。!?;\n]/).some((p) => p.includes(s.key) && veto.test(p)))
         .map((s) => s.id),
     );
-    return [{ ...q, all, other: speech, stage, positive }];
+    return [{ ...q, byTurn, all, other: speech, stage, positive }];
   });
   const postings = new Map<string, number[]>();
   samples.forEach((s, i) => {
@@ -229,12 +237,42 @@ export function languageInduction(
     }
     return out;
   };
-  return { score, laterNaming: first ? prepareLaterNaming(samples, entries) : undefined };
+  return { score, samples, entries };
 }
 
-// Retrospective only. Reuse the first-run evidence for BOTH blank cohorts.
-// Do not let today's directory, a later reanalysis or a reference become
-// a signal in the arrival classifier.
+// Pair the same first-run meetings using the same first-run cutoffs. Swap
+// only the available reading, never a family, label or ingestion timestamp.
+// Neither of these retrospective arms feeds the initial or backfill votes.
+type Study = ReturnType<typeof languageInduction>;
+export function namingComparison(first: Study, back: Study) {
+  const latest = new Map(back.samples.map((s) => [s.id, s]));
+  const retained = first.samples.map((s) => {
+    const after = latest.get(s.id);
+    if (!s.archived?.length || !after || after.at <= s.at) return s;
+    const stage = new Set(s.stage);
+    const turns = new Set<number>();
+    for (const f of s.archived) {
+      turns.add(f.turn);
+      for (const w of f.terms) stage.add(w);
+    }
+    const other = new Set<string>();
+    for (const [n, tokens] of s.byTurn) if (!turns.has(n)) for (const w of tokens) other.add(w);
+    return { ...s, stage, other };
+  });
+  const recent = first.samples.map((s) => {
+    const after = latest.get(s.id);
+    return after && after.at > s.at
+      ? { ...s, status: after.status, stage: after.stage, other: after.other }
+      : s;
+  });
+  const original = prepareLaterNaming(retained, first.entries);
+  const control = prepareLaterNaming(recent, first.entries);
+  return (frozen: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => ({
+    laterNaming: original(frozen, refs, deny),
+    reanalysis: control(frozen, refs, deny),
+  });
+}
+
 function prepareLaterNaming(
   samples: (Example & { stage: Terms; other: Terms; positive: Terms })[],
   entries: (Input['catalog'][number] & { key: string })[],
@@ -254,7 +292,19 @@ function prepareLaterNaming(
     work: [...q.stage],
     context: [...q.other].filter((w) => !q.stage.has(w) && keep(w)),
   }));
-  const reach = () => ({ reference: 0, named: 0, available: 0, both: 0, raw: 0, work: 0, corroborated: 0 });
+  const reach = () => ({
+    reference: 0,
+    named: 0,
+    available: 0,
+    targetWork: 0,
+    source: 0,
+    missingStored: 0,
+    unproven: 0,
+    both: 0,
+    raw: 0,
+    work: 0,
+    corroborated: 0,
+  });
   function prepare(kind: Kind) {
     const menu = entries.filter((e) => e.kind === kind);
     const directory = new Map(menu.map((e) => [e.id, e]));
@@ -268,6 +318,7 @@ function prepareLaterNaming(
       .map((q) => {
         const named = new Set<string>(),
           available = new Set<string>(),
+          source = new Set<string>(),
           both = new Set<string>(),
           raw = new Set<string>(),
           work = new Set<string>();
@@ -278,7 +329,9 @@ function prepareLaterNaming(
           named.add(id);
           if (!entry.createdAt || entry.createdAt >= s.when) continue;
           available.add(id);
-          if (!q.stage.size || !s.stage.size) continue;
+          if (!s.stage.size) continue;
+          source.add(id);
+          if (!q.stage.size) continue;
           both.add(id);
           const shared = q.work.filter((t) => s.stage.has(t));
           if (!shared.length) continue;
@@ -289,7 +342,21 @@ function prepareLaterNaming(
           linked.set(id, (linked.get(id) ?? 0) + 1);
         }
         const choice = linked.size === 1 ? [...linked][0] : undefined;
-        return { id: q.id, when: q.when, at: q.at, named, available, both, raw, work, linked, choice };
+        return {
+          id: q.id,
+          when: q.when,
+          at: q.at,
+          named,
+          available,
+          source,
+          hasWork: q.stage.size > 0,
+          status: q.status,
+          both,
+          raw,
+          work,
+          linked,
+          choice,
+        };
       });
     return (frozen: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => {
       const out = {
@@ -311,7 +378,11 @@ function prepareLaterNaming(
           const at = directory.get(id)?.createdAt;
           const r = at && at < q.when ? out.existing : at && at > q.at ? out.createdLater : out.uncertain;
           r.reference++;
-          for (const key of ['named', 'available', 'both', 'raw', 'work'] as const)
+          if (q.available.has(id)) {
+            if (q.hasWork) r.targetWork++;
+            else if (q.status === 'missingStored' || q.status === 'unproven') r[q.status]++;
+          }
+          for (const key of ['named', 'available', 'source', 'both', 'raw', 'work'] as const)
             if (q[key].has(id)) r[key]++;
           if (q.linked.has(id)) r.corroborated++;
         }
