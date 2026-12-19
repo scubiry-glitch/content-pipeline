@@ -42,7 +42,18 @@ export function historyFor(messages: AskMessage[], key: string) {
     .map((m) => ({ role: m.role, content: m.content }));
 }
 
-export function useAskStream(meetingId: string | undefined, interview?: { url: string; revision: string; headers: () => Record<string, string> }) {
+function defaultAskHeaders(): Record<string, string> {
+  try {
+    const bearer = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_bearer_token') : null;
+    if (bearer) return { Authorization: `Bearer ${bearer}` };
+  } catch { /* ignore */ }
+  return {};
+}
+
+export function useAskStream(
+  meetingId: string | undefined,
+  interview?: { url: string; revision: string; headers: () => Record<string, string>; interruptedMessage?: string },
+) {
   const [messages, setMessages] = useState<AskMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -60,8 +71,8 @@ export function useAskStream(meetingId: string | undefined, interview?: { url: s
     }]);
     try {
       const res = await fetch(interview?.url ?? `${API_BASE}/meetings/${meetingId}/ask/stream`, {
-        method: 'POST', signal, credentials: interview ? 'include' : 'same-origin',
-        headers: { ...interview?.headers(), 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        method: 'POST', signal, credentials: 'include',
+        headers: { ...(interview ? interview.headers() : defaultAskHeaders()), 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(interview ? { question, history, revision:interview.revision, confirmed:true } : { question, respondent: toBody(r), focus: focus ?? undefined, history }),
       });
       if (!res.ok || !res.body) {
@@ -85,7 +96,7 @@ export function useAskStream(meetingId: string | undefined, interview?: { url: s
         for (const f of sse.push(decoder.decode(value, { stream: true }))) handle(f as any);
       }
       for (const f of sse.flush()) handle(f as any);
-      if(interview && !doneFrame && !failed)failed='访谈中断，请重试';
+      if (interview && !doneFrame && !failed) failed = interview.interruptedMessage ?? '访谈中断，请重试';
       patch(id, (m) => (failed && (interview || !m.content)
         ? { ...m, pending: false, error: true, content: failed! }
         : { ...m, pending: false, content: failed ? `${m.content}\n\n（中断：${failed}）` : m.content }));

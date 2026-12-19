@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { exchangeTarget } from '../../../config/meetingExchange.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
-import { evaluateEgressGate } from '../../../kernel/egress/index.js';
+import { askFailure, askOnce, passAskEgress } from './knowledgeAsk.js';
 import { rankReadings, type Reading } from '../storylines/readingQuality.js';
 import { readingPrompt, readingRevision, reviewPacket, verifyReview } from '../storylines/readingReview.js';
 import { loadKnowledgeProjection } from '../views/projection.js';
@@ -64,37 +64,26 @@ export function registerReadingReview(app: FastifyInstance) {
       const stdin = JSON.stringify(packet);
       const ids = new Set(snapshot.rows.flatMap((r) => [r.before.meetingId, r.after.meetingId]));
       if (reply.raw.destroyed) return reply;
-      const gate = await withWorkspaceTx(ws, (db) =>
-        evaluateEgressGate(db, {
-          workspaceId: ws,
-          channel: 'document_enrichment',
-          destination: 'content_library/reading-review',
-          items: [...ids].map((id) => ({ id, confidentiality: 'secret' })),
-          payloadSummary: stdin,
-          actorId: actor,
-          humanConfirmed: true,
-          confirmedBy: actor,
-          confirmationReason: '确认通过问发送本次故事线前后事实节选与关系类型',
-        }),
-      );
-      if (!gate.allowed || !gate.auditId) return reply.code(403).send({ message: '未通过外发检查' });
-      const { runFocusedAsk } = await import('../../meeting-notes/index.js');
+      const passed = await passAskEgress({
+        ws,
+        actor,
+        destination: 'content_library/reading-review',
+        ids,
+        payload: stdin,
+        reason: '确认通过问发送本次故事线前后事实节选与关系类型',
+      });
+      if (!passed) return reply.code(403).send({ message: '未通过外发检查' });
       if (reply.raw.destroyed) return reply;
-      const controller = new AbortController();
-      const close = () => controller.abort();
-      reply.raw.once('close', close);
-      try {
-        const result = await runFocusedAsk({ system: readingPrompt, stdin, signal: controller.signal });
-        if (result.status !== 'done')
-          return reply.code(result.status === 'busy' ? 429 : 502).send({ message: '问未完成，请稍后再试' });
-        const verified = verifyReview(packet, result.text);
-        if (!verified) return reply.code(422).send({ message: '复核缺少可验证的前后依据' });
-        const current = await read();
-        if (!current) return reply.code(409).send(stale);
-        return { data: { items: verified }, meta: current.meta };
-      } finally {
-        reply.raw.off('close', close);
+      const result = await askOnce(reply, { system: readingPrompt, stdin });
+      if (result.status !== 'done') {
+        const failure = askFailure(result);
+        return reply.code(failure.code).send(failure.body);
       }
+      const verified = verifyReview(packet, result.text);
+      if (!verified) return reply.code(422).send({ message: '复核缺少可验证的前后依据' });
+      const current = await read();
+      if (!current) return reply.code(409).send(stale);
+      return { data: { items: verified }, meta: current.meta };
     }),
   );
 }

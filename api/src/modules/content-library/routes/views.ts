@@ -1,4 +1,5 @@
 import { registerReadingReview } from './readingReview.js';
+import { registerStorylineAsk } from './storylineAsk.js';
 import {bundleProjection,bundlePage} from '../views/bundle.js';
 import { angleStory,storyPage } from '../views/angleStory.js';
 import {loadBaseProjection} from '../views/projection.js';
@@ -111,6 +112,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   registerTimelineRules(app);
   registerAngleRoutes(app, opts.llm);
   registerReadingReview(app);
+  registerStorylineAsk(app);
   register('/storylines/angles/:id', listing.extend({ first: z.string().min(1).max(1024).optional(),aggregate:z.literal('1').optional() }),
     async (p, q, req, db, ws) => {
       const id=angleId.parse(idOf(req));

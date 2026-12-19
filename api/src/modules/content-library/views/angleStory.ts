@@ -93,7 +93,10 @@ export async function controls(
     created: existing.find((b) => b.create)?.key,
     edited: !!state.prefs.edits?.[angle.id],
     enabled: raw.matches.length <= 60 && !exchangeTarget(),
-    facts: packetFor(raw, angle),
+    facts: packetFor(raw, angle).map((f, i) => ({
+      ...f,
+      ...(raw.matches[i]?.citation ? { citation: raw.matches[i].citation } : {}),
+    })),
   };
 }
 export async function storyPage(

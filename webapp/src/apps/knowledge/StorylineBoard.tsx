@@ -12,6 +12,7 @@ import { isSourceKind } from './sourceKinds';
 import { boardLink } from './storylineNavigation';
 import { useExecutionIndex } from './ExecutionIndex';
 import { ExecutionTools } from './ExecutionTools';
+import { EvidenceAskButton, KnowledgeEvidenceAskProvider } from './KnowledgeEvidenceAsk';
 import './storyline-board.css';
 import './execution-index.css';
 
@@ -106,6 +107,11 @@ function Row({ fact }: { fact: Evidence }) {
       {fact.due && <span> · 截止 {fact.due.slice(0, 10)}</span>}
       {fact.at && <small> {fact.at.slice(0, 10)}</small>}
       {fact.meetingId && <Link to={meetingTranscriptTurnLink(fact.meetingId, fact.anchors?.[0])}> 原文</Link>}
+      <EvidenceAskButton
+        meetingId={fact.meetingId}
+        meetingTitle={fact.at ? `${fact.at.slice(0, 10)} 来源会议` : '来源会议'}
+        focus={{ kind: labels[fact.kind] ?? fact.kind, title: fact.text, turns: fact.anchors }}
+      />
       <LedgerHistory kind={fact.kind} id={fact.id}/>
     </li>
   );
@@ -283,7 +289,7 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
     </>
   );
   return (
-    <>
+    <KnowledgeEvidenceAskProvider>
       <p className="sl-totals">
         {data.total} 条故事线 · {data.totals.assigned} / {data.totals.sources} 条证据已归线 · {data.totals.actions}{' '}
         项承诺
@@ -299,7 +305,7 @@ export function BoardContent({ data, view = 'knowledge' }: { data: BoardData; vi
           </div>
         </div>
       ) : <>{additional}{cards}{unassigned}</>}
-    </>
+    </KnowledgeEvidenceAskProvider>
   );
 }
 export function StorylineBoard({ view, scopeId }: { view: View; scopeId?: string }) {

@@ -4,6 +4,8 @@ import { BASE_URL } from '../../api/client';
 import { MeetingAskDrawer } from '../meeting/ask/MeetingAskDrawer';
 import { historyFor, useAskStream } from '../meeting/ask/useAskStream';
 import { Link, useNavigate } from 'react-router-dom';
+import { meetingTranscriptTurnLink } from '../../shared/appLinks';
+import type { AskCitationTarget } from '../meeting/ask/askCitations';
 import { sourceStoryHref, storyAction, type Angle, type AngleControls, type AngleProposal } from './angleApi';
 import type { StoryContext } from './storiesApi';
 import './angle-actions.css';
@@ -51,6 +53,10 @@ export function AngleActions({ ctx, angle, view, refresh }: Props) {
     };
   }, []);
   const { revision, facts } = view;
+  const citations: Record<number, AskCitationTarget> = {};
+  for (const f of facts) {
+    if (f.citation) citations[f.id] = { to: meetingTranscriptTurnLink(f.citation.meetingId, f.citation.turn) };
+  }
   const chosen = view.targets.find((t) => t.key === target);
   const limit = history.length > 22;
   const ready =
@@ -199,6 +205,7 @@ export function AngleActions({ ctx, angle, view, refresh }: Props) {
       {open && (
         <MeetingAskDrawer
           open
+          citations={citations}
           meetingId=""
           meetingTitle={angle.title}
           focus={null}
@@ -231,7 +238,13 @@ export function AngleActions({ ctx, angle, view, refresh }: Props) {
                 <ol>
                   {facts.map((f) => (
                     <li key={f.id}>
-                      {f.date} {f.text}
+                      {f.citation ? (
+                        <Link to={meetingTranscriptTurnLink(f.citation.meetingId, f.citation.turn)}>
+                          {f.date} {f.text}
+                        </Link>
+                      ) : (
+                        <>{f.date} {f.text}</>
+                      )}
                     </li>
                   ))}
                 </ol>

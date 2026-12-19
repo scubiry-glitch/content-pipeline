@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { digest } from '../storylines/issues.js';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
-import { evaluateEgressGate } from '../../../kernel/egress/index.js';
+import { askFailure, askOnce, passAskEgress } from './knowledgeAsk.js';
 import { exchangeTarget } from '../../../config/meetingExchange.js';
 import { knowledgeRequest } from './knowledge.js';
 import type { LLMAdapter } from '../types.js';
@@ -154,74 +154,56 @@ export function registerIndexPlans(app: FastifyInstance, provider?: LLMAdapter) 
         return reply.code(409).send({ message: '复核材料已变，请重新推荐' });
       if (stdin.length > 110000) return reply.code(413).send({ message: '材料过多，请缩小范围' });
       if (reply.raw.destroyed) return reply;
-      const gate = await withWorkspaceTx(ws, (db) =>
-        evaluateEgressGate(db, {
-          workspaceId: ws,
-          channel: 'document_enrichment',
-          destination: 'content_library/index-plan',
-          items: items.map((i) => ({
-            id: digest([ws, ctx.scope, c.items[i.id - 1].key]),
-            confidentiality: 'secret',
-          })),
-          payloadSummary: stdin,
-          actorId: ctx.actor,
-          humanConfirmed: true,
-          confirmedBy: ctx.actor,
-          confirmationReason: '确认通过问发送索引规划材料及访谈反馈',
-        }),
-      );
-      if (!gate.allowed || !gate.auditId) return reply.code(403).send({ message: '未通过外发检查' });
-      const { runFocusedAsk } = await import('../../meeting-notes/index.js');
+      const passed = await passAskEgress({
+        ws,
+        actor: ctx.actor,
+        destination: 'content_library/index-plan',
+        ids: items.map((i) => digest([ws, ctx.scope, c.items[i.id - 1].key])),
+        payload: stdin,
+        reason: '确认通过问发送索引规划材料及访谈反馈',
+      });
+      if (!passed) return reply.code(403).send({ message: '未通过外发检查' });
       if (reply.raw.destroyed) return reply;
-      const ctrl = new AbortController();
-      const abort = () => ctrl.abort();
-      reply.raw.once('close', abort);
-      try {
-        const result = await runFocusedAsk({
-          system,
-          stdin,
-          signal: ctrl.signal,
-        });
-        if (result.status !== 'done')
-          return reply.code(result.status === 'busy' ? 429 : 502).send({ message: '问未完成，请稍后再试' });
-        if ((await read())?.revision !== c.revision) return reply.code(409).send(stale);
-        let proposal;
-        try {
-          proposal = suggestion.parse(
-            JSON.parse(result.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')),
-          );
-        } catch {}
-        const plan =
-          proposal &&
-          proposal.operations.every((o) => o.reason && (ctx.admin || ['pin', 'keep'].includes(o.mode))) &&
-          previewPlan(c, proposal.operations, selected);
-        if (!plan) return reply.code(422).send({ message: '建议未通过证据核验，请调整意见后重试' });
-        const ops = proposal!.operations;
-        const detailed = new Set([...packetData.details.map((i) => i.id), ...body.study]);
-        const requests = new Set(proposal!.investigate ?? []);
-        if (!studyPacket(c, selected, [...requests]))
-          return reply.code(422).send({ message: '补读请求超出所选范围' });
-        const rows = plan.data.rows.map((row, i) => {
-          const missing = ops[i].mode === 'keep' ? [] : ops[i].sources.filter((id) => !detailed.has(id));
-          for (const id of missing) requests.add(id);
-          return { ...row, missing };
-        });
-        return {
-          data: {
-            ...plan.data,
-            rows,
-            question: proposal!.question,
-            inputHash,
-            investigate: [...requests].slice(0, 12),
-            preference: feedback ? proposal!.preference : undefined,
-            comparison: body.reference && comparePlans(ops, body.reference),
-            priorComparison: body.reference && comparePlans(body.reference, ops),
-          },
-          meta: c.meta,
-        };
-      } finally {
-        reply.raw.off('close', abort);
+      const result = await askOnce(reply, { system, stdin });
+      if (result.status !== 'done') {
+        const failure = askFailure(result);
+        return reply.code(failure.code).send(failure.body);
       }
+      if ((await read())?.revision !== c.revision) return reply.code(409).send(stale);
+      let proposal;
+      try {
+        proposal = suggestion.parse(
+          JSON.parse(result.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')),
+        );
+      } catch {}
+      const plan =
+        proposal &&
+        proposal.operations.every((o) => o.reason && (ctx.admin || ['pin', 'keep'].includes(o.mode))) &&
+        previewPlan(c, proposal.operations, selected);
+      if (!plan) return reply.code(422).send({ message: '建议未通过证据核验，请调整意见后重试' });
+      const ops = proposal!.operations;
+      const detailed = new Set([...packetData.details.map((i) => i.id), ...body.study]);
+      const requests = new Set(proposal!.investigate ?? []);
+      if (!studyPacket(c, selected, [...requests]))
+        return reply.code(422).send({ message: '补读请求超出所选范围' });
+      const rows = plan.data.rows.map((row, i) => {
+        const missing = ops[i].mode === 'keep' ? [] : ops[i].sources.filter((id) => !detailed.has(id));
+        for (const id of missing) requests.add(id);
+        return { ...row, missing };
+      });
+      return {
+        data: {
+          ...plan.data,
+          rows,
+          question: proposal!.question,
+          inputHash,
+          investigate: [...requests].slice(0, 12),
+          preference: feedback ? proposal!.preference : undefined,
+          comparison: body.reference && comparePlans(ops, body.reference),
+          priorComparison: body.reference && comparePlans(body.reference, ops),
+        },
+        meta: c.meta,
+      };
     }),
   );
 }

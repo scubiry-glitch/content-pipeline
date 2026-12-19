@@ -48,7 +48,9 @@ function date(at: string | null) {
   const ms = Date.parse(at ?? '');
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
-function brief(n: KnowledgeNode) {
+function brief(n: KnowledgeNode, p?: KnowledgeProjection) {
+  const hintKind = n.kind === 'meeting_question' ? 'question' : n.signalType;
+  const turn = hintKind ? p?.issueHints.get(hintKind + ':' + n.id)?.signalTurn : undefined;
   return {
     key: sourceKey(n),
     kind: n.kind,
@@ -58,6 +60,8 @@ function brief(n: KnowledgeNode) {
     signalTier: n.signalTier,
     pinned: n.pinned,
     signalType: n.signalType,
+    ...(n.meetingId ? { meetingId: n.meetingId } : {}),
+    ...(typeof turn === 'number' && turn > 0 ? { turn } : {}),
   };
 }
 /**
@@ -221,7 +225,7 @@ export async function storylineDetail(
   options?: EvolutionOptions,
 ) {
   const base = line.members.map((m) => ({
-    ...brief(p.nodeByKey.get(sourceKey(m))!),
+    ...brief(p.nodeByKey.get(sourceKey(m))!, p),
     origins: m.origins,
     memberIds: m.memberIds,
   }));

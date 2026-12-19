@@ -164,7 +164,9 @@
   border: 1px solid var(--kb-line);
   border-radius: var(--kb-radius);
 }
+.kb-story-evidence li { display: flex; align-items: center; gap: 8px; }
 .kb-story-evidence li + li { border-top: 1px solid var(--kb-line-soft); }
+.kb-story-evidence li > a { flex: 1; min-width: 0; }
 .kb-story-evidence a {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

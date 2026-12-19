@@ -111,7 +111,7 @@ export type AngleControls = {
   canIndex: boolean;
   created?: string;
   targets: { key: string; label: string; related: boolean; count: number; added: number }[];
-  facts: { id: number; text: string; date?: string; kind?: string; selected: boolean }[];
+  facts: { id: number; text: string; date?: string; kind?: string; selected: boolean; citation?: Citation }[];
 };
 export type AngleProposal = {
   title: string;

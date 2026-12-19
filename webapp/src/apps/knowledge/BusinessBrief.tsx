@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { meetingTranscriptTurnLink } from '../../shared/appLinks';
+import { EvidenceAskButton } from './KnowledgeEvidenceAsk';
 import type { Evidence } from './StorylineBoard';
 
 type Change = { rel: string; from?: string; to: string; meetingId?: string; turn?: number; at?: string };
@@ -115,6 +116,11 @@ export function BusinessBrief({
       return (
         <div key={f.kind + f.id}>
           {source(f)}
+          <EvidenceAskButton
+            meetingId={f.meetingId}
+            meetingTitle={f.at ? `${f.at.slice(0, 10)} 来源会议` : '来源会议'}
+            focus={{ kind: f.kind, title: f.text, turns: f.anchors }}
+          />
           {!work && f.kind !== 'decision' && <small> · {blockerLabel(f)}</small>}
           {work && (
             <small>

@@ -66,6 +66,8 @@ export interface StoryNode {
   pinned: boolean;
   /** 会议信号的子类型；其他类型没有 */
   signalType?: string | null;
+  meetingId?: string | null;
+  turn?: number | null;
 }
 export interface StreamEvent extends StoryNode {
   lines: { key: string; label: string }[];

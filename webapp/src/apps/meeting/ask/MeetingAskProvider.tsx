@@ -1,5 +1,5 @@
 // P6.18「问」Provider：挂在成员会议详情外壳上，管理抽屉开关、聚焦、回答者与对话。
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { meetingNotesApi } from '../../../api/meetingNotes';
 import { MeetingAskContext, respondentKey, type AskFocus, type AskRespondentRef, type OpenAskOptions } from './askContext';
 import { MeetingAskDrawer } from './MeetingAskDrawer';
@@ -22,8 +22,12 @@ export function MeetingAskProvider({ meetingId, meetingTitle, enabled, children 
   const [dataState, setDataState] = useState<{ loading: boolean; error: string | null }>({ loading: false, error: null });
   const stream = useAskStream(meetingId);
 
-  // 切会议时整体重置
+  const prevMeetingIdRef = useRef(meetingId);
+
+  // 切会议时整体重置；首次挂载不重置，避免覆盖子组件挂载时发起的 openAsk
   useEffect(() => {
+    if (prevMeetingIdRef.current === meetingId) return;
+    prevMeetingIdRef.current = meetingId;
     setOpen(false); setFocus(null); setRespondents(DEFAULT_RESPONDENTS); setData(null); setDataState({ loading: false, error: null });
     stream.clear();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -81,8 +85,13 @@ export function MeetingAskProvider({ meetingId, meetingTitle, enabled, children 
         content: m.role === 'user' ? m.content : `**${m.respondentName ?? '回答'}${m.simulated ? '（模拟回答，非本人发言）' : ''}**\n\n${m.content}`,
       }));
     const names = Array.from(new Set(stream.messages.filter((m) => m.role === 'assistant').map((m) => `${m.respondentName}${m.simulated ? '（模拟）' : ''}`)));
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    try {
+      const bearer = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_bearer_token') : null;
+      if (bearer) headers.Authorization = `Bearer ${bearer}`;
+    } catch { /* ignore */ }
     const res = await fetch(`/api/v1/meeting-notes/meetings/${meetingId}/chat/save-to-wiki`, {
-      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', credentials: 'include', headers,
       body: JSON.stringify({ messages, meetingTitle, mode: 'expert', expertName: names.join('、') || '问' }),
     });
     const body = await res.json().catch(() => ({} as any));

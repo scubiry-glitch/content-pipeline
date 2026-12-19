@@ -11,6 +11,7 @@ import { knowledgeSection } from './navigation';
 import { preloadKnowledgePath } from './preload';
 import { preloadMeetingPath } from '../meeting/preload';
 import { preloadCeoPath } from '../ceo/preload';
+import { KnowledgeEvidenceAskProvider } from './KnowledgeEvidenceAsk';
 import './knowledge-studio.css';
 
 interface KnowledgeShellContextValue {
@@ -150,6 +151,7 @@ export function KnowledgeShell() {
 
   return (
     <KnowledgeShellContext.Provider value={{ insideShell: true, basePath: '/kb' }}>
+      <KnowledgeEvidenceAskProvider>
       <div className="kb-studio" data-kb-theme={theme} data-rail-open={railOpen ? 'true' : 'false'}>
         {railOpen && (
           <button type="button" className="kb-scrim" aria-label="关闭导航" onClick={() => setRailOpen(false)} />
@@ -274,6 +276,7 @@ export function KnowledgeShell() {
           </main>
         </div>
       </div>
+      </KnowledgeEvidenceAskProvider>
     </KnowledgeShellContext.Provider>
   );
 }

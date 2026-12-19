@@ -15,6 +15,8 @@ import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import { storiesApi, type Card, type Detail, type StoryContext } from './storiesApi';
 import { StorylineAxisPanel } from './StorylineAxisPanel';
 import { StorylineAnalysisPanel } from './StorylineAnalysisPanel';
+import { EvidenceAskButton } from './KnowledgeEvidenceAsk';
+import { StorylineAsk } from './StorylineAsk';
 import { mergeNote, tidyStorylineMembers } from './storylineMembers';
 import {
   sortStorylineMembersByTime,
@@ -28,11 +30,12 @@ interface Props {
   card: Card;
   review?: ReadingReview;
   angleNote?: React.ReactNode;
+  hideAsk?: boolean;
   context: StoryContext;
   onSelect: (key: string) => void;
 }
 
-export function StorylineReader({ card, context, onSelect, angleNote, review }: Props) {
+export function StorylineReader({ card, context, onSelect, angleNote, review, hideAsk }: Props) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -178,6 +181,9 @@ export function StorylineReader({ card, context, onSelect, angleNote, review }: 
           {!card.content.qualified && <span title={card.content.reasons?.join('、')}>尚未达到成文标准</span>}
           {card.lastAt && <span>最近活跃 {card.lastAt.slice(0, 10)}</span>}
         </div>
+        {!virtual && !hideAsk && (
+          <StorylineAsk key={card.key} ctx={context} lineKey={card.key} lineLabel={card.label} />
+        )}
       </header>
       <div role="group" aria-label="故事线视图" className="kb-story-views">
         {[
@@ -242,6 +248,15 @@ function StorylineEvidence({ shown, folded, evidenceUrl }: {
               <span>{sourceKindLabel(item.kind, item.signalType)}</span>
               {mergeNote(item) && <small>{mergeNote(item)}</small>}
             </Link>
+            <EvidenceAskButton
+              meetingId={item.meetingId}
+              meetingTitle={item.at ? `${item.at.slice(0, 10)} 来源会议` : '来源会议'}
+              focus={{
+                kind: sourceKindLabel(item.kind, item.signalType),
+                title: item.title || '未命名证据',
+                turns: item.turn ? [item.turn] : undefined,
+              }}
+            />
           </li>
         ))}
       </ol>

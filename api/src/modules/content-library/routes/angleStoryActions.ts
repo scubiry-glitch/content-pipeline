@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { withWorkspaceTx } from '../../../kernel/workspace/index.js';
-import { evaluateEgressGate } from '../../../kernel/egress/index.js';
+import { askFailure, askOnce, BUSY_MESSAGE, passAskEgress, streamAsk } from './knowledgeAsk.js';
 import { randomBytes } from 'node:crypto';
 import type { AngleEdit } from '../storylines/angleFeedback.js';
 import type { LLMAdapter } from '../types.js';
@@ -88,80 +88,43 @@ export function registerAngleStoryActions(app: FastifyInstance, provider?: LLMAd
           'question' in body ? String(body.question) : undefined,
         );
         const ids = new Set(raw.matches.map((m) => m.citation!.meetingId));
-        const gate = await withWorkspaceTx(ws, (db) =>
-          evaluateEgressGate(db, {
-            workspaceId: ws,
-            channel: 'document_enrichment',
-            destination: 'content_library/angle-interview',
-            items: [...ids].map((id) => ({ id, confidentiality: 'secret' })),
-            payloadSummary: input.stdin,
-            actorId: who.actor,
-            humanConfirmed: true,
-            confirmedBy: who.actor,
-            confirmationReason: '确认通过问发送视角访谈和已预览的事实节选',
-          }),
-        );
-        if (!gate.allowed || !gate.auditId) return reply.code(403).send({ message: '未通过外发检查' });
-        const { runFocusedAsk } = await import('../../meeting-notes/index.js');
-        const ctrl = new AbortController();
-        const close = () => {
-          if (!reply.raw.writableEnded) ctrl.abort();
-        };
-        reply.raw.on('close', close);
-        const emit = (event: string, data: unknown) => {
-          if (!reply.raw.destroyed && !reply.raw.writableEnded)
-            reply.raw.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
-        };
+        if (reply.raw.destroyed) return reply;
+        const passed = await passAskEgress({
+          ws,
+          actor: who.actor,
+          destination: 'content_library/angle-interview',
+          ids,
+          payload: input.stdin,
+          reason: '确认通过问发送视角访谈和已预览的事实节选',
+        });
+        if (!passed) return reply.code(403).send({ message: '未通过外发检查' });
         if (streaming) {
-          reply.hijack();
-          reply.raw.writeHead(200, {
-            'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'no-store, no-transform',
-            'X-Accel-Buffering': 'no',
-          });
-          emit('meta', { meta });
-        }
-        try {
-          const result = await runFocusedAsk({
+          return streamAsk(reply, {
             ...input,
-            signal: ctrl.signal,
-            onDelta: streaming ? (delta) => emit('content', { delta }) : undefined,
+            meta,
+            failed: '访谈未完成，请重试',
+            interrupted: '访谈中断，请稍后重试',
           });
-          if (result.status !== 'done') {
-            const message =
-              result.status === 'busy' ? '问正在处理其他会话，请稍后重试' : '访谈未完成，请重试';
-            if (streaming) {
-              emit('error', { message });
-              return reply;
-            }
-            return reply.code(result.status === 'busy' ? 429 : 502).send({ message });
-          }
-          if (streaming) {
-            emit('done', {});
-            return reply;
-          }
-          if (!(await read())) return reply.code(409).send(stale);
-          const output = result.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
-          let change;
-          try {
-            change = proposalFor(raw, angle, output, state.prefs.edits?.[who.id]);
-          } catch {
-            return { data: { status: 'failed' }, meta };
-          }
-          const { edit, ...proposal } = change;
-          const token = randomBytes(32).toString('hex');
-          for (const [k, v] of grants) if (v.until < Date.now()) grants.delete(k);
-          if (grants.size >= 256) grants.delete(grants.keys().next().value!);
-          grants.set(token, { revision, edit, until: Date.now() + 15 * 60 * 1000 });
-          return { data: { status: 'generated', proposal: { ...proposal, digest: token } }, meta };
-        } catch (err) {
-          if (!streaming) throw err;
-          emit('error', { message: '访谈中断，请稍后重试' });
-          return reply;
-        } finally {
-          reply.raw.off('close', close);
-          if (streaming && !reply.raw.destroyed) reply.raw.end();
         }
+        const result = await askOnce(reply, input);
+        if (result.status !== 'done') {
+          const failure = askFailure(result, result.status === 'busy' ? BUSY_MESSAGE : '访谈未完成，请重试');
+          return reply.code(failure.code).send(failure.body);
+        }
+        if (!(await read())) return reply.code(409).send(stale);
+        const output = result.text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
+        let change;
+        try {
+          change = proposalFor(raw, angle, output, state.prefs.edits?.[who.id]);
+        } catch {
+          return { data: { status: 'failed' }, meta };
+        }
+        const { edit, ...proposal } = change;
+        const token = randomBytes(32).toString('hex');
+        for (const [k, v] of grants) if (v.until < Date.now()) grants.delete(k);
+        if (grants.size >= 256) grants.delete(grants.keys().next().value!);
+        grants.set(token, { revision, edit, until: Date.now() + 15 * 60 * 1000 });
+        return { data: { status: 'generated', proposal: { ...proposal, digest: token } }, meta };
       }),
     );
   }

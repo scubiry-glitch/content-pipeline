@@ -5,11 +5,22 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useIsMobile } from '../../../shared/useIsMobile';
 import { isSimulated, respondentKey, type AskFocus, type AskRespondentRef } from './askContext';
+import { linkAskCitations, type AskCitationTarget } from './askCitations';
 import { RespondentPicker, type AskRespondentData } from './RespondentPicker';
 import { respondentLabel, type AskMessage } from './useAskStream';
 
 export interface MeetingAskDrawerProps {
-  interview?: { tools:React.ReactNode; hint:string; onPreview:()=>void; canPreview:boolean;limit:boolean;previewLabel?:string };
+  citations?: Readonly<Record<number, AskCitationTarget>>;
+  interview?: {
+    title?: string;
+    placeholder?: string;
+    tools: React.ReactNode;
+    hint: string;
+    onPreview?: () => void;
+    canPreview?: boolean;
+    limit: boolean;
+    previewLabel?: string;
+  };
   open: boolean;
   onClose: () => void;
   meetingId: string;
@@ -29,13 +40,28 @@ export interface MeetingAskDrawerProps {
   onSave: () => Promise<string>;
 }
 
-const TURN_RE = /#T(\d+)/gi;
-
-function linkTurns(md: string, meetingId: string): string {
-  return md.replace(TURN_RE, (_m, n) => `[#T${n}](/meeting/${encodeURIComponent(meetingId)}/c?tab=transcript&turn=${n})`);
+function renderMarkdown(
+  content: string,
+  meetingId: string,
+  citations: Readonly<Record<number, AskCitationTarget>> | undefined,
+  onNavigate: (to: string) => void,
+) {
+  return (
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
+      a: ({ href, children }) => (href?.startsWith('/')
+        ? <a href={href} onClick={(e) => { e.preventDefault(); onNavigate(href); }} style={{ color: 'var(--accent, #c2410c)' }}>{children}</a>
+        : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>),
+      p: ({ children }) => <p style={{ margin: '4px 0' }}>{children}</p>,
+    }}>{linkAskCitations(content, { meetingId, citations })}</ReactMarkdown>
+  );
 }
 
-function Answer({ m, meetingId, onNavigate }: { m: AskMessage; meetingId: string; onNavigate: (to: string) => void }) {
+function Answer({ m, meetingId, citations, onNavigate }: {
+  m: AskMessage;
+  meetingId: string;
+  citations?: Readonly<Record<number, AskCitationTarget>>;
+  onNavigate: (to: string) => void;
+}) {
   return (
     <div style={{ alignSelf: 'stretch', border: '1px solid var(--line-2)', borderRadius: 8, background: m.error ? 'oklch(0.97 0.02 25)' : 'var(--paper-2)', padding: '10px 12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 4 }}>
@@ -44,12 +70,7 @@ function Answer({ m, meetingId, onNavigate }: { m: AskMessage; meetingId: string
         {m.pending && <span style={{ color: 'var(--ink-4)' }}>{m.content ? '回答中…' : '思考中…'}</span>}
       </div>
       <div className="mp-ask-md" style={{ fontSize: 13.5, lineHeight: 1.7, color: m.error ? 'var(--danger, #b91c1c)' : 'var(--ink-2)', overflowWrap: 'anywhere' }}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
-          a: ({ href, children }) => (href?.startsWith('/')
-            ? <a href={href} onClick={(e) => { e.preventDefault(); onNavigate(href); }} style={{ color: 'var(--accent, #c2410c)' }}>{children}</a>
-            : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>),
-          p: ({ children }) => <p style={{ margin: '4px 0' }}>{children}</p>,
-        }}>{linkTurns(m.content, meetingId)}</ReactMarkdown>
+        {renderMarkdown(m.content, meetingId, citations, onNavigate)}
       </div>
     </div>
   );
@@ -91,13 +112,13 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
   return (
     <>
       {!isMobile && <div onClick={p.onClose} style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(0,0,0,0.12)' }} />}
-      <aside role="dialog" aria-label={p.interview?'AI 访谈':'问'} style={{
+      <aside role="dialog" aria-label={p.interview ? (p.interview.title ?? 'AI 访谈') : '问'} style={{
         position: 'fixed', zIndex: 301, top: 0, bottom: 0, right: 0, width: isMobile ? '100%' : 480,
         background: 'var(--paper)', borderLeft: '1px solid var(--line)', boxShadow: '-12px 0 32px -18px rgba(0,0,0,0.3)',
         display: 'flex', flexDirection: 'column', fontFamily: 'var(--sans)', color: 'var(--ink)',
       }}>
         <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: isMobile ? '10px 12px' : '12px 16px', borderBottom: '1px solid var(--line-2)' }}>
-          <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontWeight: 600, fontSize: 20 }}>{p.interview?'AI 访谈':'问'}</div>
+          <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontWeight: 600, fontSize: 20 }}>{p.interview ? (p.interview.title ?? 'AI 访谈') : '问'}</div>
           <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.meetingTitle}</div>
           {!p.interview && hasAnswers && <button type="button" onClick={() => void save()} style={btn} title="整段对话存入知识库（模拟回答会标注）">存入知识库</button>}
           {p.messages.length > 0 && !p.interview?.previewLabel && <button type="button" onClick={() => { p.onClear(); setSaveState(null); }} style={btn}>清空</button>}
@@ -152,11 +173,13 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
               <div style={{ padding: '8px 12px', borderRadius: 10, background: 'var(--ink)', color: 'var(--paper)', fontSize: 13.5, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{m.content}</div>
             </div>
           ) : p.interview ? (
-            <div key={m.id} style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.7}} role={m.error?'alert':undefined}>
+            <div key={m.id} style={{ overflowWrap: 'anywhere', lineHeight: 1.7 }} role={m.error ? 'alert' : undefined}>
               <strong>{m.respondentName}</strong>
-              <div>{m.content || (m.pending?'思考中…':'')}</div>
+              <div className="mp-ask-md" style={{ whiteSpace: 'pre-wrap' }}>
+                {m.content ? renderMarkdown(m.content, p.meetingId, p.citations, go) : (m.pending ? '思考中…' : '')}
+              </div>
             </div>
-          ) : <Answer key={m.id} m={m} meetingId={p.meetingId} onNavigate={go} />))}
+          ) : <Answer key={m.id} m={m} meetingId={p.meetingId} citations={p.citations} onNavigate={go} />))}
           {saveState && <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{saveState}</div>}
         </div>
 
@@ -164,13 +187,13 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
           {p.interview&&<div style={{marginBottom:8,fontSize:12}}>{p.interview.hint}</div>}
           <textarea disabled={p.interview?.limit} maxLength={p.interview?4000:undefined} value={input} onChange={(e) => setInput(e.target.value)} rows={isMobile ? 2 : 3}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}
-            placeholder={p.interview?'回答问题，或补充你想关注的业务范围…':p.respondents.length ? `问${p.respondents.map(respondentLabel).join('、')}…` : '先添加回答者'}
+            placeholder={p.interview ? (p.interview.placeholder ?? '回答问题，或补充你想关注的业务范围…') : p.respondents.length ? `问${p.respondents.map(respondentLabel).join('、')}…` : '先添加回答者'}
             style={{ width: '100%', boxSizing: 'border-box', resize: 'none', padding: '8px 10px', fontSize: 14, lineHeight: 1.55, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--paper)', color: 'var(--ink)', fontFamily: 'var(--sans)' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
             <span style={{ flex: 1, fontSize: 11, color: 'var(--ink-4)' }}>
               {p.respondents.length > 1 ? `将依次问 ${p.respondents.length} 位` : isMobile ? '' : '⌘/Ctrl + Enter 发送'}
             </span>
-            {p.interview && <button type="button" style={btn} disabled={!p.interview.canPreview||p.loading||!!input.trim()} onClick={p.interview.onPreview}>{p.interview.previewLabel??'生成修改预览'}</button>}
+            {p.interview?.onPreview && <button type="button" style={btn} disabled={!p.interview.canPreview || p.loading || !!input.trim()} onClick={p.interview.onPreview}>{p.interview.previewLabel ?? '生成修改预览'}</button>}
             {p.loading
               ? <button type="button" onClick={p.onStop} style={btn}>停止</button>
               : <button type="button" onClick={send} disabled={p.interview?.limit || !input.trim() || p.respondents.length === 0} style={{

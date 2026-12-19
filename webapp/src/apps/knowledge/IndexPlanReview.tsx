@@ -237,6 +237,7 @@ export function IndexPlanReview({
           key={plan.rows[row].card.key}
           context={ctx}
           card={plan.rows[row].card}
+          hideAsk
           onSelect={() => {}}
         />
       </div>
