@@ -94,9 +94,9 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   registerStorylineStages(app, opts.llm);
   registerInfographic(app, opts.infographicRenderer);
   registerTimelineRules(app);
-  registerAngleRoutes(app);
+  registerAngleRoutes(app, opts.llm);
   register('/storylines/angles/:id', listing.extend({ first: z.string().min(1).max(1024).optional() }),
-    (p, q, req, db, ws) => anglePage(db, ws, p, angleId.parse(idOf(req)), q));
+    (p, q, req, db, ws) => anglePage(db, ws, p, angleId.parse(idOf(req)), q, opts.llm));
   register('/graph', common, async (p, q, req, db, ws) => ({
     data: {
       domains: p.domains,

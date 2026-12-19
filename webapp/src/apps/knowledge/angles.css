@@ -167,3 +167,36 @@
 .kb-rule-panel p {
   line-height: 1.65;
 }
+.kb-angle-facts,
+.kb-angle-packet {
+  margin: 0;
+  padding-inline-start: 20px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.kb-angle-facts {
+  flex-basis: 100%;
+}
+.kb-angle-packet {
+  max-height: 32vh;
+  overflow: auto;
+  margin-block: 10px;
+  padding: 12px;
+  background: var(--kb-bg);
+}
+.kb-angle-review label {
+  display: block;
+  margin-block: 12px;
+}
+.kb-angle-review button {
+  font: inherit;
+  color: var(--kb-accent-dark);
+}
+.kb-angle-review button:disabled {
+  opacity: 0.55;
+}
+.kb-angle-label {
+  flex-basis: 100%;
+  color: var(--kb-ink);
+  font-weight: 600;
+}

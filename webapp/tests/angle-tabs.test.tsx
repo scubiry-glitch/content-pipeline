@@ -112,30 +112,28 @@ it('搜索、指定来源和翻页不会退出视角，详情深链仍可单列'
   expect(mock.mock.calls[0][2]).toBe(c.signal);
 });
 it('规则预览只发 GET 请求，区分来源变更、索引与引用', async () => {
-  mock
-    .mockReset()
-    .mockImplementation(async (path) => ({
-      data: {
-        stats: [{ id: 'a', label: '回款', matched: 2, selected: 1, overlap: 1 }],
-        total: 0,
-        samples: [],
-        impact: path.includes('rule=a')
-          ? {
-              before: 4,
-              after: 3,
-              same: 1,
-              partial: 0,
-              moved: 1,
-              lost: 1,
-              gained: 0,
-              indexLost: 1,
-              indexAdded: 0,
-              krIds: ['KR1'],
-              affected: [{ key: 'a', label: '回款', current: true, indexChange: '退出' }],
-            }
-          : undefined,
-      },
-    }));
+  mock.mockReset().mockImplementation(async (path) => ({
+    data: {
+      stats: [{ id: 'a', label: '回款', matched: 2, selected: 1, overlap: 1 }],
+      total: 0,
+      samples: [],
+      impact: path.includes('rule=a')
+        ? {
+            before: 4,
+            after: 3,
+            same: 1,
+            partial: 0,
+            moved: 1,
+            lost: 1,
+            gained: 0,
+            indexLost: 1,
+            indexAdded: 0,
+            krIds: ['KR1'],
+            affected: [{ key: 'a', label: '回款', current: true, indexChange: '退出' }],
+          }
+        : undefined,
+    },
+  }));
   let tree!: ReturnType<typeof create>;
   await act(async () => {
     tree = create(
@@ -149,5 +147,94 @@ it('规则预览只发 GET 请求，区分来源变更、索引与引用', async
   });
   expect(JSON.stringify(tree.toJSON())).toContain('KR1');
   expect(mock.mock.calls.every(([p, m]) => m === 'GET' && p.includes('scopeId=s'))).toBe(true);
+  act(() => tree.unmount());
+});
+
+import { AngleEvidence } from '../src/apps/knowledge/AngleTabs';
+it('长期视角只展示命中事实，旧决定折叠为线索，模型只在核对材料并确认后调用', async () => {
+  const suggestion = {
+    ...rec,
+    anchor: undefined,
+    kind: 'business',
+    title: '设备验收',
+    meetings: 2,
+    facts: 4,
+    examples: rec.examples.map((m) => ({ ...m, text: m.label + '交付验收' })),
+  };
+  const catalog = {
+    revision: 1,
+    pins: [],
+    groups: [],
+    suggestions: [suggestion],
+    clues: [rec],
+    review: {
+      revision: rec.version,
+      packet: [{ topic: '设备验收', facts: [{ id: 1, text: '设备验收材料', meeting: 1, line: 1 }] }],
+    },
+  };
+  mock
+    .mockReset()
+    .mockImplementation(async (_path, method) => ({
+      data: method === 'POST' ? { status: 'generated' } : catalog,
+    }));
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <MemoryRouter>
+        <GraphSuggestions open ctx={{ workspaceId: 'w', scopeId: 's' }} />
+      </MemoryRouter>,
+    );
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain('2 场独立会议');
+  expect(JSON.stringify(tree.toJSON())).toContain('持续性待验证');
+  expect(JSON.stringify(tree.toJSON())).toContain('关联线索');
+  expect(mock.mock.calls.every((r) => r[1] === 'GET')).toBe(true);
+  const send = () => tree.root.findAllByType('button').find((b) => b.children[0] === '确认发送并归纳')!;
+  expect(send().props.disabled).toBe(true);
+  await act(async () => {
+    tree.root.findByProps({ type: 'checkbox' }).props.onChange({ target: { checked: true } });
+  });
+  await act(async () => {
+    await send().props.onClick();
+  });
+  expect(mock).toHaveBeenCalledWith(
+    '/knowledge/storylines/angles/review?workspaceId=w&scopeId=s',
+    'POST',
+    undefined,
+    { confirmed: true, revision: rec.version },
+  );
+  act(() => tree.unmount());
+});
+it('试读展示具体证据和逐字稿入口，历史与线索不占跨会候选数', async () => {
+  const focus = {
+    ...rec,
+    anchor: undefined,
+    kind: 'business',
+    title: '设备验收',
+    meetings: 2,
+    facts: 3,
+    question: '尾款如何验收？',
+  };
+  const item = { ...rec.examples[0], text: '交付设备并验收' };
+  mock
+    .mockReset()
+    .mockResolvedValue({
+      data: { suggestions: [], groups: [], clues: [rec], history: [focus], pins: [], revision: 1 },
+    });
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <MemoryRouter>
+        <GraphSuggestions open ctx={{ workspaceId: 'w' }} />
+        <AngleEvidence angle={focus} card={{ angleMatches: [item] } as any} />
+      </MemoryRouter>,
+    );
+  });
+  const text = JSON.stringify(tree.toJSON());
+  expect(text).toContain('0 个跨会候选');
+  expect(text).toContain('历史议题');
+  expect(text).toContain('交付设备并验收');
+  expect(text).toContain('尾款如何验收？');
+  expect(tree.root.findAllByType('a').filter((a) => a.props.href.includes('turn=3'))).toHaveLength(1);
   act(() => tree.unmount());
 });

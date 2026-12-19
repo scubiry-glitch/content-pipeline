@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ReviewAngles } from './ReviewAngles';
 import { Plus, SlidersHorizontal, X } from 'lucide-react';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { meetingTranscriptTurnLink } from '../../shared/appLinks';
@@ -23,7 +24,22 @@ export function AngleEvidence({ angle, card }: { angle: Angle; card: Card }) {
       ) : (
         <>
           <strong>{angle.title}</strong>
-          {angle.anchor ? (
+          {angle.kind === 'business' ? (
+            <>
+              <span>{angle.question ? '模型建议关注 · ' + angle.question : '当前证据未经模型复核。'}</span>
+              <div className="kb-angle-label">{card.label} · 仅展示本线命中事实</div>
+              <ol className="kb-angle-facts">
+                {card.angleMatches.map((m, i) => (
+                  <li key={i}>
+                    {m.text}{' '}
+                    {m.citation && (
+                      <Original at={m.citation}>{(m.at?.slice(0, 10) ?? '') + ' 原话'}</Original>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : angle.anchor ? (
             <>
               <Original at={angle.anchor}>原决定</Original>
               {card.angleMatches.map(
@@ -107,7 +123,7 @@ function useAngles(ctx: GraphContext, current: string, enabled = true, nav = fal
       return false;
     }
   }
-  return { data, busy, error, apply, retry: () => refresh((n) => n + 1) };
+  return { ctx, data, busy, error, apply, retry: () => refresh((n) => n + 1) };
 }
 type Controls = ReturnType<typeof useAngles>;
 function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
@@ -124,16 +140,34 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
   const groups = data.groups.filter((g) => g.title.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="kb-angle-list">
-      {data.suggestions.length === 0 && <small>暂无新的多线共同依据，可按主体或议题添加视角。</small>}
+      {data.suggestions.length === 0 ? (
+        <small>暂无新的长期视角，可展开关联线索或按主体、议题查看。</small>
+      ) : (
+        <small>
+          {data.reviewed
+            ? '模型筛选 · 已核对跨会证据范围，业务判断仍需确认'
+            : '跨会候选 · 同一项目的多场会议反复涉及，尚未经过模型复核'}
+        </small>
+      )}
       {data.suggestions.map((a) => (
         <article key={a.id}>
           <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
           <div>
-            {a.count} 条线有直接依据 {a.anchor && <Original at={a.anchor}>原决定</Original>}
+            {a.kind === 'business' ? (
+              <>
+                {a.question && <div>{a.question}</div>}
+                {a.meetings + ' 场独立会议 · ' + a.count + ' 条线 · ' + a.facts + ' 条事实'}
+                {a.examples[0]?.at && ' · 最近 ' + a.examples[0].at.slice(0, 10)}
+                {a.meetings === 2 && <small> · 持续性待验证</small>}
+              </>
+            ) : (
+              a.count + ' 条线有直接依据'
+            )}{' '}
+            {a.anchor && <Original at={a.anchor}>原决定</Original>}
           </div>
           {a.examples.map((m) => (
             <div key={m.key}>
-              {m.label} {m.citation && <Original at={m.citation}>原话</Original>}
+              {m.text ?? m.label} {m.citation && <Original at={m.citation}>原话</Original>}
             </div>
           ))}
           <footer>
@@ -152,7 +186,58 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
           </footer>
         </article>
       ))}
-      <details open={!data.suggestions.length}>
+      {data.reviewDisabled && <small>当前工作区未开放模型复核，仍可试读和固定跨会候选。</small>}
+      {!!data.setAside?.length && (
+        <details>
+          <summary>本次复核未入选 · {data.setAside.length}</summary>
+          {data.setAside.map((a) => (
+            <article key={a.id}>
+              <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
+            </article>
+          ))}
+        </details>
+      )}
+      {data.review && (
+        <ReviewAngles key={data.review.revision} preview={data.review} ctx={model.ctx} refresh={retry} />
+      )}
+      {!!data.history?.length && (
+        <details>
+          <summary>历史议题 · {data.history.length}</summary>
+          <p>距本范围最近一条有效项目事实已超过 30 天，仍可试读或固定。</p>
+          {data.history.map((a) => (
+            <article key={a.id}>
+              <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
+              <div>
+                {a.meetings} 场独立会议 · {a.count} 条线 · {a.examples[0]?.at?.slice(0, 10)}
+              </div>
+            </article>
+          ))}
+        </details>
+      )}
+      {!!data.clues?.length && (
+        <details>
+          <summary>关联线索 · {data.clues.length}</summary>
+          <p>多条线关联同一决定，尚不足以判断长期价值。</p>
+          {data.clues.map((a) => (
+            <article key={a.id}>
+              <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
+              <div>
+                {a.count} 条线 · {a.anchor && <Original at={a.anchor}>原决定</Original>}
+              </div>
+              <footer>
+                <Link to={angleHref(a.id, scopeId)}>查看关联</Link>
+                <button
+                  disabled={busy}
+                  onClick={() => apply({ action: 'ignore', id: a.id, version: a.version })}
+                >
+                  忽略本次
+                </button>
+              </footer>
+            </article>
+          ))}
+        </details>
+      )}
+      <details open={!data.suggestions.length && !data.clues?.length && !data.history?.length}>
         <summary>按主体或议题查看 · {data.groups.length}</summary>
         <input
           type="search"
@@ -177,7 +262,12 @@ export function GraphSuggestions({ ctx, open }: { ctx: GraphContext; open: boole
   const model = useAngles(ctx, '', expanded);
   return (
     <details className="kb-angle-panel" open={expanded} onToggle={(e) => expand(e.currentTarget.open)}>
-      <summary>发现视角 {model.data ? '· ' + model.data.suggestions.length + ' 条建议' : ' '}</summary>
+      <summary>
+        发现视角{' '}
+        {model.data
+          ? '· ' + model.data.suggestions.length + (model.data.reviewed ? ' 条建议' : ' 个跨会候选')
+          : ' '}
+      </summary>
       {expanded && <Picker model={model} scopeId={ctx.scopeId} />}
     </details>
   );

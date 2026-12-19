@@ -72,6 +72,7 @@ export async function trackEvidence(
     p,
     cards.length ? p.nodes : [],
   );
+  const dates = new Map(p.nodes.map(n=>[n.id,n.at]));
   for (const f of points) {
     const family = families.get(f.meetingId);
     if (!family) continue;
@@ -82,6 +83,7 @@ export async function trackEvidence(
       family,
       kind: f.kind,
       agenda: f.agenda,
+      at: dates.get(f.id) ?? undefined,
       projectName: f.projectName,
       state: f.state,
       project: f.project,

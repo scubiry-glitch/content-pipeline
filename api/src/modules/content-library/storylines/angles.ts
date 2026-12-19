@@ -11,10 +11,25 @@ const templates = {
 } as const;
 type Kind = keyof typeof templates;
 type Citation = { meetingId: string; turn: number };
-type Match = { key: string; label: string; from?: string; to?: string; at?: string; citation?: Citation };
+type Match = {
+  session?: number;
+  factKind?: string;
+  agenda?: string;
+  text?: string;
+  key: string;
+  label: string;
+  from?: string;
+  to?: string;
+  at?: string;
+  citation?: Citation;
+};
 export type Angle = {
   id: string;
-  kind: Kind | 'subject' | 'topic';
+  kind: Kind | 'subject' | 'topic' | 'business';
+  meetings?: number;
+  historical?: boolean;
+  setAside?: boolean;
+  question?: string;
   title: string;
   anchor?: Citation;
   matches: Match[];

@@ -1343,8 +1343,9 @@ it('G11 · 同一决定的多线引用、个人页签隔离、停用预览、入
   await link(a, 'active');
   await link(b, 'active');
   const catalog = await get('angles');
-  expect(catalog.suggestions).toHaveLength(1);
-  const { id } = catalog.suggestions[0],
+  expect(catalog.suggestions).toEqual([]);
+  expect(catalog.clues).toHaveLength(1);
+  const { id } = catalog.clues[0],
     path = 'angles/' + id;
   const before = await get('perspectives');
   const otherScope = randomUUID();
@@ -1393,4 +1394,133 @@ it('G11 · 同一决定的多线引用、个人页签隔离、停用预览、入
   expect((await get('angles')).pins).toEqual([{ id, title: '视角不可用', unavailable: true }]);
   expect((await patch('angles', { revision: 1, action: { action: 'close', id } })).statusCode).toBe(200);
   expect((await get('angles')).pins).toEqual([]);
+});
+
+it('G12 · 项目下独立跨会议题，模型预览校验、缓存、固定与证据失效', async () => {
+  selected = anglesWs;
+  const db = fixture.pool,
+    ws = selected,
+    scope = randomUUID();
+  await db.query(readFileSync('src/modules/content-library/migrations/048-storyline-angles.sql', 'utf8'));
+  await db.query(readFileSync('src/modules/content-library/migrations/023-model-jobs.sql', 'utf8'));
+  const audit = readFileSync('src/db/migrations/049-confidentiality-and-egress-audit.sql', 'utf8');
+  await db.query(audit.slice(audit.indexOf('CREATE TABLE IF NOT EXISTS kernel_egress_audit')));
+  await db.query(
+    'CREATE TABLE IF NOT EXISTS mn_agenda_members(agenda_item_id uuid,node_type text,node_id uuid)',
+  );
+  await db.query('UPDATE workspaces SET settings=$2 WHERE id=$1', [
+    ws,
+    { contentLibraryModelJobs: { summary: { enabled: true, dailyLimit: 3 } } },
+  ]);
+  await db.query("INSERT INTO mn_scopes(id,kind,name,workspace_id) VALUES ($1,'project','蓝湖扩建',$2)", [
+    scope,
+    ws,
+  ]);
+  const ids: string[] = [];
+  const { createEntry } = await import('../../../src/kernel/registry/index.js');
+  const sub = await createEntry(db, ws, {
+    kind: 'entity',
+    role: 'subject',
+    name: '蓝湖扩建',
+    state: 'confirmed',
+  });
+  for (const label of ['现场抽样', '尾款约定', '返修复核']) {
+    const issue = await createEntry(db, ws, {
+      kind: 'topic',
+      role: 'issue',
+      name: label,
+      state: 'confirmed',
+    });
+    await db.query("INSERT INTO content_dashboard_config VALUES ($1,'route',$2,$3,$4,$5)", [
+      ws,
+      label,
+      { subjectsAny: ['蓝湖扩建'], matchAny: [label], priority: 10, signal: 'high' },
+      issue.id,
+      sub.id,
+    ]);
+    const m = await meeting(
+      '蓝湖扩建',
+      '2026-11-0' + (ids.length + 1),
+      '蓝湖扩建设备验收标准涉及' + label,
+      false,
+      'decision',
+    );
+    ids.push(m.id);
+    await db.query('INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id) VALUES ($1,$2,$3)', [
+      ws,
+      scope,
+      m.id,
+    ]);
+    const agenda = randomUUID();
+    await db.query(
+      "INSERT INTO mn_agenda_items(workspace_id,meeting_id,id,title) VALUES ($1,$2,$3,'设备验收标准')",
+      [ws, m.id, agenda],
+    );
+    await db.query("INSERT INTO mn_agenda_members VALUES ($1,'decision',$2)", [agenda, m.question]);
+  }
+  const base = '/api/v1/knowledge/storylines/angles';
+  const catalog = async () => {
+    const r = await app.inject(base);
+    expect(r.statusCode, r.body.slice(0, 180)).toBe(200);
+    return r.json().data;
+  };
+  const connection = await import('../../../src/db/connection.js');
+  const provider = await import('../../../src/modules/content-library/model/provider.js');
+  const connect = vi.spyOn(connection, 'getClient').mockImplementation(() => db.connect());
+  const route = vi.spyOn(provider, 'contentModelRouteIdentity').mockReturnValue(['local', 'fixture']);
+  const ask = vi.spyOn(provider.routerLlm, 'completeWithSystem').mockResolvedValue(
+    JSON.stringify({
+      picks: [{ candidate: 1, keep: [1, 2, 3], title: '设备验收进展', question: '验收如何影响尾款？' }],
+    }),
+  );
+  try {
+    const first = await catalog();
+    expect(first.suggestions).toMatchObject([{ meetings: 3, count: 3 }]);
+    const id = first.suggestions[0].id;
+    expect((await app.inject(base + '/' + id)).json().data.total).toBe(3);
+    expect((await app.inject(base + '/' + id + '?scopeId=' + scope)).statusCode).toBe(404);
+    const review = (revision: string, confirmed = true) =>
+      app.inject({
+        method: 'POST',
+        url: base + '/review?workspaceId=' + ws,
+        payload: { confirmed, revision },
+      });
+    expect((await review(first.review.revision, false)).statusCode).toBe(400);
+    expect((await review('a'.repeat(64))).statusCode).toBe(409);
+    await db.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [ws]);
+    const offline = await catalog();
+    expect(offline.review).toBeUndefined();
+    expect(offline.reviewDisabled).toBe(true);
+    expect((await review(first.review.revision)).json().data.status).toBe('disabled');
+    await db.query('UPDATE workspaces SET settings=$2 WHERE id=$1', [
+      ws,
+      { contentLibraryModelJobs: { summary: { enabled: true, dailyLimit: 3 } } },
+    ]);
+    expect(ask).not.toHaveBeenCalled();
+    const approved = await review(first.review.revision);
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(approved.json().data.status).toBe('generated');
+    expect((await catalog()).suggestions[0]).toMatchObject({ id, title: '设备验收进展' });
+    expect(
+      (await db.query('SELECT decision FROM kernel_egress_audit WHERE workspace_id=$1', [ws])).rows,
+    ).toEqual([{ decision: 'confirmed_allowed' }]);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(ask.mock.calls[0][1]).toBe(JSON.stringify(first.review.packet));
+    const saved = await app.inject({
+      method: 'PATCH',
+      url: base + '?workspaceId=' + ws,
+      payload: { revision: first.revision, action: { action: 'pin', id } },
+    });
+    expect(saved.statusCode).toBe(200);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [ws, ids[0]]);
+    const reduced = await catalog();
+    expect(reduced.pins).toMatchObject([{ id, count: 2 }]);
+    expect(JSON.stringify(reduced)).not.toContain('设备验收进展');
+    expect((await review(first.review.revision)).statusCode).toBe(409);
+    expect(ask).toHaveBeenCalledOnce();
+  } finally {
+    connect.mockRestore();
+    route.mockRestore();
+    ask.mockRestore();
+  }
 });

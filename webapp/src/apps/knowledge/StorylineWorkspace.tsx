@@ -213,7 +213,9 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               )}
               {cards.length ? (
                 <StorylineIndexTree
-                  cards={cards}
+                  cards={page.angle?.kind==='business'
+                    ? cards.map(c=>({...c,memberCount:c.angleMatches?.length??0}))
+                    : cards}
                   selectedKey={selectedKey ?? ''}
                   onSelect={selectLine}
                   describe={page.lens === 'discovery' || page.lens === 'leads'
@@ -246,9 +248,21 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
             </button>
           )}
           {page.angle&&<AngleEvidence angle={page.angle} card={card}/>}
-          <StorylineReader key={card.key} card={card} context={context} onSelect={selectLine} />
+          {page.angle?.kind==='business' && card.angleMatches ? (
+            <FullLine key={page.angle.id+card.key} count={card.memberCount}>
+              <StorylineReader card={card} context={context} onSelect={selectLine} />
+            </FullLine>
+          ) : <StorylineReader key={card.key} card={card} context={context} onSelect={selectLine} />}
         </div>
       )}
     </div>
   );
+}
+
+function FullLine({ count,children }:{count:number;children:React.ReactNode}){
+  const [show,setShow]=useState(false);
+  return <details onToggle={e=>setShow(e.currentTarget.open)}>
+    <summary>查看完整故事线 · 共 {count} 份证据，含视角外内容</summary>
+    {show&&children}
+  </details>;
 }

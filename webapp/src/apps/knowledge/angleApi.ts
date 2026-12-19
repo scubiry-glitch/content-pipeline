@@ -1,7 +1,7 @@
 import type { GraphContext } from './graphApi';
 import { knowledgeRequest } from './knowledgeApi';
 export type Citation = { meetingId: string; turn: number };
-export type AngleMatch = { key: string; label: string; citation?: Citation; at?: string };
+export type AngleMatch = { text?: string; key: string; label: string; citation?: Citation; at?: string };
 export type Angle = {
   id: string;
   title: string;
@@ -9,9 +9,40 @@ export type Angle = {
   version: string;
   examples: AngleMatch[];
   anchor?: Citation;
+  kind?: string;
+  meetings?: number;
+  facts?: number;
+  question?: string;
 };
 export type Pin = Pick<Angle, 'id' | 'title' | 'count'> & { unavailable?: boolean };
-export type Catalog = { revision: number; pins: Pin[]; current?: Angle; groups: Pin[]; suggestions: Angle[] };
+export type ReviewPacket = {
+  revision: string;
+  packet: {
+    topic: string;
+    facts: {
+      id: number;
+      meeting: number;
+      line: number;
+      text: string;
+      kind?: string;
+      date?: string;
+      agenda?: string;
+    }[];
+  }[];
+};
+export type Catalog = {
+  review?: ReviewPacket;
+  reviewed?: boolean;
+  reviewDisabled?: boolean;
+  setAside?: Angle[];
+  history?: Angle[];
+  clues?: Angle[];
+  revision: number;
+  pins: Pin[];
+  current?: Angle;
+  groups: Pin[];
+  suggestions: Angle[];
+};
 export type Action = {
   id: string;
   action: 'pin' | 'close' | 'left' | 'right' | 'rename' | 'ignore';
@@ -34,6 +65,14 @@ export function angleApi(ctx: GraphContext) {
       if (nav) p.set('nav', '1');
       if (current) p.set('current', current);
       return knowledgeRequest<{ data: Catalog }>(base + 'angles?' + p, 'GET', signal);
+    },
+    review(revision: string) {
+      return knowledgeRequest<{ data: { status: string } }>(
+        base + 'angles/review?' + params,
+        'POST',
+        undefined,
+        { confirmed: true, revision },
+      );
     },
     save(action: Action, revision: number) {
       return knowledgeRequest(base + 'angles?' + params, 'PATCH', undefined, { action, revision });

@@ -1,3 +1,5 @@
+import { registerAngleReview } from './angleReview.js';
+import type { LLMAdapter } from '../types.js';
 import { buildViewMeta } from '../../../kernel/contracts/index.js';
 import { routeImpact } from '../views/routeImpact.js';
 import type { FastifyInstance } from 'fastify';
@@ -16,7 +18,8 @@ import { angleCatalog, angleModel } from '../views/storylineAngles.js';
 import { indexState } from '../views/storylinePerspectives.js';
 
 const query = z.object({ workspaceId: z.string().uuid(), scopeId: z.string().uuid().optional() }).strict();
-export function registerAngleRoutes(app: FastifyInstance) {
+export function registerAngleRoutes(app: FastifyInstance, provider?: LLMAdapter) {
+  registerAngleReview(app, provider);
   app.get('/storylines/angles', (req, reply) =>
     inKnowledgeWorkspace(req, reply, async (db, ws) => {
       const actor = req.auth?.user?.id;
@@ -40,7 +43,7 @@ export function registerAngleRoutes(app: FastifyInstance) {
           meta: buildViewMeta([]),
         };
       const p = await loadKnowledgeProjection(db, ws, scope);
-      return angleCatalog(db, ws, scope, p, state, current);
+      return angleCatalog(db, ws, scope, p, state, current, provider);
     }),
   );
   app.get('/storylines/route-impact', (req, reply) =>
@@ -86,7 +89,7 @@ export function registerAngleRoutes(app: FastifyInstance) {
       if (current.revision !== revision) return reply.code(409).send({ message: '页签已变化，请刷新' });
       const p = await loadKnowledgeProjection(db, ws, scope);
       if (action.action !== 'close') {
-        const { angles } = await angleModel(db, ws, scope, p, new Set([action.id]));
+        const { angles } = await angleModel(db, ws, scope, p, new Set([action.id]), provider);
         const a = angles.find((x) => x.id === action.id);
         if (!a || (action.action === 'ignore' && action.version !== a.version)) return;
       }
