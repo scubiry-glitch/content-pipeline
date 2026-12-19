@@ -1,3 +1,5 @@
+import { angleStory,storyPage } from '../views/angleStory.js';
+import {loadBaseProjection} from '../views/projection.js';
 import { readFocus } from '../views/storylineFocus.js';
 import { readBoard, readLineExecution } from '../views/storylineBoard.js';
 import { resolveLine } from '../storylines/identity.js';
@@ -79,7 +81,17 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
         }
         const meetingOnly = focus || ('meetingOnly' in query && query.meetingOnly === 'true');
         if (source && meetingOnly) return reply.code(400).send({ message: '来源筛选不能同时指定' });
-        const projection = await loadKnowledgeProjection(db, ws, scopeId ?? null, source, meetingOnly);
+        const ref=path.startsWith('/storylines/:id')?idOf(req):'';
+        const virtual=/^angle:[a-f0-9]{64}$/.test(ref);
+        const load=virtual||path==='/storylines/angles/:id'?loadBaseProjection:loadKnowledgeProjection;
+        let projection = await load(db, ws, scopeId ?? null, source, meetingOnly);
+        if(virtual){
+          const actor=req.auth?.user?.id;
+          if(!actor||req.auth?.via==='api-key')return;
+          const story=await angleStory(db,ws,scopeId??null,projection,ref.slice(6),actor,opts.llm);
+          if(!story)return;
+          projection=story.projection;
+        }
         return read(projection, query, req, db, ws);
       });
     });
@@ -95,8 +107,18 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   registerInfographic(app, opts.infographicRenderer);
   registerTimelineRules(app);
   registerAngleRoutes(app, opts.llm);
-  register('/storylines/angles/:id', listing.extend({ first: z.string().min(1).max(1024).optional() }),
-    (p, q, req, db, ws) => anglePage(db, ws, p, angleId.parse(idOf(req)), q, opts.llm));
+  register('/storylines/angles/:id', listing.extend({ first: z.string().min(1).max(1024).optional(),aggregate:z.literal('1').optional() }),
+    async (p, q, req, db, ws) => {
+      const id=angleId.parse(idOf(req));
+      if(q.aggregate){
+        const actor=req.auth?.user?.id;
+        if(!actor||req.auth?.via==='api-key')return;
+        const page=await storyPage(db,ws,p,id,q,actor,['owner','admin'].includes(req.auth?.workspace?.role??''),opts.llm);
+        if(page)return page;
+      }
+      const legacy=await anglePage(db,ws,p,id,q,opts.llm);
+      return q.aggregate&&legacy?.data.angle.kind==='business'?undefined:legacy;
+    });
   register('/graph', common, async (p, q, req, db, ws) => ({
     data: {
       domains: p.domains,

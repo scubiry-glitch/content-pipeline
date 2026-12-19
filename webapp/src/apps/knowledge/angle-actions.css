@@ -1,0 +1,88 @@
+.kb-angle-actions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--kb-ink-2);
+}
+.kb-angle-actions summary {
+  color: var(--kb-accent-dark);
+  cursor: pointer;
+  font-weight: 600;
+}
+.kb-angle-actions details[open] {
+  width: 100%;
+}
+.kb-angle-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 14px;
+  border: 1px solid var(--kb-line);
+  border-radius: var(--kb-radius);
+  background: var(--kb-surface);
+}
+.kb-angle-editor :is(h4, p, ul) {
+  margin: 0;
+}
+.kb-angle-editor label,
+.kb-feedback-packet {
+  width: 100%;
+}
+.kb-feedback-packet {
+  max-height: 24vh;
+  overflow: auto;
+  border-block: 1px solid var(--kb-line-soft);
+  padding-block: 8px;
+}
+.kb-feedback-packet ol {
+  margin: 6px 0 0;
+  padding-left: 24px;
+}
+.kb-angle-editor :is(textarea, select, input:not([type='checkbox'])) {
+  box-sizing: border-box;
+  width: 100%;
+  display: block;
+  color: var(--kb-ink);
+  border: 1px solid var(--kb-line);
+  border-radius: var(--kb-radius-sm);
+  background: var(--kb-bg);
+  font: inherit;
+  padding: 8px;
+}
+.kb-angle-actions button {
+  background: var(--kb-accent-soft);
+  color: var(--kb-accent-dark);
+  border-radius: var(--kb-radius-sm);
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+.kb-angle-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.kb-angle-actions [role='dialog'] {
+  --paper: var(--kb-surface);
+  --paper-2: var(--kb-surface-2);
+  --ink: var(--kb-ink);
+  --ink-2: var(--kb-ink-2);
+  --ink-3: var(--kb-ink-3);
+  --ink-4: var(--kb-ink-3);
+  --line: var(--kb-line);
+  --line-2: var(--kb-line-soft);
+  --accent: var(--kb-accent);
+  --sans: var(--kb-sans);
+  --serif: var(--kb-serif);
+}
+.kb-angle-actions [role='dialog'] .kb-feedback-packet {
+  padding-inline: 14px;
+  box-sizing: border-box;
+}

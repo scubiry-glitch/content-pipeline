@@ -54,7 +54,7 @@ export async function readSourceDetails(
   return new Map((metaRows.rows as SourceDetails[]).map((r) => [sourceKey(r), r]));
 }
 
-export async function loadKnowledgeProjection(
+export async function loadBaseProjection(
   db: StorylineQueryClient,
   ws: string,
   scope: string | null,
@@ -194,10 +194,18 @@ export async function loadKnowledgeProjection(
     topics: catalog.issues.filter((t) => usedTopics.has(t.id)).map(({ id, label }) => ({ id, label })),
   };
 }
-export type KnowledgeProjection = Awaited<ReturnType<typeof loadKnowledgeProjection>>;
+export type KnowledgeProjection = Awaited<ReturnType<typeof loadBaseProjection>>;
 export type KnowledgeNode = KnowledgeProjection['nodes'][number];
 export type KnowledgeLine = KnowledgeProjection['lines'][number];
 
 export function lineSummary({ members, ...summary }: KnowledgeLine) {
   return summary;
+}
+
+// Discovery always reads the base. Shared subscriptions are applied once, after visibility and ownership.
+export async function loadKnowledgeProjection(...args: Parameters<typeof loadBaseProjection>): Promise<KnowledgeProjection> {
+  const p=await loadBaseProjection(...args);
+  if(!p.growth || !p.lines.length)return p;
+  const {withIndexedAngles}=await import('./angleProjection.js');
+  return withIndexedAngles(args[0],args[1],args[2],p);
 }

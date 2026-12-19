@@ -45,6 +45,7 @@ export function useStorylineIndex(context: StoryContext, query: string, selected
           const seen = new Set(cards.map((c) => c.key));
           return {
             angle: data.angle,
+            workbench:data.workbench,
             snapshot: data.snapshot,
             lens: data.lens,
             counts: data.counts,

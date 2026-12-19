@@ -7,7 +7,7 @@ import { runContentModelJob } from '../model/jobs.js';
 import { applyReview, prepareReview } from '../storylines/angleReview.js';
 import { lastingAngles } from '../storylines/lastingAngles.js';
 import type { LLMAdapter } from '../types.js';
-import { loadKnowledgeProjection } from '../views/projection.js';
+import { loadBaseProjection } from '../views/projection.js';
 import { reviewEnabled } from '../views/storylineAngles.js';
 import { trackEvidence } from '../views/storylinePerspectives.js';
 import { knowledgeRequest } from './knowledge.js';
@@ -34,7 +34,7 @@ export function registerAngleReview(app: FastifyInstance, provider?: LLMAdapter)
               .length
           )
             return;
-          const p = await loadKnowledgeProjection(db, ws, scope);
+          const p = await loadBaseProjection(db, ws, scope);
           const { tracks } = await trackEvidence(db, ws, scope, p);
           const review = prepareReview(ws, scope, lastingAngles(ws, scope, tracks));
           if (!review || review.input.revision !== revision) return;

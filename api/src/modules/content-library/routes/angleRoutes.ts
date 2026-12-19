@@ -1,3 +1,4 @@
+import { registerAngleStoryActions } from './angleStoryActions.js';
 import { registerAngleReview } from './angleReview.js';
 import type { LLMAdapter } from '../types.js';
 import { buildViewMeta } from '../../../kernel/contracts/index.js';
@@ -13,13 +14,14 @@ import {
   saveTabs,
   tabAction,
 } from '../storylines/anglePreferences.js';
-import { loadKnowledgeProjection } from '../views/projection.js';
+import { loadBaseProjection, loadKnowledgeProjection } from '../views/projection.js';
 import { angleCatalog, angleModel } from '../views/storylineAngles.js';
 import { indexState } from '../views/storylinePerspectives.js';
 
 const query = z.object({ workspaceId: z.string().uuid(), scopeId: z.string().uuid().optional() }).strict();
 export function registerAngleRoutes(app: FastifyInstance, provider?: LLMAdapter) {
   registerAngleReview(app, provider);
+  registerAngleStoryActions(app, provider);
   app.get('/storylines/angles', (req, reply) =>
     inKnowledgeWorkspace(req, reply, async (db, ws) => {
       const actor = req.auth?.user?.id;
@@ -42,7 +44,7 @@ export function registerAngleRoutes(app: FastifyInstance, provider?: LLMAdapter)
           data: { revision: state.revision, pins: [], groups: [], suggestions: [] },
           meta: buildViewMeta([]),
         };
-      const p = await loadKnowledgeProjection(db, ws, scope);
+      const p = await loadBaseProjection(db, ws, scope);
       return angleCatalog(db, ws, scope, p, state, current, provider);
     }),
   );
@@ -87,9 +89,17 @@ export function registerAngleRoutes(app: FastifyInstance, provider?: LLMAdapter)
         return;
       const current = await loadTabs(db, ws, scope, actor);
       if (current.revision !== revision) return reply.code(409).send({ message: '页签已变化，请刷新' });
-      const p = await loadKnowledgeProjection(db, ws, scope);
+      const p = await loadBaseProjection(db, ws, scope);
       if (action.action !== 'close') {
-        const { angles } = await angleModel(db, ws, scope, p, new Set([action.id]), provider);
+        const { angles } = await angleModel(
+          db,
+          ws,
+          scope,
+          p,
+          new Set([action.id]),
+          provider,
+          current.prefs.edits,
+        );
         const a = angles.find((x) => x.id === action.id);
         if (!a || (action.action === 'ignore' && action.version !== a.version)) return;
       }

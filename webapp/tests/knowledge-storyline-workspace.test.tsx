@@ -527,3 +527,55 @@ it('手机试读直达有依据的故事线，返回目录仍保留视角和范�
   expect(url.searchParams.get('scopeId')).toBe('p');
   expect(url.searchParams.get('angle')).toBe(angle);
 });
+
+it('G13 旧链接与手机试读直接展示独立聚合结果，各视图不再读取原线', async () => {
+  narrow = true;
+  const id = 'c'.repeat(64),
+    key = 'angle:' + id;
+  const card = {
+    ...cards[0],
+    key,
+    label: '设备验收',
+    memberCount: 1,
+    angleMatches: [{ key: 'a', text: '验收记录', label: '原线' }],
+  };
+  const previous = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: string) => {
+    const request = new URL(input, 'http://local');
+    if (request.pathname.includes('/storylines/angles/')) {
+      calls.push(request);
+      return Response.json({
+        data: {
+          angle: { id, kind: 'business', title: card.label, examples: [] },
+          items: [card],
+          total: 1,
+          snapshot: 'v',
+          resolvedKey: key,
+          workbench: { revision: 'x', enabled: false, canIndex: false, facts: [], targets: [] },
+        },
+      });
+    }
+    if (decodeURIComponent(request.pathname).includes(key)) {
+      calls.push(request);
+      return Response.json({ data: { ...card, members: [member], goal: { text: '验收' }, analysis: [] } });
+    }
+    return previous(input);
+  });
+  await render('/kb/storylines?angle=' + id + '&line=a&scopeId=p');
+  expect(url.searchParams.get('line')).toBe(key);
+  expect(area('故事线视图')).toBe(1);
+  expect(result()).toContain('设备验收');
+  expect(result()).toContain('AI 访谈');
+  expect(
+    links().some(
+      (l) =>
+        l.searchParams.get('line') === 'a' &&
+        !l.searchParams.has('angle') &&
+        l.searchParams.get('scopeId') === 'p',
+    ),
+  ).toBe(true);
+  expect(calls.some((u) => u.pathname.endsWith('/a/detail'))).toBe(false);
+  await act(async () => button('故事线视图').findAllByType('button')[1].props.onClick());
+  expect(result()).toContain('测试会议决议');
+  expect(calls.some((u) => decodeURIComponent(u.pathname).endsWith(key + '/detail'))).toBe(true);
+});

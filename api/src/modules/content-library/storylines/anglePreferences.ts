@@ -1,3 +1,4 @@
+import type { AngleEdit } from './angleFeedback.js';
 import { z } from 'zod';
 import type { StorylineQueryClient } from './repository.js';
 export const angleId = z.string().regex(/^[0-9a-f]{64}$/);
@@ -6,7 +7,11 @@ export const tabAction = z.discriminatedUnion('action', [
   z.object({ action: z.literal('rename'), id: angleId, name: z.string().trim().min(1).max(48) }).strict(),
   z.object({ action: z.literal('ignore'), id: angleId, version: angleId }).strict(),
 ]);
-type Tabs = { pins: { id: string; name?: string }[]; ignored: { id: string; version: string }[] };
+type Tabs = {
+  edits?: Record<string, AngleEdit>;
+  pins: { id: string; name?: string }[];
+  ignored: { id: string; version: string }[];
+};
 export function changeTabs(prev: Tabs, action: z.infer<typeof tabAction>): Tabs {
   const pins = [...prev.pins],
     i = pins.findIndex((p) => p.id === action.id);
@@ -19,7 +24,7 @@ export function changeTabs(prev: Tabs, action: z.infer<typeof tabAction>): Tabs 
     const j = i + (action.action === 'left' ? -1 : action.action === 'right' ? 1 : 0);
     if (j >= 0 && j < pins.length) [pins[i], pins[j]] = [pins[j], pins[i]];
   }
-  return { pins, ignored: ignored.slice(0, 100) };
+  return { ...prev, pins, ignored: ignored.slice(0, 100) };
 }
 export async function loadTabs(db: StorylineQueryClient, ws: string, scope: string | null, actor: string) {
   const { rows } = await db.query(
@@ -75,4 +80,22 @@ export async function saveIndex(
      SET indexed=excluded.indexed,actor=excluded.actor,updated_at=now()`,
     [ws, scope, key, indexed, actor],
   );
+}
+
+export async function subscribeIndex(
+  db: StorylineQueryClient,
+  ws: string,
+  scope: string | null,
+  id: string,
+  key: string,
+  create: boolean,
+  definition: AngleEdit,
+  actor: string,
+) {
+  await db.query(
+    `INSERT INTO content_storyline_angle_index(workspace_id,scope_id,angle_id,target_key,create_line,definition,actor)
+    VALUES($1,$2,$3,$4,$5,$6,$7)`,
+    [ws, scope, id, key, create, JSON.stringify(definition), actor],
+  );
+  if (create) await saveIndex(db, ws, scope, key, true, actor);
 }

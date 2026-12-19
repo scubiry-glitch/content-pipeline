@@ -5,7 +5,15 @@ import { ReviewAngles } from './ReviewAngles';
 import { Plus, SlidersHorizontal, X } from 'lucide-react';
 import { useOptionalAuth } from '../../contexts/AuthContext';
 import { meetingTranscriptTurnLink } from '../../shared/appLinks';
-import { angleApi, angleHref, type Action, type Angle, type Catalog, type Citation } from './angleApi';
+import {
+  angleApi,
+  angleHref,
+  sourceStoryHref,
+  type Action,
+  type Angle,
+  type Catalog,
+  type Citation,
+} from './angleApi';
 import type { GraphContext } from './graphApi';
 import type { Card } from './storiesApi';
 import './angles.css';
@@ -17,19 +25,24 @@ function Original({ at, children }: { at: Citation; children: string }) {
     </Link>
   );
 }
-export function AngleEvidence({ angle, card }: { angle: Angle; card: Card }) {
+export function AngleEvidence({ angle, card, scopeId }: { angle: Angle; card: Card; scopeId?: string }) {
   const matches = card.angleMatches;
   if (!matches?.length) return <p className="kb-angle-outside">这条故事线不在当前视角内。</p>;
   if (angle.kind !== 'business' && !angle.anchor)
     return <p className="kb-angle-outside">按「{angle.title}」归类，未推断责任关系。</p>;
   return (
     <details className="kb-angle-why">
-      <summary>与「{angle.title}」相关的 {matches.length} 条依据</summary>
+      <summary>
+        与「{angle.title}」相关的 {matches.length} 条依据
+      </summary>
       {angle.question && <p>{angle.question}</p>}
       {angle.anchor && <Original at={angle.anchor}>原决定</Original>}
       <ol className="kb-angle-facts">
         {matches.map((m, i) => (
           <li key={i}>
+            {card.key?.startsWith('angle:') && (
+              <Link to={sourceStoryHref(m.key, scopeId)}>原线 · {m.label}</Link>
+            )}{' '}
             {m.text}{' '}
             {m.citation && <Original at={m.citation}>{(m.at?.slice(0, 10) ?? '') + ' 原话'}</Original>}
           </li>
@@ -40,9 +53,9 @@ export function AngleEvidence({ angle, card }: { angle: Angle; card: Card }) {
   );
 }
 
-// 试读直达最近一条依据所在的线。固定页签仍只保存视角，后续打开时随证据更新。
+// 试读由视角本身提供成员集合。固定页签仍只保存视角，后续打开时随证据更新。
 function previewHref(a: Angle, scopeId?: string) {
-  return angleHref(a.id, scopeId, a.kind === 'business' ? a.examples[0]?.key : undefined);
+  return angleHref(a.id, scopeId, a.kind === 'business' ? 'angle:' + a.id : undefined);
 }
 function useAngles(ctx: GraphContext, current: string, enabled = true, nav = false) {
   const [data, setData] = useState<Catalog>();
@@ -54,7 +67,11 @@ function useAngles(ctx: GraphContext, current: string, enabled = true, nav = fal
     if (!current || typeof window === 'undefined') return;
     const load = () => refresh((n) => n + 1);
     window.addEventListener('focus', load);
-    return () => window.removeEventListener('focus', load);
+    window.addEventListener('kb-angle-edited', load);
+    return () => {
+      window.removeEventListener('focus', load);
+      window.removeEventListener('kb-angle-edited', load);
+    };
   }, [current]);
   useEffect(() => {
     if (!workspaceId || !enabled) return;
@@ -130,7 +147,7 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
         <p>
           {data.suggestions.length === 0
             ? '暂时没有新推荐。可以按主体或议题查找故事线。'
-            : '这些话题在多场会议中反复出现。试读可查看完整故事线，固定后可在故事线顶部继续跟进。'}
+            : '这些话题在多场会议中反复出现。试读将相关事实串成一条故事线，固定后可在故事线顶部继续跟进。'}
         </p>
         {[...data.suggestions, ...(data.history ?? []), ...(data.setAside ?? [])].some((a) => a.scores) && (
           <ScoreOrder value={order} change={setOrder} />
@@ -152,7 +169,9 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
         return (
           <article className="kb-angle-suggestion" key={a.id}>
             <div className="kb-angle-copy">
-              <h3><Link to={href}>{a.title}</Link></h3>
+              <h3>
+                <Link to={href}>{a.title}</Link>
+              </h3>
               <div className="kb-angle-meta">
                 {a.kind === 'business'
                   ? a.meetings + ' 场独立会议 · ' + a.count + ' 条故事线'
@@ -164,7 +183,9 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
               )}
             </div>
             <footer>
-              <Link className="kb-angle-read" to={href}>试读</Link>
+              <Link className="kb-angle-read" to={href}>
+                试读
+              </Link>
               <button
                 disabled={busy}
                 onClick={async () => {
@@ -173,14 +194,20 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
               >
                 固定到故事线
               </button>
-              <button disabled={busy} onClick={() => apply({ action: 'ignore', id: a.id, version: a.version })}>
+              <button
+                disabled={busy}
+                onClick={() => apply({ action: 'ignore', id: a.id, version: a.version })}
+              >
                 忽略本次
               </button>
             </footer>
             <AngleScores angle={a} order={order}>
-              {a.kind === 'business' && <p>
-                {a.facts} 条相关事实{a.meetings === 2 && ' · 持续性待验证'} · {data.reviewed ? '已由模型筛选，业务判断仍需确认' : '尚未经过模型复核'}
-              </p>}
+              {a.kind === 'business' && (
+                <p>
+                  {a.facts} 条相关事实{a.meetings === 2 && ' · 持续性待验证'} ·{' '}
+                  {data.reviewed ? '已由模型筛选，业务判断仍需确认' : '尚未经过模型复核'}
+                </p>
+              )}
               {sources}
             </AngleScores>
           </article>

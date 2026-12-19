@@ -37,6 +37,8 @@ export function StorylineReader({ card, context, onSelect, angleNote }: Props) {
   const from = location.pathname + location.search;
   const { scopeId } = context;
   const query = scopeId ? '?' + new URLSearchParams({ scopeId }) : '';
+  const virtual=card.key.startsWith('angle:');
+  const projected=virtual||card.key.startsWith('curated:');
   const manage = withKnowledgeReturn('/kb/storylines/full/' + encodeURIComponent(card.key) + query, from);
   const [members, setMembers] = useState<StorylineMemberItem[] | null>(null);
   const [rich, setRich] = useState<Detail | null>(null);
@@ -91,6 +93,7 @@ export function StorylineReader({ card, context, onSelect, angleNote }: Props) {
         setMembers(data.members);
       } catch (error) {
         if (signal.aborted) return;
+        if (virtual) throw error;
         if (error instanceof KnowledgeRequestError && error.status < 500) throw error;
         const { data } = await knowledgeApi.getStorylineDetail(card.key, context, signal);
         if (signal.aborted) return;
@@ -158,14 +161,15 @@ export function StorylineReader({ card, context, onSelect, angleNote }: Props) {
         <div className="kb-story-kicker">
           <span>{card.subjectNames.join(' · ') || '未归属'}</span>
           <span className="kb-story-status">{card.status === 'dirty' ? '归属待核' : growthNames[card.status] ?? card.status}</span>
-          <Link className="kb-story-manage" to={manage} title="确认目标、管理成员、生成信息图">
+          {virtual ? <span>自由视角</span> : <Link className="kb-story-manage" to={manage} title="确认目标、管理成员、生成信息图">
             <Settings2 size={15} aria-hidden="true" /> 管理
-          </Link>
+          </Link>}
         </div>
         <h2>{card.label}</h2>
         {angleNote}
         {card.perspective && <PerspectiveEvidence view={card.perspective} onSelect={onSelect} />}
-        {rich && <p className="kb-story-goal">{goal || '目标待确认'}{goal && !rich.goal.confirmed && '（待确认）'}</p>}
+        {virtual && rich && goal && <p className="kb-story-goal">{goal}</p>}
+        {!virtual && rich && <p className="kb-story-goal">{goal || '目标待确认'}{goal && !rich.goal.confirmed && '（待确认）'}</p>}
         <div className="kb-story-facts">
           <span>{card.memberCount} 份原始证据</span>
           <span>信号分 {card.signal.score5.toFixed(1)}{card.signal.tier === 'high' && ' · 高信号'}</span>
@@ -195,8 +199,8 @@ export function StorylineReader({ card, context, onSelect, angleNote }: Props) {
         <div className="kb-story-panel">
           {tab === 'analysis' ? (
             <>
-              <StorylineAnalysisPanel richDetail={rich} memberCount={card.memberCount} synthesis={synthesis}
-                generating={generating} generateNote={note} onGenerate={generate} />
+              {projected ? <AngleAnalysis members={members} href={evidenceUrl}/> : <StorylineAnalysisPanel richDetail={rich} memberCount={card.memberCount} synthesis={synthesis}
+                generating={generating} generateNote={note} onGenerate={generate} />}
               <StorylineAxisPanel members={members} href={evidenceUrl} />
             </>
           ) : tab === 'evidence' ? (
@@ -240,5 +244,41 @@ function StorylineEvidence({ shown, folded, evidenceUrl }: {
         ))}
       </ol>
     </>
+  );
+}
+
+function AngleAnalysis({
+  members,
+  href,
+}: {
+  members: StorylineMemberItem[];
+  href: (kind: StorylineMemberItem['kind'], id: string) => string;
+}) {
+  const groups = new Map<string, StorylineMemberItem[]>();
+  for (const m of sortStorylineMembersByTime(members)) {
+    const label = sourceKindLabel(m.kind, m.signalType);
+    groups.set(label, [...(groups.get(label) ?? []), m]);
+  }
+  return (
+    <section aria-label="视角分析">
+      <p>共 {members.length} 条依据，按业务类型和时间梳理。</p>
+      {[...groups].map(([label, items]) => (
+        <section key={label}>
+          <h4>
+            {label} · {items.length}
+          </h4>
+          <ol className="kb-story-evidence">
+            {items.map((m) => (
+              <li key={m.kind + m.id}>
+                <Link to={href(m.kind, m.id)}>
+                  <span>{m.at?.slice(0, 10)}</span>
+                  <strong>{m.title}</strong>
+                </Link>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </section>
   );
 }

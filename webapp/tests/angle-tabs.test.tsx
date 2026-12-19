@@ -15,7 +15,7 @@ import { GraphSuggestions, AngleTabs } from '../src/apps/knowledge/AngleTabs';
 import { RouteImpact } from '../src/apps/knowledge/RouteImpact';
 import { knowledgeRequest } from '../src/apps/knowledge/knowledgeApi';
 import { storiesApi } from '../src/apps/knowledge/storiesApi';
-vi.mock('../src/apps/knowledge/knowledgeApi', () => ({ knowledgeRequest: vi.fn() }));
+vi.mock('../src/apps/knowledge/knowledgeApi', () => ({ knowledgeRequest: vi.fn(), knowledgeHeaders: () => ({ Authorization: 'Bearer demo' }) }));
 vi.mock('../src/contexts/AuthContext', () => ({
   useOptionalAuth: () => ({ currentWorkspace: { id: 'w' }, user: { id: 'u' } }),
 }));
@@ -107,7 +107,7 @@ it('搜索、指定来源和翻页不会退出视角，详情深链仍可单列'
     source: 'meeting_signal',
     q: '验收',
     first: 'line',
-    offset: '30',
+    offset: '30', aggregate:'1',
   });
   expect(mock.mock.calls[0][2]).toBe(c.signal);
 });
@@ -185,7 +185,7 @@ it('长期视角只展示命中事实，旧决定折叠为线索，模型只在�
   });
   const item = tree.root.findAllByType('article')[0];
   const trial = item.findAllByType('a').find(n => n.children[0] === '试读')!;
-  expect(trial.props.href).toBe(angleHref(id, 's') + '&line=train');
+  expect(trial.props.href).toBe(angleHref(id, 's') + '&line=angle%3A' + id);
   expect(item.findAllByType('a')[0].props.href).toBe(trial.props.href);
   expect(JSON.stringify(tree.toJSON())).toContain('2 场独立会议');
   expect(JSON.stringify(tree.toJSON())).toContain('持续性待验证');
@@ -291,5 +291,115 @@ it('发现视角可按加速和反直觉独立排序，缺少依据排最后且�
   await select('original');
   expect(order()).toEqual(['未知', '提速', '逆转']);
   expect(mock).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+});
+
+import { AngleActions } from '../src/apps/knowledge/AngleActions';
+it('试读反馈须先预览并确认，AI 返回后显示差异，再次确认才应用', async () => {
+  const refresh = vi.fn();
+  const view = {
+    enabled: true,
+    revision: 'r',
+    edited: false,
+    canIndex: false,
+    targets: [],
+    facts: [
+      { id: 1, text: '交付设备', selected: true },
+      { id: 2, text: '办理培训', selected: true },
+    ],
+  };
+  mock
+    .mockReset()
+    .mockResolvedValueOnce({
+      data: {
+        proposal: {
+          title: '设备交付',
+          question: '何时交付？',
+          reason: '只留设备',
+          removed: [2],
+          added: [],
+          digest: 'check',
+        },
+      },
+    })
+    .mockResolvedValueOnce({ data: { revision: 2 } });
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <MemoryRouter>
+        <AngleActions view={view} angle={rec} ctx={{ workspaceId: 'w' }} refresh={refresh} />
+      </MemoryRouter>,
+    );
+  });
+  const button = (name: string) => tree.root.findAllByType('button').find((b) => b.children[0] === name)!;
+  expect(button('开始访谈').props.disabled).toBe(true);
+  const requests: any[] = [];
+  const stream = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    requests.push({ url: String(input), headers: init?.headers, ...JSON.parse(String(init?.body)) });
+    return new Response('event: content\ndata: {"delta":"要保留培训吗？"}\n\nevent: done\ndata: {}\n\n');
+  });
+  expect(mock).not.toHaveBeenCalled();
+  await act(async () =>
+    tree.root.findByProps({ type: 'checkbox' }).props.onChange({ target: { checked: true } }),
+  );
+  await act(async () => button('开始访谈').props.onClick());
+  expect(requests[0].url).toContain('/angles/' + id + '/interview');
+  expect(requests[0].confirmed).toBe(true);
+  expect(requests[0].headers.Authorization).toBe('Bearer demo');
+  expect(JSON.stringify(tree.toJSON())).toContain('要保留培训吗？');
+  await act(async () => tree.root.findByType('textarea').props.onChange({ target: { value: '去掉培训' } }));
+  await act(async () => button('发送').props.onClick());
+  expect(requests[1].history.at(-1).content).toBe('要保留培训吗？');
+  expect(mock).not.toHaveBeenCalled();
+  await act(async () => button('生成修改预览').props.onClick());
+  expect(JSON.stringify(mock.mock.calls[0][3])).toContain('去掉培训');
+  stream.mockRestore();
+  expect(mock).toHaveBeenCalledTimes(1);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(JSON.stringify(tree.toJSON())).toContain('移出');
+  expect(JSON.stringify(tree.toJSON())).toContain('只留设备');
+  expect(JSON.stringify(tree.toJSON())).not.toContain('纳入索引');
+  await act(async () => button('应用到我的视角').props.onClick());
+  expect(mock.mock.calls[1][3]).toEqual({ revision: 'r', proposal: 'check' });
+  expect(refresh).toHaveBeenCalledOnce();
+  act(() => tree.unmount());
+});
+
+it('管理员归并前能核对去重增量，确认时提交目标和原快照', async () => {
+  const view = {
+    enabled: true,
+    revision: 'r',
+    edited: false,
+    canIndex: true,
+    targets: [{ key: 'line1', label: '交付', related: true, count: 6, added: 1 }],
+    facts: [
+      { id: 1, text: '交付设备', selected: true },
+      { id: 2, text: '办理培训', selected: true },
+    ],
+  };
+  mock.mockReset().mockResolvedValueOnce({ data: { key: 'line1' } });
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <MemoryRouter>
+        <AngleActions view={view} angle={rec} ctx={{ workspaceId: 'w' }} refresh={vi.fn()} />
+      </MemoryRouter>,
+    );
+  });
+  const choose = (label: string, value: string) =>
+    act(() => tree.root.findByProps({ 'aria-label': label }).props.onChange({ target: { value } }));
+  choose('纳入方式', 'merge');
+  const merge = () =>
+    tree.root.findAllByType('button').find((b) => b.children[0] === '确认归并到所选故事线')!;
+  expect(merge().props.disabled).toBe(true);
+  choose('目标故事线', 'line1');
+  expect(JSON.stringify(tree.toJSON())).toContain('预计新增 1 条');
+  expect(mock).not.toHaveBeenCalled();
+  await act(async () => merge().props.onClick());
+  expect(mock).toHaveBeenCalledWith(expect.stringContaining('/index?'), 'POST', undefined, {
+    mode: 'merge',
+    target: 'line1',
+    revision: 'r',
+  });
   act(() => tree.unmount());
 });

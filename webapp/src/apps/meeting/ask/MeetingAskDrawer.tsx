@@ -9,6 +9,7 @@ import { RespondentPicker, type AskRespondentData } from './RespondentPicker';
 import { respondentLabel, type AskMessage } from './useAskStream';
 
 export interface MeetingAskDrawerProps {
+  interview?: { tools:React.ReactNode; hint:string; onPreview:()=>void; canPreview:boolean;limit:boolean };
   open: boolean;
   onClose: () => void;
   meetingId: string;
@@ -74,7 +75,7 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
   if (!p.open) return null;
   const send = () => {
     const q = input.trim();
-    if (!q || p.loading || p.respondents.length === 0) return;
+    if (!q || p.interview?.limit || p.loading || p.respondents.length === 0) return;
     p.onSend(q);
     setInput('');
     setPicking(false);
@@ -90,20 +91,20 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
   return (
     <>
       {!isMobile && <div onClick={p.onClose} style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(0,0,0,0.12)' }} />}
-      <aside role="dialog" aria-label="问" style={{
+      <aside role="dialog" aria-label={p.interview?'AI 访谈':'问'} style={{
         position: 'fixed', zIndex: 301, top: 0, bottom: 0, right: 0, width: isMobile ? '100%' : 480,
         background: 'var(--paper)', borderLeft: '1px solid var(--line)', boxShadow: '-12px 0 32px -18px rgba(0,0,0,0.3)',
         display: 'flex', flexDirection: 'column', fontFamily: 'var(--sans)', color: 'var(--ink)',
       }}>
         <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: isMobile ? '10px 12px' : '12px 16px', borderBottom: '1px solid var(--line-2)' }}>
-          <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontWeight: 600, fontSize: 20 }}>问</div>
+          <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontWeight: 600, fontSize: 20 }}>{p.interview?'AI 访谈':'问'}</div>
           <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.meetingTitle}</div>
-          {hasAnswers && <button type="button" onClick={() => void save()} style={btn} title="整段对话存入知识库（模拟回答会标注）">存入知识库</button>}
+          {!p.interview && hasAnswers && <button type="button" onClick={() => void save()} style={btn} title="整段对话存入知识库（模拟回答会标注）">存入知识库</button>}
           {p.messages.length > 0 && <button type="button" onClick={() => { p.onClear(); setSaveState(null); }} style={btn}>清空</button>}
           <button type="button" onClick={p.onClose} aria-label="关闭" style={{ ...btn, padding: '4px 9px' }}>✕</button>
         </header>
 
-        <div style={{ padding: isMobile ? '8px 12px' : '10px 16px', borderBottom: '1px solid var(--line-2)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {p.interview ? p.interview.tools : <div style={{ padding: isMobile ? '8px 12px' : '10px 16px', borderBottom: '1px solid var(--line-2)', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>问</span>
             {p.respondents.map((r) => (
@@ -136,10 +137,10 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
               <button type="button" onClick={p.onClearFocus} aria-label="取消聚焦" style={{ border: 0, background: 'transparent', cursor: 'pointer', color: 'var(--ink-4)' }}>✕</button>
             </div>
           )}
-        </div>
+        </div>}
 
         <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '12px' : '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {p.messages.length === 0 && (
+          {!p.interview && p.messages.length === 0 && (
             <div style={{ fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.7 }}>
               <p style={{ margin: '0 0 6px' }}>可以就整场会提问，也可以从议题、决策、张力、人物或原文旁的「问」按钮带着上下文进来。</p>
               <p style={{ margin: 0 }}>选多位回答者时，同一个问题会依次得到各自的回答，方便对照。参会人和花名册里的人是模拟回答，只依据他们的发言和历史记录。</p>
@@ -150,22 +151,29 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
               {m.focusTitle && <div style={{ fontSize: 10.5, color: 'var(--ink-4)', textAlign: 'right', marginBottom: 2 }}>聚焦：{m.focusTitle}</div>}
               <div style={{ padding: '8px 12px', borderRadius: 10, background: 'var(--ink)', color: 'var(--paper)', fontSize: 13.5, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{m.content}</div>
             </div>
+          ) : p.interview ? (
+            <div key={m.id} style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.7}} role={m.error?'alert':undefined}>
+              <strong>{m.respondentName}</strong>
+              <div>{m.content || (m.pending?'思考中…':'')}</div>
+            </div>
           ) : <Answer key={m.id} m={m} meetingId={p.meetingId} onNavigate={go} />))}
           {saveState && <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{saveState}</div>}
         </div>
 
         <footer style={{ borderTop: '1px solid var(--line-2)', padding: isMobile ? '8px 12px 12px' : '10px 16px 14px' }}>
-          <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={isMobile ? 2 : 3}
+          {p.interview&&<div style={{marginBottom:8,fontSize:12}}>{p.interview.hint}</div>}
+          <textarea disabled={p.interview?.limit} maxLength={p.interview?4000:undefined} value={input} onChange={(e) => setInput(e.target.value)} rows={isMobile ? 2 : 3}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }}
-            placeholder={p.respondents.length ? `问${p.respondents.map(respondentLabel).join('、')}…` : '先添加回答者'}
+            placeholder={p.interview?'回答问题，或补充你想关注的业务范围…':p.respondents.length ? `问${p.respondents.map(respondentLabel).join('、')}…` : '先添加回答者'}
             style={{ width: '100%', boxSizing: 'border-box', resize: 'none', padding: '8px 10px', fontSize: 14, lineHeight: 1.55, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--paper)', color: 'var(--ink)', fontFamily: 'var(--sans)' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
             <span style={{ flex: 1, fontSize: 11, color: 'var(--ink-4)' }}>
               {p.respondents.length > 1 ? `将依次问 ${p.respondents.length} 位` : isMobile ? '' : '⌘/Ctrl + Enter 发送'}
             </span>
+            {p.interview && <button type="button" style={btn} disabled={!p.interview.canPreview||p.loading||!!input.trim()} onClick={p.interview.onPreview}>生成修改预览</button>}
             {p.loading
               ? <button type="button" onClick={p.onStop} style={btn}>停止</button>
-              : <button type="button" onClick={send} disabled={!input.trim() || p.respondents.length === 0} style={{
+              : <button type="button" onClick={send} disabled={p.interview?.limit || !input.trim() || p.respondents.length === 0} style={{
                   padding: '6px 16px', fontSize: 13, borderRadius: 6, border: 0, cursor: 'pointer', fontWeight: 600,
                   background: 'var(--accent, #c2410c)', color: '#fff', opacity: !input.trim() || p.respondents.length === 0 ? 0.45 : 1,
                 }}>发送</button>}

@@ -42,7 +42,7 @@ export function historyFor(messages: AskMessage[], key: string) {
     .map((m) => ({ role: m.role, content: m.content }));
 }
 
-export function useAskStream(meetingId: string | undefined) {
+export function useAskStream(meetingId: string | undefined, interview?: { url: string; revision: string; headers: () => Record<string, string> }) {
   const [messages, setMessages] = useState<AskMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -59,10 +59,10 @@ export function useAskStream(meetingId: string | undefined) {
       id, role: 'assistant', content: '', respondentKey: key, respondentName: respondentLabel(r), simulated: isSimulated(r), pending: true,
     }]);
     try {
-      const res = await fetch(`${API_BASE}/meetings/${meetingId}/ask/stream`, {
-        method: 'POST', signal, credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ question, respondent: toBody(r), focus: focus ?? undefined, history }),
+      const res = await fetch(interview?.url ?? `${API_BASE}/meetings/${meetingId}/ask/stream`, {
+        method: 'POST', signal, credentials: interview ? 'include' : 'same-origin',
+        headers: { ...interview?.headers(), 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify(interview ? { question, history, revision:interview.revision, confirmed:true } : { question, respondent: toBody(r), focus: focus ?? undefined, history }),
       });
       if (!res.ok || !res.body) {
         const b = await res.json().catch(() => ({} as any));
@@ -72,8 +72,10 @@ export function useAskStream(meetingId: string | undefined) {
       const decoder = new TextDecoder();
       const sse = new SseStreamReader();
       let failed: string | null = null;
+      let doneFrame=false;
       const handle = (f: { event: string; data: any }) => {
-        if (f.event === 'content' && f.data?.delta) patch(id, (m) => ({ ...m, content: m.content + f.data.delta }));
+        if (f.event === 'done') doneFrame=true;
+        else if (f.event === 'content' && f.data?.delta) patch(id, (m) => ({ ...m, content: m.content + f.data.delta }));
         else if (f.event === 'meta' && f.data?.phase === 'respondent' && f.data.name) patch(id, (m) => ({ ...m, respondentName: String(f.data.name) }));
         else if (f.event === 'error') failed = String(f.data?.message ?? '出错了');
       };
@@ -83,12 +85,13 @@ export function useAskStream(meetingId: string | undefined) {
         for (const f of sse.push(decoder.decode(value, { stream: true }))) handle(f as any);
       }
       for (const f of sse.flush()) handle(f as any);
-      patch(id, (m) => (failed && !m.content
+      if(interview && !doneFrame && !failed)failed='访谈中断，请重试';
+      patch(id, (m) => (failed && (interview || !m.content)
         ? { ...m, pending: false, error: true, content: failed! }
         : { ...m, pending: false, content: failed ? `${m.content}\n\n（中断：${failed}）` : m.content }));
     } catch (e) {
       const aborted = (e as Error).name === 'AbortError';
-      patch(id, (m) => ({ ...m, pending: false, error: !aborted || !m.content, content: m.content || (aborted ? '已停止' : (e as Error).message) }));
+      patch(id, (m) => ({ ...m, pending: false, error: !!interview || !aborted || !m.content, content: m.content || (aborted ? '已停止' : (e as Error).message) }));
       if (aborted) throw e;
     }
   };
@@ -111,7 +114,7 @@ export function useAskStream(meetingId: string | undefined) {
       setLoading(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meetingId]);
+  }, [meetingId, interview?.url, interview?.revision]);
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
   const clear = useCallback(() => { abortRef.current?.abort(); setMessages([]); }, []);

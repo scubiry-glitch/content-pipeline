@@ -103,3 +103,41 @@ export function angleApi(ctx: GraphContext) {
     },
   };
 }
+
+export type AngleControls = {
+  revision: string;
+  enabled: boolean;
+  edited: boolean;
+  canIndex: boolean;
+  created?: string;
+  targets: { key: string; label: string; related: boolean; count: number; added: number }[];
+  facts: { id: number; text: string; date?: string; kind?: string; selected: boolean }[];
+};
+export type AngleProposal = {
+  title: string;
+  question: string;
+  reason: string;
+  added: number[];
+  removed: number[];
+  digest: string;
+};
+export function storyAction<T>(
+  ctx: GraphContext,
+  id: string,
+  action: 'feedback' | 'apply' | 'reset' | 'index',
+  body: object,
+) {
+  const params = new URLSearchParams({ workspaceId: ctx.workspaceId });
+  if (ctx.scopeId) params.set('scopeId', ctx.scopeId);
+  return knowledgeRequest<{ data: T }>(
+    '/knowledge/storylines/angles/' + encodeURIComponent(id) + '/' + action + '?' + params,
+    'POST',
+    undefined,
+    body,
+  );
+}
+export function sourceStoryHref(key: string, scopeId?: string) {
+  const params = new URLSearchParams({ line: key });
+  if (scopeId) params.set('scopeId', scopeId);
+  return '/kb/storylines?' + params;
+}

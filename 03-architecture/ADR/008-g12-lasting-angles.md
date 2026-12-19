@@ -1,5 +1,7 @@
 # ADR-008 G12－长期视角推荐
 
+> 以下保留 G12 上线记录。后续试读、个人调整与共享索引见 [G13 自由视角故事线与 AI 访谈](008-g13-angle-stories.md)。
+
 2026-12-19 · 独立分支 `feat/adr008-g12-angles`，基线 [G11 图谱视角](008-g11-graph-angles.md) `a9333e50`。原 [G12 业务理解](008-g12-business-understanding.md) 的编号和结论保留。Scope 自动打标仍暂停。
 
 ## 要解决的问题

@@ -1,3 +1,4 @@
+import { AngleActions } from './AngleActions';
 import {AngleEvidence} from './AngleTabs';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { StorylineFocus } from './StorylineFocus';
@@ -66,6 +67,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   const narrow = useIsMobile(860);
   const { page, loading, error, more, retry } = useStorylineIndex(context, query, selectedKey);
   const cards = page?.cards;
+  const aggregated=!!page?.workbench && page.angle?.kind==='business';
   useEffect(() => {
     if (selectedKey && selectedKey === page?.first && page.resolvedKey && page.resolvedKey !== selectedKey) {
       const next = new URLSearchParams(params);
@@ -86,12 +88,12 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
 
   // 桌面尊重视角排序，搜索时展示证据最多的一条。窄屏无 line 时先看目录。
   useEffect(() => {
-    if (selectedKey || narrow || !cards?.length) return;
+    if (selectedKey || (narrow&&!aggregated) || !cards?.length) return;
     const top = page?.lens || page?.angle ? cards[0] : cards.reduce((a, b) => b.memberCount > a.memberCount ? b : a);
     const next = new URLSearchParams(params);
     next.set('line', top.key);
     setParams(next, { replace: true });
-  }, [cards, narrow, selectedKey, params, setParams, page?.lens]);
+  }, [cards, narrow, selectedKey, params, setParams, page?.lens, aggregated]);
 
   const card = cards?.find((c) => c.key === selectedKey) ??
     (page?.outside?.key === selectedKey ? page?.outside : undefined);
@@ -131,7 +133,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
     }
   }, [narrow, card, query]);
   const collapsed = !narrow && indexCollapsed && !query && !!card;
-  const showIndex = !narrow || !card;
+  const showIndex = !card || (!narrow && !aggregated);
   const toggleIndex = () => {
     setIndexCollapsed(!indexCollapsed);
     try {
@@ -152,7 +154,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   );
 
   return (
-    <div className="kb-fill kb-story-browser" data-collapsed={collapsed} data-single={narrow || !card}>
+    <div className="kb-fill kb-story-browser" data-collapsed={collapsed} data-single={narrow || !card || aggregated}>
       {showIndex && (
         <aside ref={indexRef} aria-label="故事线索引" className="kb-story-index">
           {collapsed ? (
@@ -240,13 +242,16 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
       )}
       {card && (
         <div role="region" aria-label="故事线详情" className="kb-story-detail">
-          {narrow && (
+          {narrow && !aggregated && (
             <button ref={backRef} type="button" aria-label="返回故事线目录" className="kb-story-back" onClick={() => clear('line')}>
               <ArrowLeft size={16} aria-hidden="true" /> 返回目录
             </button>
           )}
-          <StorylineReader key={card.key} card={card} context={context} onSelect={selectLine}
-            angleNote={page.angle && <AngleEvidence angle={page.angle} card={card} />} />
+          <StorylineReader key={card.key+(aggregated?page.snapshot:'')} card={card} context={context} onSelect={selectLine}
+            angleNote={page.angle && <>
+              <AngleEvidence angle={page.angle} card={card} scopeId={context.scopeId}/>
+              {aggregated&&!context.source&&<AngleActions ctx={context} view={page.workbench!} angle={page.angle} refresh={retry}/>}
+            </>} />
         </div>
       )}
     </div>

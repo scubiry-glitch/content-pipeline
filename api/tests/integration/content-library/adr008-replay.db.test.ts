@@ -27,6 +27,7 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
+const angleStoryWs = randomUUID();
 const anglesWs = randomUUID(), lenses = randomUUID();
 const mixed = randomUUID();
 const focusWs = randomUUID(), reasoning = randomUUID(), business = randomUUID(), semantic = randomUUID(), independent = randomUUID(),
@@ -54,7 +55,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
+      if (!new Set<string>([angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -69,7 +70,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
+  fixture = await routingTestDatabase([angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -1396,8 +1397,7 @@ it('G11 · 同一决定的多线引用、个人页签隔离、停用预览、入
   expect((await get('angles')).pins).toEqual([]);
 });
 
-it('G12 · 项目下独立跨会议题，模型预览校验、缓存、固定与证据失效', async () => {
-  selected = anglesWs;
+async function seedAngleStory() {
   const db = fixture.pool,
     ws = selected,
     scope = randomUUID();
@@ -1459,6 +1459,11 @@ it('G12 · 项目下独立跨会议题，模型预览校验、缓存、固定与
     await db.query("INSERT INTO mn_agenda_members VALUES ($1,'decision',$2)", [agenda, m.question]);
   }
   const base = '/api/v1/knowledge/storylines/angles';
+  return { db, ws, scope, ids, base };
+}
+it('G12 · 项目下独立跨会议题，模型预览校验、缓存、固定与证据失效', async () => {
+  selected = anglesWs;
+  const { db, ws, scope, ids, base } = await seedAngleStory();
   const catalog = async () => {
     const r = await app.inject(base);
     expect(r.statusCode, r.body.slice(0, 180)).toBe(200);
@@ -1528,6 +1533,170 @@ it('G12 · 项目下独立跨会议题，模型预览校验、缓存、固定与
   } finally {
     connect.mockRestore();
     route.mockRestore();
+    ask.mockRestore();
+  }
+});
+
+it('G13 · 试读只聚合命中事实，个人修改可预览，固定与共享索引独立生长', async () => {
+  selected = angleStoryWs;
+  const { db, ws, scope, ids, base } = await seedAngleStory();
+  const first = (await app.inject(base)).json().data.suggestions[0];
+  const url = base + '/' + first.id;
+  const read = async (actor = 'replay') => {
+    const r = await app.inject({ url: url + '?aggregate=1', headers: { 'x-test-actor': actor } });
+    expect(r.statusCode, r.body.slice(0, 200)).toBe(200);
+    return r.json().data;
+  };
+  const initial = await read();
+  expect(initial.total).toBe(1);
+  const sql = readFileSync('src/modules/content-library/migrations/049-angle-index.sql', 'utf8');
+  await db.query(sql);
+  await db.query(sql);
+  const key = 'angle:' + first.id;
+  const line = (k: string) => '/api/v1/knowledge/storylines/' + encodeURIComponent(k);
+  const detail = async (k: string) => {
+    const r = await app.inject(line(k) + '/detail?evolution=true');
+    expect(r.statusCode, r.body.slice(0, 200)).toBe(200);
+    return r.json().data;
+  };
+  expect(initial.items[0]).toMatchObject({ key, memberCount: 3, label: first.title });
+  const d = await detail(key);
+  expect(d.members).toHaveLength(3);
+  expect(d.causality.evolution.phases.flatMap((p: any) => p.ids)).toHaveLength(3);
+  expect((await app.inject(line(key) + '/execution')).json().data.line.current).toHaveLength(3);
+  expect((await app.inject(line(key) + '/detail?scopeId=' + scope)).statusCode).toBe(404);
+  const migration = await read();
+  const { revision, targets } = migration.workbench;
+  const post = (action: string, payload: object, role = 'owner') =>
+    app.inject({
+      method: 'POST',
+      url: url + '/' + action + '?workspaceId=' + ws,
+      headers: { 'x-test-role': role },
+      payload,
+    });
+  const cli = await import('../../../src/modules/meeting-notes/ask/askCli.js');
+  const ask = vi.spyOn(cli, 'runAskCli').mockImplementation(async (opts) => {
+    const text = opts.system.includes('仅返回 JSON')
+      ? JSON.stringify({
+          title: '设备验收与返修',
+          question: '返修怎样验收？',
+          keep: [1, 2],
+          reason: '排除首场抽样',
+        })
+      : '要保留哪一类验收？';
+    opts.onLine(
+      JSON.stringify({
+        type: 'stream_event',
+        event: { type: 'content_block_delta', delta: { type: 'text_delta', text } },
+      }),
+    );
+    return { code: 0, stderr: '', spawnError: null };
+  });
+  try {
+    const question = '开始访谈';
+    const body = { revision, question, history: [], confirmed: true };
+    expect((await post('interview', { ...body, confirmed: false })).statusCode).toBe(400);
+    expect((await post('interview', { ...body, revision: 'a'.repeat(64) })).statusCode).toBe(409);
+    expect(ask).not.toHaveBeenCalled();
+    const turn = await post('interview', body);
+    expect(turn.statusCode, turn.body.slice(0, 200)).toBe(200);
+    expect(turn.body).toContain('要保留哪一类验收？');
+    expect(turn.body).toContain('event: done');
+    const history = [
+      { role: 'user', content: question },
+      { role: 'assistant', content: '要保留哪一类验收？' },
+    ];
+    const answer = '去掉首场抽样，重点看返修';
+    const next = await post('interview', { ...body, question: answer, history });
+    expect(next.body).toContain('event: done');
+    expect(ask.mock.calls[1][0].stdin).toContain('要保留哪一类验收？');
+    const feedback = await post('feedback', {
+      revision,
+      history: [...history, { role: 'user', content: answer }],
+      confirmed: true,
+    });
+    expect(feedback.statusCode, feedback.body.slice(0, 250)).toBe(200);
+    expect(ask.mock.calls[2][0].stdin).toContain(answer);
+    const { proposal } = feedback.json().data;
+    expect(proposal.removed).toHaveLength(1);
+    expect((await detail(key)).members).toHaveLength(3);
+    const apply = { revision, proposal: proposal.digest };
+    expect((await post('apply', { ...apply, proposal: 'b'.repeat(64) })).statusCode).toBe(409);
+    expect((await post('apply', apply)).statusCode).toBe(200);
+    expect((await post('apply', apply)).statusCode).toBe(409);
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect((await read('other')).items[0].memberCount).toBe(3);
+    expect((await detail(key)).members).toHaveLength(2);
+    expect((await app.inject(line(key) + '/execution')).json().data.line.current).toHaveLength(2);
+    const updated = await read();
+    const publish = { revision: updated.workbench.revision, mode: 'create', title: '验收跟踪' };
+    expect((await post('index', publish, 'member')).statusCode).toBe(403);
+    const created = await post('index', publish);
+    expect(created.statusCode, created.body.slice(0, 200)).toBe(200);
+    const shared = created.json().data.key;
+    expect((await detail(shared)).members).toHaveLength(2);
+    const target = targets.find((t: any) => t.key === first.examples[0].key);
+    const beforeMerge = (await read()).workbench;
+    expect(beforeMerge.targets.find((t: any) => t.key === target.key)).toMatchObject({ count: 1, added: 1 });
+    const merge = { mode: 'merge', target: target.key, revision: beforeMerge.revision };
+    expect((await post('index', merge)).statusCode).toBe(200);
+    expect((await detail(target.key)).members).toHaveLength(2);
+    expect((await read()).items[0].memberCount).toBe(2);
+    const catalog = (await app.inject(base)).json().data;
+    expect(
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: base + '?workspaceId=' + ws,
+          payload: { revision: catalog.revision, action: { action: 'pin', id: first.id } },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await app.inject(base)).json().data.pins[0].title).toBe('设备验收与返修');
+    const directory = await app.inject(
+      '/api/v1/knowledge/storylines/perspectives?lens=index&first=' + encodeURIComponent(shared),
+    );
+    expect(directory.json().data.items[0].key).toBe(shared);
+    expect(
+      (await post('index', { ...publish, revision: (await read()).workbench.revision })).statusCode,
+    ).toBe(409);
+    const add = async (text: string, label: string) => {
+      const m = await meeting('蓝湖扩建', '2026-11-12', text, false, 'decision');
+      const agenda = randomUUID();
+      await db.query('INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id) VALUES ($1,$2,$3)', [
+        ws,
+        scope,
+        m.id,
+      ]);
+      await db.query('INSERT INTO mn_agenda_items(workspace_id,meeting_id,id,title) VALUES ($1,$2,$3,$4)', [
+        ws,
+        m.id,
+        agenda,
+        label,
+      ]);
+      await db.query("INSERT INTO mn_agenda_members VALUES ($1,'decision',$2)", [agenda, m.question]);
+      return m;
+    };
+    const unrelated = await add('蓝湖扩建尾款约定涉及招聘安排', '招聘安排');
+    const incoming = await add('蓝湖扩建设备验收标准涉及尾款约定的新流程', '设备验收标准');
+    for (const k of [key, shared, target.key]) {
+      const current = await detail(k);
+      expect(current.members).toHaveLength(3);
+      expect(current.members.some((m: any) => m.id === incoming.question)).toBe(true);
+      expect(current.members.some((m: any) => m.id === unrelated.question)).toBe(false);
+    }
+    expect((await app.inject(line(key) + '/execution')).json().data.line.current).toHaveLength(3);
+    expect((await post('reset', { revision: updated.workbench.revision })).statusCode).toBe(409);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [ws, ids[2]]);
+    expect((await detail(shared)).members).toHaveLength(2);
+    expect((await detail(key)).members).toHaveLength(2);
+    expect((await post('reset', { revision: (await read()).workbench.revision })).statusCode).toBe(200);
+    expect((await detail(key)).members).toHaveLength(3);
+    expect((await detail(shared)).members).toHaveLength(2);
+    expect(
+      (await db.query('SELECT decision FROM kernel_egress_audit WHERE workspace_id=$1', [ws])).rows,
+    ).toEqual(Array(3).fill({ decision: 'confirmed_allowed' }));
+  } finally {
     ask.mockRestore();
   }
 });

@@ -191,7 +191,9 @@ export async function readBoard(
   );
   const sources = new Map<string, string>();
   const reasons = new Map<string, string>();
-  const visibleLedger = ledger.filter(
+  const direct = p.lines.length===1 && p.lines[0].key.startsWith('angle:')
+    ? new Set(p.nodes.map(n=>(n.kind==='meeting_question'?'question':n.signalType)+':'+n.id)) : undefined;
+  const visibleLedger = ledger.filter(f=>!direct||direct.has(idOf(f))).filter(
     (f) =>
       !q.source ||
       (q.source === 'meeting_question'

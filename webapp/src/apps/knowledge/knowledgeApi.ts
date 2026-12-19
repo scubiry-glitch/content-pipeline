@@ -32,7 +32,7 @@ export interface MatrixRow {
 export interface CapabilityMatrix { projects: MatrixProject[]; rows: MatrixRow[]; holes: number; untaggedDocuments: number }
 export interface CellDocument { id: string; title: string | null; created_at: string; is_meeting: boolean }
 
-function headers(): Record<string, string> {
+export function knowledgeHeaders(): Record<string, string> {
   const h: Record<string, string> = {};
   try {
     const bearer = typeof localStorage !== 'undefined' ? localStorage.getItem('cp_bearer_token') : null;
@@ -92,7 +92,7 @@ export async function knowledgeRequest<T>(path: string, method: 'GET' | 'POST' |
   const res = await fetch(`${base}${path}`, {
     method,
     credentials: 'include',
-    headers: body === undefined ? headers() : { ...headers(), 'Content-Type': 'application/json' },
+    headers: body === undefined ? knowledgeHeaders() : { ...knowledgeHeaders(), 'Content-Type': 'application/json' },
     signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -253,7 +253,7 @@ export const knowledgeApi = {
     | { blocked: false; svg: string; headline: string; highlights: string[]; source: string; decision: string }
   > {
     const base = BASE_URL.replace(/\/$/, '');
-    const h = headers();
+    const h = knowledgeHeaders();
     h['Content-Type'] = 'application/json';
     const res = await fetch(`${base}/content-library/storylines/${encodeURIComponent(lineKey)}/infographic`, {
       method: 'POST',

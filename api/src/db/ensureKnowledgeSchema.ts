@@ -36,6 +36,7 @@ const migrations = [
   '046-infographic-consumers.sql',
   '047-party-links.sql',
   '048-storyline-angles.sql',
+  '049-angle-index.sql',
 ];
 export async function ensureKnowledgeSchema(
   runSql: (sql: string) => Promise<unknown>,

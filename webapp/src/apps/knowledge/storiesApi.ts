@@ -1,4 +1,4 @@
-import type {Angle,AngleMatch} from './angleApi';
+import type {Angle,AngleMatch,AngleControls} from './angleApi';
 import { KnowledgeRequestError, knowledgeRequest, type PivotSource } from './knowledgeApi';
 import type { GraphContext, Growth } from './graphApi';
 import type { ViewMeta } from '../../shared/viewMeta';
@@ -17,7 +17,7 @@ export type Perspective = {
   related: { key: string; label: string; direction: 'prior' | 'next' | 'related'; rel: string; meetingId: string; turn: number }[];
 };
 export type LensInfo = {
-  angle?:Angle; snapshot?:string;
+  angle?:Angle; workbench?:AngleControls; snapshot?:string;
   lens?: Lens;
   basisCounts?: Record<Basis, number>;
   counts?: Record<Lens,number>;
@@ -170,6 +170,7 @@ export const storiesApi = {
     p.set('offset', String(offset));
     p.set('limit', '30');
     if(ctx.angle){
+      p.set("aggregate","1");
       if(search)p.set('q',search);
       if(first)p.set('first',first);
       return knowledgeRequest<Response<Page<Card>&LensInfo&{resolvedKey?:string;choices?:{key:string;label:string}[]}>>('/knowledge/storylines/angles/'+encodeURIComponent(ctx.angle)+'?'+p,'GET',signal);
