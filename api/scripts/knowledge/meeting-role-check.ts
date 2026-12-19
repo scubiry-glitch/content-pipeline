@@ -1,6 +1,6 @@
 // Synthetic, entirely local direction and abstention controls.
 import { localEvidenceJudge } from './scope-judgment.js';
-import { verifyRoles } from '../../src/modules/meeting-notes/scope/commissionRoles.js';
+import { verifyRoles } from './scope/commissionRoles.js';
 const samples = [
   ['委', '周五完成库房改造设计。', '青石公司委托我们设计库房改造方案。'],
   ['委', '接受青石公司的委托制作展板。', '青石公司请我们制作展板，下周交付。'],

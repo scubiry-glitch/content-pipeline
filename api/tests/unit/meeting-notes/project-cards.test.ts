@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest';
 import {
   buildProjectCards,
   applyProjectCards,
-} from '../../../src/modules/meeting-notes/scope/projectCards.js';
+} from '../../../scripts/knowledge/scope/projectCards.js';
 const scopes = [
   { id: 'a', name: '春木工程', aliases: ['春木改造'], description: '堤坝排水泵维修' },
   { id: 'b', name: '冬麦工程', description: '厂区供电电缆布设' },
@@ -109,7 +109,7 @@ it('measures unseen projects separately without substituting a prior project or 
 });
 it('freezes neighbors without labels, counts ties, and excludes conflicting renditions and future meetings', async () => {
   const { projectNeighborhood } = await import('../../../scripts/knowledge/meeting-project-cards.js');
-  const { findProjectNeighbors } = await import('../../../src/modules/meeting-notes/scope/projectCards.js');
+  const { findProjectNeighbors } = await import('../../../scripts/knowledge/scope/projectCards.js');
   const copy = { ...a, id: 'copy', text: a.text + ' duplicate', family: a.id };
   const index = await buildProjectCards(
     'w',

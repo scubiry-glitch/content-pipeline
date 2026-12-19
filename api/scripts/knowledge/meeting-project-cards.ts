@@ -1,4 +1,4 @@
-import type { applyProjectCards } from '../../src/modules/meeting-notes/scope/projectCards.js';
+import type { applyProjectCards } from './scope/projectCards.js';
 
 type Reference = { meetingId: string; scopeId: string; kind: string };
 type Baseline = {
@@ -90,7 +90,7 @@ export function projectCardReport(
 
 export function projectNeighborhood(
   rows: ReturnType<
-    typeof import('../../src/modules/meeting-notes/scope/projectCards.js').findProjectNeighbors
+    typeof import('./scope/projectCards.js').findProjectNeighbors
   >,
   refs: Reference[],
   deny: ReadonlySet<string>,
@@ -163,7 +163,7 @@ export function projectNeighborhood(
 // a few high-volume projects. A physical meeting can teach at most one project.
 export function projectInventory(
   cards: Awaited<
-    ReturnType<typeof import('../../src/modules/meeting-notes/scope/projectCards.js').buildProjectCards>
+    ReturnType<typeof import('./scope/projectCards.js').buildProjectCards>
   >,
   catalog: import('../../src/modules/meeting-notes/scope/businessScope.js').BusinessScope[],
 ) {

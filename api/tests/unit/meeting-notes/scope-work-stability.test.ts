@@ -1,8 +1,8 @@
 import { independentProjects } from '../../../src/modules/meeting-notes/scope/projectProof.js';
 import type { LanguageInput } from '../../../src/modules/meeting-notes/scope/projectLanguage.js';
-import { residualStudy } from '../../../scripts/knowledge/meeting-project-residual.js';
+import { residualStudy } from '../../../experiments/scope/meeting-project-residual.js';
 import { it, expect } from 'vitest';
-import { stableWork, errorPairs } from '../../../scripts/knowledge/meeting-work-stability.js';
+import { stableWork, errorPairs } from '../../../experiments/scope/meeting-work-stability.js';
 const examples = Array.from({ length: 6 }, (_, j) => ({
   j,
   day: String(j),

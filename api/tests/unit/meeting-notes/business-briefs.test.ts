@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { businessBriefs, routeBriefs } from '../../../src/modules/meeting-notes/scope/businessBriefs.js';
+import { businessBriefs, routeBriefs } from '../../../scripts/knowledge/scope/businessBriefs.js';
 import type { BusinessScope } from '../../../src/modules/meeting-notes/scope/businessScope.js';
 const source = '云湖仓储升级由蓝岭物流安排冷柜运输，月底交付设备清单。';
 const a = {

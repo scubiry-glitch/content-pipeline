@@ -1,4 +1,4 @@
-import type { projectWorklines } from '../../src/modules/meeting-notes/scope/projectWorklines.js';
+import type { projectWorklines } from './scope/projectWorklines.js';
 export type Worklines = ReturnType<typeof projectWorklines>;
 type Reference = { meetingId: string; kind: string; scopeId: string };
 

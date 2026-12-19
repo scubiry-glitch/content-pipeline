@@ -1,4 +1,4 @@
-import { evolutionGraph, type EvolutionInput } from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
+import { evolutionGraph, type EvolutionInput } from './scope/evolutionGraph.js';
 import type { RelationVersion } from '../../src/modules/meeting-notes/runs/staged/relationVersion.js';
 
 const direct = new Set(['progresses', 'completes', 'cancels', 'based_on', 'reaffirms', 'supersedes']);

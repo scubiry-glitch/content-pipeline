@@ -4,8 +4,8 @@ import {
   meetingFamilies,
   type SubjectClaim,
 } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
-import { compareClient, type Clients } from '../../src/modules/meeting-notes/scope/clientHierarchy.js';
-import type { RoleResult } from '../../src/modules/meeting-notes/scope/commissionRoles.js';
+import { compareClient, type Clients } from './scope/clientHierarchy.js';
+import type { RoleResult } from './scope/commissionRoles.js';
 type Ref = { meetingId: string; scopeId: string; kind: string };
 type Link = { meeting: string; scope: string };
 export function hierarchyReport<T extends { covered: number }>(

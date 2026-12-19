@@ -2,9 +2,9 @@ import {
   passageSimilarity,
   type prepareIntake,
   type IntakeCohort,
-} from '../../src/modules/meeting-notes/scope/intakeRetrieval.js';
-import type { EvolutionInput, EvolutionPath } from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
-import { storyLogic } from '../../src/modules/meeting-notes/scope/storyLogic.js';
+} from './scope/intakeRetrieval.js';
+import type { EvolutionInput, EvolutionPath } from './scope/evolutionGraph.js';
+import { storyLogic } from './scope/storyLogic.js';
 
 // Retrospective diagnostic only. The historical aligner already saw the source
 // when selecting the quotation. Never use its choice for first-pass routing.

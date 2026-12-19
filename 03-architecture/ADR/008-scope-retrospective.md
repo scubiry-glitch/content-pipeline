@@ -107,4 +107,4 @@ Scope 是会议的业务分组，包括项目和相关方。首次只允许使�
 - [目标与验收条件](008-execution-plan.md) · [阶段状态与执行记录](008-execution-progress.md) · [统一故事线架构](008-unified-storylines.md)
 - [合成数据本地验收](008-local-acceptance.md)验证自动建线、续写与纠错流程。真实业务质量以[历史回放和试点记录](008-pilot-plan.md)为准。
 - [承诺与履约的结构评审](008-obligation-review.md) · [交班原文、笔记与逐题复算](008-handover-review.md) · [Codex 虚构回答校验](../../api/tests/unit/meeting-notes/scope-codex-comparison.test.ts)
-- [历史标签来源](../../api/scripts/knowledge/meeting-reference-sources.ts) · [隐藏反馈回放](../../api/scripts/knowledge/meeting-feedback-free.ts) · [主动选样及档案对照](../../api/scripts/knowledge/meeting-clarification.ts)
+- [历史标签来源](../../api/scripts/knowledge/meeting-reference-sources.ts) · [隐藏反馈回放](../../api/scripts/knowledge/meeting-feedback-free.ts) · [主动选样及档案对照](../../api/experiments/scope/meeting-clarification.ts)

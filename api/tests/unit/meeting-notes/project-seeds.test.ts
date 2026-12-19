@@ -1,8 +1,8 @@
 import { it, expect } from 'vitest';
-import { buildProjectCards } from '../../../src/modules/meeting-notes/scope/projectCards.js';
-import { indexDefinitions } from '../../../src/modules/meeting-notes/scope/projectDefinitions.js';
-import { projectSeeds } from '../../../src/modules/meeting-notes/scope/projectSeeds.js';
-import { seedReport } from '../../../scripts/knowledge/meeting-seeds.js';
+import { buildProjectCards } from '../../../scripts/knowledge/scope/projectCards.js';
+import { indexDefinitions } from '../../../scripts/knowledge/scope/projectDefinitions.js';
+import { projectSeeds } from '../../../experiments/scope/models/projectSeeds.js';
+import { seedReport } from '../../../experiments/scope/meeting-seeds.js';
 const encode = async (xs: string[]) => xs.map((t) => [t.includes('港区') ? [1, 0] : [0, 1]]);
 const make = (id: string, goal = '完成港区供水管道建设', when = id) => ({
   workspace: 'w',

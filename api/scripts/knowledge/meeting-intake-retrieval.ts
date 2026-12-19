@@ -2,9 +2,9 @@ import {
   prepareIntake,
   retrieveIntake,
   type IntakeCohort,
-} from '../../src/modules/meeting-notes/scope/intakeRetrieval.js';
+} from './scope/intakeRetrieval.js';
 import { relationRecall } from './meeting-relation-recall.js';
-import type { EvolutionInput } from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
+import type { EvolutionInput } from './scope/evolutionGraph.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';

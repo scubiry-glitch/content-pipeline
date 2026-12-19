@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import fixed from './fixtures/scope-memory-deepseek.json';
 import { egressPayloadHash } from '../../../src/kernel/egress/gate.js';
-import { memoryTrial } from '../../../scripts/knowledge/meeting-memory-fixture.js';
+import { memoryTrial } from '../../../experiments/scope/meeting-memory-fixture.js';
 it('does not show later history, test answers or prior questions to the summarizer', () => {
   const a = memoryTrial();
   expect(a.update(0, [])).not.toContain('剥离');

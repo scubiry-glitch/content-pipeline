@@ -1,5 +1,5 @@
 // Offline controls, independent of workspace labels.
-import { classifyClients } from '../../src/modules/meeting-notes/scope/clientHierarchy.js';
+import { classifyClients } from './scope/clientHierarchy.js';
 import { hierarchyReport } from './meeting-hierarchy.js';
 import { localEvidenceJudge } from './scope-judgment.js';
 const examples = [

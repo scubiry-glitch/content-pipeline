@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
-import { guideRound, gradeRound } from '../../../scripts/knowledge/meeting-guide-trial.js';
-import { memoryTrial } from '../../../scripts/knowledge/meeting-memory-fixture.js';
+import { guideRound, gradeRound } from '../../../experiments/scope/meeting-guide-trial.js';
+import { memoryTrial } from '../../../experiments/scope/meeting-memory-fixture.js';
 const words = (x: string) => [x.length, 1];
 it('同轮只改变指引和证据窗口，所有条件均隔离未来事件和答案', () => {
   for (let i = 0; i < 5; i++) {
@@ -45,7 +45,7 @@ it('无参照、错绑和漏选不混算，错引或空引不能当作有证据�
 });
 
 it('真实 Stage 1 解析后按交付物和项目双重校验，不把引文无法复核的委托计入', async () => {
-  const { stageInputs, checkStage } = await import('../../../scripts/knowledge/meeting-guide-stage.js');
+  const { stageInputs, checkStage } = await import('../../../experiments/scope/meeting-guide-stage.js');
   const inputs = stageInputs(false);
   expect(inputs).toHaveLength(12);
   expect(inputs[0].user).toEqual(stageInputs(true)[0].user);
@@ -74,7 +74,7 @@ it('真实 Stage 1 解析后按交付物和项目双重校验，不把引文无�
 
 it('回标按时间切开相同批次和副本，拿掉参照时同步隐藏对应档案', async () => {
   const { historyCases, compareHistory } = await import(
-    '../../../scripts/knowledge/meeting-guide-history.js'
+    '../../../experiments/scope/meeting-guide-history.js'
   );
   const catalog = ['东库', '南站', '新城'];
   const row = {
@@ -108,7 +108,7 @@ it('回标按时间切开相同批次和副本，拿掉参照时同步隐藏对�
   expect(() => compareHistory([last], ['0'])).toThrow();
 });
 it('模板变体只改决议与承诺的格式，缺证不得补项目，原版提示独立保留', async () => {
-  const { stageInputs } = await import('../../../scripts/knowledge/meeting-guide-stage.js');
+  const { stageInputs } = await import('../../../experiments/scope/meeting-guide-stage.js');
   const original = stageInputs(false)[0],
     explicit = stageInputs(true, true)[0];
   expect(explicit.user).toBe(original.user);
@@ -117,7 +117,7 @@ it('模板变体只改决议与承诺的格式，缺证不得补项目，原版�
   expect(stageInputs(false)[0]).toEqual(original);
 });
 it('选项倒序时，同一个项目用对应的新字母计分', async () => {
-  const { historyCases } = await import('../../../scripts/knowledge/meeting-guide-history.js');
+  const { historyCases } = await import('../../../experiments/scope/meeting-guide-history.js');
   const rows = [
     { date: '2026-01-01', batch: '1', family: 'x', project: '工程甲', id: 't', facts: ['验收'], links: [] },
   ];
@@ -127,7 +127,7 @@ it('选项倒序时，同一个项目用对应的新字母计分', async () => {
   expect(normal.C.missing).toBe(flip.C.missing);
 });
 it('专门复核委托仅附加到已有的行动，不能改动原节点或借用另一条引文', async () => {
-  const { checkStage, attachReview } = await import('../../../scripts/knowledge/meeting-guide-stage.js');
+  const { checkStage, attachReview } = await import('../../../experiments/scope/meeting-guide-stage.js');
   const quote = '雾岛工程的东门导向牌由岚羽厂制作，纸桥社验收';
   const raw = JSON.stringify({
     commitments: [{ localId: 'C1', text: '制作导向牌', owner: null, quote, anchorTurns: [1] }],
@@ -194,7 +194,7 @@ it('冻结虚构题两种顺序的响应，逐组核对选对项目、引用和�
 });
 
 it('复核示例独立于测题，只加示例、不提供当前项目候选或答案', async () => {
-  const { reviewInputs } = await import('../../../scripts/knowledge/meeting-guide-stage.js');
+  const { reviewInputs } = await import('../../../experiments/scope/meeting-guide-stage.js');
   const raw = Array(12).fill('{"decisions":[]}');
   const plain = reviewInputs(raw),
     extra = reviewInputs(raw, true);

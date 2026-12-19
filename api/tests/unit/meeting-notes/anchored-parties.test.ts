@@ -1,6 +1,6 @@
 import { it, expect, vi } from 'vitest';
 import { readProjectFacts } from '../../../src/modules/meeting-notes/scope/projectFacts.js';
-import { anchoredParties } from '../../../src/modules/meeting-notes/scope/anchoredParties.js';
+import { anchoredParties } from '../../../scripts/knowledge/scope/anchoredParties.js';
 import type {
   BusinessScope,
   BusinessMeeting,

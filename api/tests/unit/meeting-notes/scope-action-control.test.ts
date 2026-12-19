@@ -1,5 +1,5 @@
 import { snapshotActions } from '../../../src/modules/meeting-notes/runs/staged/actionVersion.js';
-import { followupReport } from '../../../scripts/knowledge/meeting-followup.js';
+import { followupReport } from '../../../experiments/scope/meeting-followup.js';
 import {
   assignmentReport,
   type AssignmentInput,

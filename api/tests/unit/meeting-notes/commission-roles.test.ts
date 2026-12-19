@@ -3,7 +3,7 @@ import {
   commissionRoles,
   verifyRoles,
   readAgendaClaims,
-} from '../../../src/modules/meeting-notes/scope/commissionRoles.js';
+} from '../../../scripts/knowledge/scope/commissionRoles.js';
 const node = {
   key: 'mn.commitment:n',
   kind: 'mn.commitment',
@@ -154,9 +154,9 @@ it('counts clients lost to collisions and generic parent categories without lift
 });
 it('counts a project comparison only when both endpoints identify the same client in the same role on the matched action', async () => {
   const { commissionReport } = await import('../../../scripts/knowledge/meeting-commissions.js');
-  const { projectWorklines } = await import('../../../src/modules/meeting-notes/scope/projectWorklines.js');
-  const { buildProjectCards } = await import('../../../src/modules/meeting-notes/scope/projectCards.js');
-  const { indexDefinitions } = await import('../../../src/modules/meeting-notes/scope/projectDefinitions.js');
+  const { projectWorklines } = await import('../../../scripts/knowledge/scope/projectWorklines.js');
+  const { buildProjectCards } = await import('../../../scripts/knowledge/scope/projectCards.js');
+  const { indexDefinitions } = await import('../../../scripts/knowledge/scope/projectDefinitions.js');
   const prior = { ...doc, id: 'prior', text: doc.text + '补充说明。', nodes: [{ ...node, key: 'old' }] };
   const docs = [prior, { ...doc, when: '2' }];
   const encode = async (xs: string[]) => xs.map(() => [[1]]);

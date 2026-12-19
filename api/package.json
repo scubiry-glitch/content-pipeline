@@ -36,6 +36,8 @@
     "setup:production": "tsx src/scripts/setup-production.ts",
     "worker": "tsx src/worker.ts",
     "test": "vitest run tests/unit",
+    "test:scope-experiments": "vitest run --config experiments/scope/vitest.config.ts",
+    "check:scope-experiments": "tsc -p experiments/scope/tsconfig.json",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:db:up": "bash scripts/test-db-up.sh up",
     "test:db:down": "bash scripts/test-db-up.sh down",

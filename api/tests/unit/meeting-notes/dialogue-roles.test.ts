@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest';
-import { dialogueRoles, resolveRoles } from '../../../src/modules/meeting-notes/scope/dialogueRoles.js';
+import { dialogueRoles, resolveRoles } from '../../../experiments/scope/models/dialogueRoles.js';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 const lines = [
   '青峰水务要求补交泵站图纸',
@@ -41,7 +41,8 @@ const claim = {
   kind: 'client' as const,
 };
 const judge = vi.fn(async (_xs: unknown[], mode: string) => (mode === 'dialogue' ? ['A'] : ['Y', 'N']));
-const run = (j = judge) => dialogueRoles('w', [doc], anchors, [claim], [], j);
+const run = (j: Parameters<typeof dialogueRoles>[5] = judge) =>
+  dialogueRoles('w', [doc], anchors, [claim], [], j);
 it('links the prior request to this delivery only when the unrelated action fails', async () => {
   const r = await run();
   expect(r.links).toMatchObject([{ meeting: 'm', key: 'node1', adjacent: true, role: 'A', verified: true }]);
@@ -118,7 +119,7 @@ it('forbids late names, unversioned aliases at arrival, ambiguity, exclusions an
 });
 
 it('reports additions and disagreement by meeting without exposing evidence or counting existing coverage', async () => {
-  const { dialogueReport } = await import('../../../scripts/knowledge/meeting-dialogue.js');
+  const { dialogueReport } = await import('../../../experiments/scope/meeting-dialogue.js');
   const evidence = await run();
   const catalog = [{ id: 's', status: 'active', kind: claim.kind, name: claim.name, createdAt: '1' }];
   const links = evidence.links;
@@ -148,7 +149,7 @@ it('reports additions and disagreement by meeting without exposing evidence or c
   expect(JSON.stringify(audit())).not.toContain('青峰');
 });
 it('never equates serving the same client with the same project or reverses roles', async () => {
-  const { dialogueReport } = await import('../../../scripts/knowledge/meeting-dialogue.js');
+  const { dialogueReport } = await import('../../../experiments/scope/meeting-dialogue.js');
   const evidence = await run();
   const l = evidence.links[0];
   const pair = {
@@ -213,7 +214,7 @@ it('keeps a separate set of backfilled meetings and respects explicit exclusions
 });
 
 it('bounds each missing meeting once even when every unreviewed candidate is presumed correct', async () => {
-  const { dialogueReach } = await import('../../../src/modules/meeting-notes/scope/dialogueRoles.js');
+  const { dialogueReach } = await import('../../../experiments/scope/models/dialogueRoles.js');
   const s = { id: 's', status: 'active', kind: claim.kind, name: claim.name, createdAt: '3' };
   const test = (scopes: (typeof s)[], deny = new Set<string>()) =>
     dialogueReach('w', [doc], anchors, [claim, claim], [], scopes, deny, {
@@ -234,7 +235,7 @@ it('bounds each missing meeting once even when every unreviewed candidate is pre
 });
 
 it('separates repeatable subject candidates from resolved IDs and ignores duplicate sources or later witnesses', async () => {
-  const { dialogueReach } = await import('../../../src/modules/meeting-notes/scope/dialogueRoles.js');
+  const { dialogueReach } = await import('../../../experiments/scope/models/dialogueRoles.js');
   const reach = (family: string, when: string) =>
     dialogueReach(
       'w',
@@ -257,7 +258,7 @@ it('separates repeatable subject candidates from resolved IDs and ignores duplic
 });
 
 it('distinguishes a single project mention from an exact project hit without using the reference for retrieval', async () => {
-  const { reachReport: dialogueReach } = await import('../../../scripts/knowledge/meeting-dialogue.js');
+  const { reachReport: dialogueReach } = await import('../../../experiments/scope/meeting-dialogue.js');
   const p = { id: 's', status: 'active', kind: 'project' as const, name: '青峰水务', createdAt: '1' };
   const check = (scopes: (typeof p)[], scopeId?: string) =>
     dialogueReach(

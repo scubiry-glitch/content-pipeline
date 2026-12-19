@@ -1,8 +1,8 @@
-import { reviewStudy } from '../../../scripts/knowledge/meeting-review.js';
-import { reviewFixture } from '../../../scripts/knowledge/meeting-review-fixture.js';
+import { reviewStudy } from '../../../experiments/scope/meeting-review.js';
+import { reviewFixture } from '../../../experiments/scope/meeting-review-fixture.js';
 import { it, expect } from 'vitest';
 import { workIndex, inferWork, type WorkDoc } from '../../../src/modules/meeting-notes/scope/stageWork.js';
-import { workRetrieval } from '../../../scripts/knowledge/meeting-work-cases.js';
+import { workRetrieval } from '../../../experiments/scope/meeting-work-cases.js';
 import { reviewStarts, type Reviewer } from '../../../src/modules/meeting-notes/scope/workReview.js';
 
 function doc(id: string, when: string, lines: string[]): WorkDoc {

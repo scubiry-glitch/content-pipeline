@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { goalContinuity } from '../../../src/modules/meeting-notes/scope/goalContinuity.js';
+import { goalContinuity } from '../../../scripts/knowledge/scope/goalContinuity.js';
 import type {
   BusinessScope,
   BusinessMeeting,

@@ -1,7 +1,7 @@
 import { it, expect, vi } from 'vitest';
 import { readStageRelations } from '../../../src/modules/content-library/facts/meetingSubjectFacts.js';
-import { factRoles, type RoleTrial } from '../../../src/modules/meeting-notes/scope/factRoles.js';
-import { factRoleStudy } from '../../../scripts/knowledge/meeting-fact-roles.js';
+import { factRoles, type RoleTrial } from '../../../experiments/scope/models/factRoles.js';
+import { factRoleStudy } from '../../../experiments/scope/meeting-fact-roles.js';
 
 const workspace = 'w',
   names = ['星河书社', '东湾剧团'];

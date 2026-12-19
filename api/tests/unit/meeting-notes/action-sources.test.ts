@@ -53,7 +53,7 @@ const judge = async (cases: unknown[], mode: string) =>
 async function run(
   { d, anchors } = doc([one, two]),
   deny: string[] = [],
-  model = judge,
+  model: Parameters<typeof traceActions>[6] = judge,
   protectedNames: string[] = [],
 ) {
   return traceActions('w', [d], catalog, new Set(deny), protectedNames, anchors, model);
@@ -153,7 +153,7 @@ it('retains a separately grounded agenda only on its member action', async () =>
   expect(chooseSources((await run({ ...xs, anchors: bad })).links, true)).toHaveLength(0);
 });
 it('separates clients and projects, counts a meeting once, and releases only aggregates', async () => {
-  const { sourceReport } = await import('../../../scripts/knowledge/meeting-sources.js');
+  const { sourceReport } = await import('../../../experiments/scope/meeting-sources.js');
   const { links } = await run();
   const { links: clients } = await run(doc([client, '东山水务负责收取改造验收报告']), [], async (xs, role) =>
     xs.map(() => (role === 'action-scope' ? 'B' : 'Y')),

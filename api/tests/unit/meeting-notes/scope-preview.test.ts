@@ -1,8 +1,8 @@
 import { workIndex } from '../../../src/modules/meeting-notes/scope/stageWork.js';
-import { previewArms, passageIndex } from '../../../scripts/knowledge/meeting-preview.js';
+import { previewArms, passageIndex } from '../../../experiments/scope/meeting-preview.js';
 import { it, expect } from 'vitest';
 import { previewText, openSelection } from '../../../src/modules/meeting-notes/scope/workPreview.js';
-import { previewFixture } from '../../../scripts/knowledge/meeting-preview-fixture.js';
+import { previewFixture } from '../../../experiments/scope/meeting-preview-fixture.js';
 const lines = ['悠'.repeat(200), '短句', '交付浮标灯'];
 const facts = lines.map((claim) => ({ claim, quote: 'irrelevant' }));
 it('shares a fixed character budget across all items and reuses unused space', () => {
@@ -31,7 +31,7 @@ it('uses the same blinded fictional cases and budget in both arms and scores abs
   expect(r).toMatchObject({ hits: 4, unrelated: 0, abstain: 2 });
   expect(() => score([])).toThrow();
 });
-import { workCaseStudy } from '../../../scripts/knowledge/meeting-work-cases.js';
+import { workCaseStudy } from '../../../experiments/scope/meeting-work-cases.js';
 const make = (i: number, quotes: string[]) => ({
   id: 'private' + i,
   workspace: 'w',

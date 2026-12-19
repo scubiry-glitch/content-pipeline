@@ -1,5 +1,5 @@
 import type { BusinessMeeting, BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
-import type { goalContinuity } from '../../src/modules/meeting-notes/scope/goalContinuity.js';
+import type { goalContinuity } from './scope/goalContinuity.js';
 import { spokenDirectory, type SpokenLink } from '../../src/modules/meeting-notes/scope/spokenParties.js';
 import type { businessReport } from './meeting-report.js';
 import type { Growth } from './meeting-discovery.js';
@@ -20,7 +20,7 @@ export function goalReport(
   protectedNames: string[],
   speech: SpokenLink[],
   cases: Link[] = [],
-  verdicts?: import('../../src/modules/meeting-notes/scope/attribution.js').Verdict[],
+  verdicts?: import('./scope/attribution.js').Verdict[],
 ) {
   const prior = (ids: string[]) => report(ids, first, base, ranks, groups);
   const ids = docs.map((m) => m.id);
@@ -49,7 +49,7 @@ export function goalReport(
   const withCards = (
     sample: string[],
     rows: ReturnType<
-      typeof import('../../src/modules/meeting-notes/scope/projectCards.js').applyProjectCards
+      typeof import('./scope/projectCards.js').applyProjectCards
     >,
     definitions: import('./meeting-definitions.js').Results = [],
     worklines: import('./meeting-worklines.js').Worklines = [],

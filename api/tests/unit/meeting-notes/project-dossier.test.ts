@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
-import { buildProjectCards } from '../../../src/modules/meeting-notes/scope/projectCards.js';
-import { indexDefinitions } from '../../../src/modules/meeting-notes/scope/projectDefinitions.js';
-import { compileDossiers, reviewCriteria } from '../../../src/modules/meeting-notes/scope/projectDossier.js';
+import { buildProjectCards } from '../../../scripts/knowledge/scope/projectCards.js';
+import { indexDefinitions } from '../../../scripts/knowledge/scope/projectDefinitions.js';
+import { compileDossiers, reviewCriteria } from '../../../experiments/scope/models/projectDossier.js';
 
 const scopes = ['东湖一期', '南山管网', '云港市政'].map((name, i) => ({
   id: String(i),
@@ -35,7 +35,11 @@ const q = doc('q', -1, '3'),
   a = doc('a', 0),
   b = doc('b', 0, '2'),
   r = doc('r', 1, '1', '公园');
-async function setup(docs = [q, a, b, r], catalog = scopes, deny = new Set<string>()) {
+async function setup(
+  docs: Parameters<typeof buildProjectCards>[1] = [q, a, b, r],
+  catalog = scopes,
+  deny = new Set<string>(),
+) {
   const cards = await buildProjectCards('w', docs, catalog, deny, [], encode);
   const index = await indexDefinitions('w', cards, docs, catalog, encode, true);
   const criteria = await reviewCriteria('w', docs, index, async (xs, mode) =>
@@ -145,7 +149,7 @@ it('masks target versions, later conflicts and declined service party evidence',
   expect(model('q', false).accepted).toBeUndefined();
 });
 it('reports anonymous net additions and separates unreferenced or conflicting project decisions', async () => {
-  const { dossierReport } = await import('../../../scripts/knowledge/meeting-dossier.js');
+  const { dossierReport } = await import('../../../experiments/scope/meeting-dossier.js');
   const { model } = await setup();
   const result = model('q', false);
   const measure = (p: string, covered = false) =>
@@ -198,7 +202,7 @@ it('retains mutually distinctive work as a candidate but cannot infer an unnamed
   expect(result.accepted).toBeUndefined();
 });
 it('audits source provenance after freezing votes, once per independent archive source', async () => {
-  const { dossierReport } = await import('../../../scripts/knowledge/meeting-dossier.js');
+  const { dossierReport } = await import('../../../experiments/scope/meeting-dossier.js');
   const { model } = await setup();
   const refs = [
     { meetingId: 'a', scopeId: '0', kind: 'project' },

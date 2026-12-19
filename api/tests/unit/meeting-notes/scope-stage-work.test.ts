@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
-import { fixture } from '../../../scripts/knowledge/meeting-work-fixture.js';
-import { workCaseStudy, workRetrieval } from '../../../scripts/knowledge/meeting-work-cases.js';
+import { fixture } from '../../../experiments/scope/meeting-work-fixture.js';
+import { workCaseStudy, workRetrieval } from '../../../experiments/scope/meeting-work-cases.js';
 import {
   workCase,
   inferWork,

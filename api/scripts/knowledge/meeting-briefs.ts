@@ -1,4 +1,4 @@
-import { routeBriefs, type businessBriefs } from '../../src/modules/meeting-notes/scope/businessBriefs.js';
+import { routeBriefs, type businessBriefs } from './scope/businessBriefs.js';
 import type { BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
 import type { SubjectClaim } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import type { businessReport } from './meeting-report.js';

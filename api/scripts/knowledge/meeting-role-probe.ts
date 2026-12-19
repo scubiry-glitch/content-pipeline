@@ -1,5 +1,5 @@
 // Offline adversarial cases only. No database or meeting data.
-import { readDelivery } from '../../src/modules/meeting-notes/scope/deliveryEvidence.js';
+import { readDelivery } from './scope/deliveryEvidence.js';
 import { localEvidenceJudge } from './scope-judgment.js';
 
 const pairs = [

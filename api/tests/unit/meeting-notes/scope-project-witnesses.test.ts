@@ -4,7 +4,7 @@ import {
   witnessStatements,
   type WitnessInput,
 } from '../../../src/modules/meeting-notes/scope/projectWitnesses.js';
-import { witnessStudy } from '../../../scripts/knowledge/meeting-project-witnesses.js';
+import { witnessStudy } from '../../../experiments/scope/meeting-project-witnesses.js';
 
 const workspace = 'w';
 const work = '海岛展馆区域灯光布置设计图纸与实地布线测量';

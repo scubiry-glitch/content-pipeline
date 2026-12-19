@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { scopeProfiles, type Feedback } from '../../../src/modules/meeting-notes/scope/scopeProfiles.js';
+import { scopeProfiles, type Feedback } from '../../../scripts/knowledge/scope/scopeProfiles.js';
 import type { BusinessMeeting } from '../../../src/modules/meeting-notes/scope/businessScope.js';
 
 const scope = { id: 'p', name: '北岸改造', kind: 'project' as const, status: 'active' };
@@ -86,7 +86,7 @@ it('机构须有主体证据，不能从同项目推断所有合作方', () => {
   expect(predict([a, b, from], clients)[0].action).toBe('bind');
 });
 it('已有项目以外的画像必须与语义召回一致，历史反例保留复核', async () => {
-  const { applyProfiles } = await import('../../../src/modules/meeting-notes/scope/scopeProfiles.js');
+  const { applyProfiles } = await import('../../../scripts/knowledge/scope/scopeProfiles.js');
   const profiles = new Map([['m', predict()]]);
   const run = (id: string) => applyProfiles([], profiles, [scope, client], new Map([['m', { scopeId: id }]]));
   expect(run('wrong')).toEqual([]);
@@ -104,7 +104,7 @@ it('有不同项目记录的相同正文，不能作为任一项目的支持', (
   expect(rows.every((r) => !r.sources.includes('a') && !r.sources.includes('copy'))).toBe(true);
 });
 it('复用本工作区花名册，只采纳真人和经本场确认的未分类人员，拒绝占位和悬空', async () => {
-  const { rosterForBusiness } = await import('../../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+  const { rosterForBusiness } = await import('../../../scripts/knowledge/scope/rosterForBusiness.js');
   const m = {
     ...a,
     nodes: ['p', 'old', 'placeholder', 'role', 'unknown', 'gone'].map((actor) => ({
@@ -143,7 +143,7 @@ it('复用本工作区花名册，只采纳真人和经本场确认的未分类�
   expect(m.nodes[2].actor).toBe('placeholder');
 });
 it('单位跟随有原文依据的本场身份，不能直接拿花名册当前单位给历史会议打标', async () => {
-  const { rosterForBusiness } = await import('../../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+  const { rosterForBusiness } = await import('../../../scripts/knowledge/scope/rosterForBusiness.js');
   const { sourceHash } = await import('../../../src/modules/meeting-notes/review/identitySource.js');
   const db = {
     query: async (sql: string) =>
@@ -231,7 +231,7 @@ it('公司在本场目标与具体履约中同时出现，匿名发言也可按�
   expect(businessPlan([{ ...local, goals: [], nodes: [task, task] }], [client], [], new Set())).toEqual([]);
 });
 it('同一单位简称对应多家公司时保留原证据，但不得确认单位身份', async () => {
-  const { rosterForBusiness } = await import('../../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+  const { rosterForBusiness } = await import('../../../scripts/knowledge/scope/rosterForBusiness.js');
   const { sourceHash } = await import('../../../src/modules/meeting-notes/review/identitySource.js');
   const db = {
     query: async (sql: string) => {

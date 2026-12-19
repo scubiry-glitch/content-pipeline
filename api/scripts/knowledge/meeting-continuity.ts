@@ -1,4 +1,4 @@
-import { taskContinuity } from '../../src/modules/meeting-notes/scope/taskContinuity.js';
+import { taskContinuity } from './scope/taskContinuity.js';
 import type { BusinessMeeting, BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
 import {
   semanticProject,

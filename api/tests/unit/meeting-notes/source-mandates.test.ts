@@ -4,7 +4,7 @@ import type {
   BusinessScope,
 } from '../../../src/modules/meeting-notes/scope/businessScope.js';
 import { readProjectFacts } from '../../../src/modules/meeting-notes/scope/projectFacts.js';
-import { sourceMandates } from '../../../src/modules/meeting-notes/scope/sourceMandates.js';
+import { sourceMandates } from '../../../scripts/knowledge/scope/sourceMandates.js';
 const org: BusinessScope = { id: 'org', name: '云帆实业', kind: 'client', status: 'active' };
 const other = { ...org, name: '雪峰公司', id: 'other' };
 const project = { ...org, id: 'p', kind: 'project' as const, name: '海岛工程' };
@@ -37,7 +37,7 @@ const run = (
   protectedNames: string[] = [],
 ) => sourceMandates('w', docs, catalog, new Set(deny), protectedNames, ranks, first);
 it('projects only the direct action, never a rationale or a scope ID, for current legacy rows', async () => {
-  const query = vi.fn(async (sql: string, args: unknown[]) => {
+  const query = vi.fn(async (sql: string, args?: unknown[]) => {
     expect(args).toEqual(['w', ['a']]);
     expect(sql).toContain('workspace_id=$1');
     if (sql.includes('mn_relations')) return { rows: [] };

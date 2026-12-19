@@ -1,5 +1,5 @@
 // Synthetic role and topic-switch controls. No meeting source or database.
-import { dialogueRoles } from '../../src/modules/meeting-notes/scope/dialogueRoles.js';
+import { dialogueRoles } from '../../experiments/scope/models/dialogueRoles.js';
 import { buildStage0 } from '../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { localEvidenceJudge } from './scope-judgment.js';
 const cases = [

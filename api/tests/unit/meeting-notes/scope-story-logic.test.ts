@@ -1,6 +1,6 @@
 import { it, expect, vi } from 'vitest';
-import { storyLogic } from '../../../src/modules/meeting-notes/scope/storyLogic.js';
-import type { EvolutionInput } from '../../../src/modules/meeting-notes/scope/evolutionGraph.js';
+import { storyLogic } from '../../../scripts/knowledge/scope/storyLogic.js';
+import type { EvolutionInput } from '../../../scripts/knowledge/scope/evolutionGraph.js';
 const workspace = 'w';
 const docs = ['决定建立展陈试点', '试点拆出东馆展陈', '试点另行拆出西馆展陈', '东西两馆统一验收'].map(
   (text, i) => ({ workspace, id: String(i), day: '2025-02-0' + (i + 1), when: String(i + 1), text }),
@@ -64,7 +64,7 @@ it('separates earlier dissent, changes of decision and evidence about its assump
   expect(r.forks).toEqual([]);
 });
 
-import { logicStudy, readLogic } from '../../../scripts/knowledge/meeting-story-logic.js';
+import { logicStudy, readLogic } from '../../../experiments/scope/meeting-story-logic.js';
 it('requires both sides, incompatible alternatives and grounded speech for a two-sided dispute', () => {
   const tension = { workspace, key: 'mn.tension:t', meeting: '0', at: '1' };
   const text = '我支持统一验收。\n\n我要求分开验收。';

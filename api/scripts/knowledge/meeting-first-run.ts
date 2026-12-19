@@ -1,4 +1,4 @@
-import { obligations, type ObligationInput } from '../../src/modules/meeting-notes/scope/obligationLedger.js';
+import { obligations, type ObligationInput } from './scope/obligationLedger.js';
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
 import { freezeStack } from './meeting-stack.js';
 

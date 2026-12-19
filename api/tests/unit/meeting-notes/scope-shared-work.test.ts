@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { evolutionStudy } from '../../../scripts/knowledge/meeting-evolution.js';
-import type { EvolutionInput } from '../../../src/modules/meeting-notes/scope/evolutionGraph.js';
+import type { EvolutionInput } from '../../../scripts/knowledge/scope/evolutionGraph.js';
 
 const workspace = 'w';
 const docs = ['确定联合试点及验收标准', '东区试点交付样品', '西区调整试点安排', '西区复核试点进度'].map(

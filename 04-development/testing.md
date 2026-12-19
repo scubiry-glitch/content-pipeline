@@ -7,10 +7,11 @@
 | 层 | 目录 | 命令（在 `api/`） | 需要什么 |
 |---|---|---|---|
 | 单元测试 | `tests/unit/` | `npm test`（= `vitest run tests/unit`） | 只需 `pnpm install`。LLM、DB 一律 mock |
+| [Scope 历史实验](../api/experiments/scope/README.md) | `experiments/scope/tests/` | `npm run test:scope-experiments` | 虚构样本，LLM、DB 一律 mock |
 | 集成测试 | `tests/integration/` | `npm run test:integration` | 一个可丢弃的 PostgreSQL（含 pgvector） |
 | 端到端 | `tests/e2e/` | 手动，按目录内的说明 | 完整运行的 API + 前端 |
 
-CI（`.github/workflows/ci.yml`）只跑单元测试。
+CI（`.github/workflows/ci.yml`）分别运行日常单测和 Scope 历史实验单测，并通过 `npm run check:scope-experiments` 检查实验与回放脚本的类型。两组单测都无需数据库。
 
 ## 单元测试
 
@@ -20,7 +21,7 @@ cd api && npm test
 
 不读 `api/.env`，不连数据库。守卫：`tests/unit/contracts/layering.test.ts` 保证
 1. 默认 `vitest` 配置只包含 `tests/unit`；
-2. `tests/unit` 里不自己建连接池（`new Pool`）。只 import `src/db/connection` 是允许的，它的池是惰性的；需要 `query` 的单测用 `vi.mock`。
+2. `tests/unit` 和 `experiments/scope/tests` 里都不自己建连接池（`new Pool`）。允许 import `src/db/connection`，它的池是惰性的。需要 `query` 的单测用 `vi.mock`。
 
 ## 集成测试
 

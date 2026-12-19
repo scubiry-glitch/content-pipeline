@@ -3,9 +3,9 @@ import {
   conditionalRanks,
   groundedActions,
   type Sample,
-} from '../../../src/modules/meeting-notes/scope/conditionalRanking.js';
-import { prepareIntake } from '../../../src/modules/meeting-notes/scope/intakeRetrieval.js';
-import { rankingStudy } from '../../../scripts/knowledge/meeting-conditional-ranking.js';
+} from '../../../experiments/scope/models/conditionalRanking.js';
+import { prepareIntake } from '../../../scripts/knowledge/scope/intakeRetrieval.js';
+import { rankingStudy } from '../../../experiments/scope/meeting-conditional-ranking.js';
 const workspace = 'w';
 const docs = Array.from({ length: 25 }, (_, i) => ({
   workspace,

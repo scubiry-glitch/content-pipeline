@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { businessReport } from '../../../scripts/knowledge/meeting-report.js';
-import { buildProjectCards } from '../../../src/modules/meeting-notes/scope/projectCards.js';
-import { indexDefinitions } from '../../../src/modules/meeting-notes/scope/projectDefinitions.js';
-import { projectContrast } from '../../../src/modules/meeting-notes/scope/projectContrast.js';
+import { buildProjectCards } from '../../../scripts/knowledge/scope/projectCards.js';
+import { indexDefinitions } from '../../../scripts/knowledge/scope/projectDefinitions.js';
+import { projectContrast } from '../../../experiments/scope/models/projectContrast.js';
 
 const catalog = ['青岚改造', '北川扩建'].map((name, i) => ({
   name,
@@ -112,12 +112,12 @@ it('separates late directory hits, ambiguous times, and independent new labels i
   });
 });
 it('only uses references after predictions, separates unknowns and counts independent review disagreements once', async () => {
-  const { contrastReplay } = await import('../../../scripts/knowledge/meeting-contrast.js');
+  const { contrastReplay } = await import('../../../experiments/scope/meeting-contrast.js');
   const docs = [...history, q];
   const encode = async (xs: string[]) => xs.map(() => [[1]]);
   const cards = await buildProjectCards('w', docs, catalog, new Set(), [], encode);
   const index = await indexDefinitions('w', cards, docs, catalog, encode, true);
-  const { projectForest } = await import('../../../src/modules/meeting-notes/scope/projectForest.js');
+  const { projectForest } = await import('../../../experiments/scope/models/projectForest.js');
   const { groups, predict } = projectForest('w', index, catalog, new Set(), []);
   const reports = (scope?: string) =>
     contrastReplay(
@@ -159,7 +159,7 @@ it('recomputes the directory before prediction and never treats a later exact na
   expect(arrivalCatalog('w', copies, later, [], new Map(), new Set(), refs, () => false).covered).toBe(0);
 });
 it('counts each linked meeting pair once and checks whether both accepted references are still current', async () => {
-  const { pairAudit } = await import('../../../scripts/knowledge/meeting-contrast.js');
+  const { pairAudit } = await import('../../../experiments/scope/meeting-contrast.js');
   const point = (meeting: string) => ({ meeting, slot: 0, family: meeting, key: meeting, statement: 0 });
   const a = point('a'),
     b = point('b');
@@ -197,7 +197,7 @@ it('does not rediscover a rejected project under an alias even if the rejection 
   expect(report.covered).toBe(0);
 });
 it('rechecks every supporting family and rejects an apparent distinction that depends on one example', async () => {
-  const { contrastStability } = await import('../../../scripts/knowledge/meeting-contrast.js');
+  const { contrastStability } = await import('../../../experiments/scope/meeting-contrast.js');
   const runCheck = async (docs: typeof history) => {
     const encode = async (xs: string[]) => xs.map(() => []);
     const cards = await buildProjectCards('w', docs, catalog, new Set(), [], encode);

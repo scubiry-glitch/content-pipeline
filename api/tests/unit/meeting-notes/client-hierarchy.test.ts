@@ -3,7 +3,7 @@ import {
   classifyClients,
   clientTree,
   compareClient,
-} from '../../../src/modules/meeting-notes/scope/clientHierarchy.js';
+} from '../../../scripts/knowledge/scope/clientHierarchy.js';
 const catalog = ['银行', '临江银行', '雪松银行', '远海科技', '远海物流'].map((name, i) => ({
   name,
   id: String(i),

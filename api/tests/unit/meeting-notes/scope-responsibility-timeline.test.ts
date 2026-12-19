@@ -7,10 +7,10 @@ import {
 import {
   responsibilityAt,
   type ResponsibilityChange,
-} from '../../../src/modules/meeting-notes/scope/responsibilityTimeline.js';
-import { responsibilityStudy } from '../../../scripts/knowledge/meeting-responsibility-timeline.js';
+} from '../../../experiments/scope/models/responsibilityTimeline.js';
+import { responsibilityStudy } from '../../../experiments/scope/meeting-responsibility-timeline.js';
 import type { LanguageInput } from '../../../src/modules/meeting-notes/scope/projectLanguage.js';
-import type { LogicInput } from '../../../src/modules/meeting-notes/scope/logicReplay.js';
+import type { LogicInput } from '../../../experiments/scope/models/logicReplay.js';
 import type { DeliveryIndex } from '../../../src/modules/meeting-notes/scope/deliveryScopes.js';
 const workspace = 'w',
   key = 'mn.commitment:1',

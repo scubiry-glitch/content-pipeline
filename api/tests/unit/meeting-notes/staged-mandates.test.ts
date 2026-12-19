@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 import { runStage1 } from '../../../src/modules/meeting-notes/runs/staged/stage1.js';
-import { readCaptured, captureStudy } from '../../../scripts/knowledge/meeting-captured.js';
+import { readCaptured, captureStudy } from '../../../experiments/scope/meeting-captured.js';
 import { deliveryScopes, readDeliveries } from '../../../src/modules/meeting-notes/scope/deliveryScopes.js';
 import { planTags } from '../../../src/modules/meeting-notes/scope/autoScope.js';
 import {

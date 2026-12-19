@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest';
 import {
   indexExecution,
   retrieveProjects,
-} from '../../../src/modules/meeting-notes/scope/projectRetrieval.js';
+} from '../../../scripts/knowledge/scope/projectRetrieval.js';
 import type {
   BusinessMeeting,
   BusinessScope,

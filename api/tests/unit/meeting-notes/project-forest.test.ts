@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
-import { buildProjectCards } from '../../../src/modules/meeting-notes/scope/projectCards.js';
-import { indexDefinitions } from '../../../src/modules/meeting-notes/scope/projectDefinitions.js';
-import { projectForest } from '../../../src/modules/meeting-notes/scope/projectForest.js';
+import { buildProjectCards } from '../../../scripts/knowledge/scope/projectCards.js';
+import { indexDefinitions } from '../../../scripts/knowledge/scope/projectDefinitions.js';
+import { projectForest } from '../../../experiments/scope/models/projectForest.js';
 const catalog = ['青岚改造', '北川扩建'].map((name, i) => ({
   id: String(i),
   name,
@@ -34,7 +34,7 @@ const seeds = [
   { meeting: '2', scope: '0', key: '2n' },
 ];
 async function run(
-  docs = [a, b, q],
+  docs: Parameters<typeof buildProjectCards>[1] = [a, b, q],
   identity = seeds,
   excluded: string[] = [],
   scopes = catalog,
@@ -91,7 +91,7 @@ it('retains the same anonymous work group even when every project identity is hi
   expect(hidden.predict('3', false).accepted).toBeUndefined();
 });
 it('counts work groups independently of repeated action paths and evaluates incomplete and mixed labels separately', async () => {
-  const { blindReport } = await import('../../../scripts/knowledge/meeting-forest.js');
+  const { blindReport } = await import('../../../experiments/scope/meeting-forest.js');
   const { groups } = await run();
   const refs = ['1', '2', '3'].map((meetingId) => ({ meetingId, kind: 'project', scopeId: '0' }));
   const report = blindReport([...groups, ...groups], ['1', '2', '3'], refs, new Set());
@@ -138,7 +138,7 @@ it('does not give conflicting versions of a verified source an identity vote', a
   expect(prediction.accepted).toBeUndefined();
 });
 it('does not turn a hidden work group into coverage or use a query reference to make its prediction', async () => {
-  const { forestReplay } = await import('../../../scripts/knowledge/meeting-forest.js');
+  const { forestReplay } = await import('../../../experiments/scope/meeting-forest.js');
   const docs = [a, b, q];
   const cards = await buildProjectCards('w', docs, catalog, new Set(), [], encode);
   const index = await indexDefinitions('w', cards, docs, catalog, encode, true);

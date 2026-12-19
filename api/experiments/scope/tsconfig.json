@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "types": ["node", "@fastify/cookie", "@fastify/multipart"]
+  },
+  "include": [
+    "**/*.ts",
+    "../../scripts/knowledge/meeting-*.ts",
+    "../../scripts/knowledge/scope/**/*.ts",
+    "../../src/**/*.d.ts"
+  ],
+  "exclude": ["../../node_modules", "../../dist"]
+}

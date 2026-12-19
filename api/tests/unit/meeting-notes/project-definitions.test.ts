@@ -1,9 +1,9 @@
 import { it, expect, vi } from 'vitest';
-import { buildProjectCards } from '../../../src/modules/meeting-notes/scope/projectCards.js';
+import { buildProjectCards } from '../../../scripts/knowledge/scope/projectCards.js';
 import {
   indexDefinitions,
   defineProjects,
-} from '../../../src/modules/meeting-notes/scope/projectDefinitions.js';
+} from '../../../scripts/knowledge/scope/projectDefinitions.js';
 const catalog = ['东山建设', '河湾工程'].map((name, i) => ({
   name,
   id: String(i),

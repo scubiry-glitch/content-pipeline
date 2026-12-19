@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { relationHoldout } from '../../../scripts/knowledge/meeting-project-residual.js';
-import { logicStudy } from '../../../scripts/knowledge/meeting-story-logic.js';
+import { relationHoldout } from '../../../experiments/scope/meeting-project-residual.js';
+import { logicStudy } from '../../../experiments/scope/meeting-story-logic.js';
 import { captureLogic } from '../../../src/modules/meeting-notes/runs/staged/stageLogic.js';
-import { replayLogic, type LogicInput } from '../../../src/modules/meeting-notes/scope/logicReplay.js';
+import { replayLogic, type LogicInput } from '../../../experiments/scope/models/logicReplay.js';
 
 function sample(kind = 'branch_of', quote = '东馆验收拆出照明专项', cue = '拆出') {
   const workspace = 'w';

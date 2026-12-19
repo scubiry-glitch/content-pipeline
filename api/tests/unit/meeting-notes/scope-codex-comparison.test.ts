@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { egressPayloadHash } from '../../../src/kernel/egress/gate.js';
-import { handoverTrial } from '../../../scripts/knowledge/meeting-memory-handover.js';
-import { responsibilityTrial } from '../../../scripts/knowledge/meeting-responsibility-hearing.js';
+import { handoverTrial } from '../../../experiments/scope/meeting-memory-handover.js';
+import { responsibilityTrial } from '../../../experiments/scope/meeting-responsibility-hearing.js';
 
 // One fresh Codex CLI session per synthetic prompt. No model or database calls in CI.
 const cases = [

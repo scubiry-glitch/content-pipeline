@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest';
-import { formProjects } from '../../../src/modules/meeting-notes/scope/projectFormation.js';
+import { formProjects } from '../../../experiments/scope/models/projectFormation.js';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 function event(id: string, when = id, family = id, name = '青岚改造', work = '泵站阀门') {
   const lines = [
@@ -42,7 +42,7 @@ const a = event('1'),
 const judge = async (xs: unknown[], mode: string) =>
   xs.map(() => (mode === 'form-project' ? 'A' : '青岚改造'));
 const enc = async (xs: string[]) => xs.map((t) => [t.includes('照明') ? [0, 1] : [1, 0]]);
-const run = (es = [a, b], j = judge) =>
+const run = (es = [a, b], j: Parameters<typeof formProjects>[4] = judge) =>
   formProjects(
     'w',
     es.map((x) => x.d),
@@ -90,7 +90,7 @@ it('does not use generic responsibilities, incompatible purposes or duplicated t
   await expect(run([a, b], async () => [])).rejects.toThrow(/count/);
 });
 it('scores work continuity separately from later project names and refuses to count future corroboration', async () => {
-  const { formationReport } = await import('../../../scripts/knowledge/meeting-formation.js');
+  const { formationReport } = await import('../../../experiments/scope/meeting-formation.js');
   const result = await run();
   const scopes = [{ id: 'x', kind: 'project' as const, name: '青岚改造', createdAt: '3', status: 'active' }];
   const refs = ['1', '2'].map((meetingId) => ({ meetingId, scopeId: 'x', kind: 'project' }));
@@ -110,7 +110,7 @@ it('scores work continuity separately from later project names and refuses to co
   expect(early.early.recalled).toBe(0);
 });
 it('freezes two independent sources and audits later arrivals without propagating through a third meeting', async () => {
-  const { forecastGrowth } = await import('../../../scripts/knowledge/meeting-formation.js');
+  const { forecastGrowth } = await import('../../../experiments/scope/meeting-formation.js');
   const edge = (q: string, p: string) => ({
     workspace: 'w',
     meeting: q,
@@ -133,7 +133,7 @@ it('freezes two independent sources and audits later arrivals without propagatin
   expect(forecastGrowth([links[0], { ...links[1], when: '2' }], ref, () => '6').continued).toBe(0);
 });
 it('grows a named proposal only after another independent meeting confirms the same name', async () => {
-  const { growProjects } = await import('../../../src/modules/meeting-notes/scope/projectFormation.js');
+  const { growProjects } = await import('../../../experiments/scope/models/projectFormation.js');
   const [link] = (await run()).first;
   const later = {
     ...link,
@@ -155,7 +155,7 @@ it('grows a named proposal only after another independent meeting confirms the s
   expect(growProjects('w', [link, { ...later, name: undefined }])[0].name).toBeUndefined();
 });
 it('uses only the newest earlier independent record as a time-only control and abstains on ties', async () => {
-  const { formationReport } = await import('../../../scripts/knowledge/meeting-formation.js');
+  const { formationReport } = await import('../../../experiments/scope/meeting-formation.js');
   const r = await run();
   const catalog = [{ id: 'p', kind: 'project' as const, name: '青岚改造', createdAt: '3', status: 'active' }];
   const refs = ['1', '2'].map((meetingId) => ({ meetingId, scopeId: 'p', kind: 'project' }));
@@ -166,7 +166,7 @@ it('uses only the newest earlier independent record as a time-only control and a
   expect(phase([event('3', '1', '2').d]).chronological.same).toBe(1);
 });
 it('hides the quote and turn from retrieval and uses both only for checking the frozen result', async () => {
-  const { auditTurnRecovery } = await import('../../../scripts/knowledge/meeting-turns.js');
+  const { auditTurnRecovery } = await import('../../../experiments/scope/meeting-turns.js');
   const trueRef = a.anchors;
   const scores = auditTurnRecovery('w', [a.d], trueRef);
   expect(scores.stage.strict).toMatchObject({ picked: 2, correct: 2 });
@@ -179,7 +179,7 @@ it('hides the quote and turn from retrieval and uses both only for checking the 
   expect(JSON.stringify(scores)).not.toMatch(/青岚|阀门|n0/);
 });
 it('does not credit duplicated turns or an isolated action as a second source', async () => {
-  const { auditTurnRecovery } = await import('../../../scripts/knowledge/meeting-turns.js');
+  const { auditTurnRecovery } = await import('../../../experiments/scope/meeting-turns.js');
   const legacy = { ...a.d, nodes: a.d.nodes.map((n) => ({ ...n, originalAction: false, quote: undefined })) };
   expect(auditTurnRecovery('w', [legacy], []).legacy.strict.dual).toBe(1);
   expect(
@@ -192,7 +192,7 @@ it('does not credit duplicated turns or an isolated action as a second source', 
   expect(auditTurnRecovery('other', [legacy], []).legacy.strict.picked).toBe(0);
 });
 it('requires a distinctive phrase in the same turn and reports unverified legacy accuracy as unknown', async () => {
-  const { auditTurnRecovery } = await import('../../../scripts/knowledge/meeting-turns.js');
+  const { auditTurnRecovery } = await import('../../../experiments/scope/meeting-turns.js');
   const raw = auditTurnRecovery('w', [a.d], a.anchors);
   expect(raw.stage.phrase.correct).toBe(2);
   const legacy = { ...a.d, nodes: a.d.nodes.map((n) => ({ ...n, originalAction: false, quote: undefined })) };
@@ -201,7 +201,7 @@ it('requires a distinctive phrase in the same turn and reports unverified legacy
   expect(auditTurnRecovery('w', [{ ...legacy, text: pieces }], []).legacy.phrase.picked).toBe(0);
 });
 it('rechecks the selected turn against another candidate without giving the encoder an answer key', async () => {
-  const { reviewTurnRecovery } = await import('../../../scripts/knowledge/meeting-turns.js');
+  const { reviewTurnRecovery } = await import('../../../experiments/scope/meeting-turns.js');
   const capture = vi.fn(async (xs: string[]) => xs.map((t) => [t.includes('委托') ? [1, 0] : [0, 1]]));
   const review = await reviewTurnRecovery('w', [a.d], a.anchors, capture);
   expect(review.stage.semantic).toMatchObject({ picked: 2, correct: 2 });

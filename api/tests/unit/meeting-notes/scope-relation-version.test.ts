@@ -2,13 +2,13 @@ import { it, expect, vi } from 'vitest';
 import {
   evolutionGraph,
   type EvolutionInput,
-} from '../../../src/modules/meeting-notes/scope/evolutionGraph.js';
+} from '../../../scripts/knowledge/scope/evolutionGraph.js';
 import { captureRelationVersions } from '../../../src/modules/meeting-notes/runs/staged/relationVersion.js';
 import {
   directHistory,
   questionHistory,
   relationHistory,
-} from '../../../scripts/knowledge/meeting-relation-history.js';
+} from '../../../experiments/scope/meeting-relation-history.js';
 
 const workspace = 'mine';
 const docs = ['旧灯退回并更换零件', '维修雨灯后寄回展厅', '灯具已复验合格'].map((text, i) => ({

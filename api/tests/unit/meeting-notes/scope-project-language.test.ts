@@ -3,7 +3,7 @@ import {
   projectLanguage,
   type LanguageInput,
 } from '../../../src/modules/meeting-notes/scope/projectLanguage.js';
-import { languageStudy } from '../../../scripts/knowledge/meeting-project-language.js';
+import { languageStudy } from '../../../experiments/scope/meeting-project-language.js';
 
 const workspace = 'w';
 const work = '枫港展览布景设计方案施工图';

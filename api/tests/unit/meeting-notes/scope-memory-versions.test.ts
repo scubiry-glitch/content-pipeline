@@ -1,7 +1,7 @@
 import { egressPayloadHash } from '../../../src/kernel/egress/gate.js';
 import { expect, it } from 'vitest';
 import fixed from './fixtures/scope-memory-deepseek.json';
-import { versionTrial } from '../../../scripts/knowledge/meeting-memory-versions.js';
+import { versionTrial } from '../../../experiments/scope/meeting-memory-versions.js';
 const updates = fixed.update.map((r) => r.answer);
 it('reconstructs independent versions, without old text in current-only or quiz answers in either arm', () => {
   const trial = versionTrial(updates);

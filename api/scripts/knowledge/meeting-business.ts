@@ -1,7 +1,7 @@
-import { businessBriefs } from '../../src/modules/meeting-notes/scope/businessBriefs.js';
+import { businessBriefs } from './scope/businessBriefs.js';
 import { spokenParties } from '../../src/modules/meeting-notes/scope/spokenParties.js';
 import { localEvidenceJudge } from './scope-judgment.js';
-import { indexExecution } from '../../src/modules/meeting-notes/scope/projectRetrieval.js';
+import { indexExecution } from './scope/projectRetrieval.js';
 import { evaluateWork } from './meeting-work.js';
 import { referenceAudit, deliveryAudit, deliveryChoices } from './meeting-references.js';
 import { businessReport } from './meeting-report.js';
@@ -361,7 +361,7 @@ export async function auditBusiness(
       base.first.push(...ingressRows({ input, receipts, catalog: scopes }).filter(r => !finished.has(r.meeting)));
     }
     if (methodsOnly === 'clarify') {
-      const { clarify } = await import('./meeting-clarification.js');
+      const { clarify } = await import('../../experiments/scope/meeting-clarification.js');
       const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
       const { readStageRelations } = await import('../../src/modules/content-library/index.js');
       const raw = await readIntakeSources(db, ws, ids);
@@ -405,13 +405,13 @@ export async function auditBusiness(
           }
           if (methodsOnly === 'followup') {
             const { readAssignmentPeople } = await import('./meeting-assignment-control.js');
-            const { readTimelineDates } = await import('../../src/modules/meeting-notes/scope/projectTimeline.js');
+            const { readTimelineDates } = await import('./scope/projectTimeline.js');
             const { readEvolution } = await import('./meeting-evolution.js');
-            const { readQuestions, followupReport } = await import('./meeting-followup.js');
+            const { readQuestions, followupReport } = await import('../../experiments/scope/meeting-followup.js');
             const people = await readAssignmentPeople(db, ws, study.actions);
             const { days } = await readTimelineDates(db, ws, ids);
             const actions = [...study.actions, ...await readQuestions(db, ws, ids)];
-            const { readImplementations } = await import('./meeting-implementation.js');
+            const { readImplementations } = await import('../../experiments/scope/meeting-implementation.js');
             const implementations = await readImplementations(db, ws, ids);
             const facts = await readStageRelations(db, ws, ids);
             const endpoints = await readStageEndpoints(db, ws, ids);
@@ -432,7 +432,7 @@ export async function auditBusiness(
         }, loadFeedback);
       }
       if (methodsOnly === 'unseen' || methodsOnly === 'original-clients') {
-        const { unseenReport } = await import('./meeting-unseen.js');
+        const { unseenReport } = await import('../../experiments/scope/meeting-unseen.js');
         const allFamilies = await familiesForReplay(db, ws, all);
         const before = all.map(m => ({
           id: m.id, workspace: ws, when: m.ingestedAt ?? '', family: allFamilies.get(m.id),
@@ -466,7 +466,7 @@ export async function auditBusiness(
       const actions = await readSeriesActivity(db, ws, ids);
       const people = await readAssignmentPeople(db, ws, actions);
       const { readEvolution } = await import('./meeting-evolution.js');
-      const { readTimelineDates } = await import('../../src/modules/meeting-notes/scope/projectTimeline.js');
+      const { readTimelineDates } = await import('./scope/projectTimeline.js');
       const { readRelationVersions } = await import('../../src/modules/meeting-notes/runs/staged/relationVersion.js');
       const { days } = await readTimelineDates(db, ws, ids);
       const versions = await readRelationVersions(db, ws, ids);
@@ -504,7 +504,7 @@ export async function auditBusiness(
       if (!validation || !attributionRoot) throw Error('activity replay requires validation and an offline model');
       const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
       const { readStageRelations } = await import('../../src/modules/content-library/index.js');
-      const { activityReplay } = await import('./meeting-activity-replay.js');
+      const { activityReplay } = await import('../../experiments/scope/meeting-activity-replay.js');
       return activityReplay({
         memory: methodsOnly === 'activity-memory',
         ws, docs: input.map(m => ({ ...m, family: family(m) })), scopes, registry: registry.rows,
@@ -516,7 +516,7 @@ export async function auditBusiness(
     if (methodsOnly === 'snapshot-work' || methodsOnly === 'work-transition') {
       if (!validation) throw Error('snapshot work requires validation');
       const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
-      const { readSnapshotWork, snapshotStudy } = await import('./meeting-snapshot-work.js');
+      const { readSnapshotWork, snapshotStudy } = await import('../../experiments/scope/meeting-snapshot-work.js');
       const { readStageRelations } = await import('../../src/modules/content-library/index.js');
       const raw = await readIntakeSources(db, ws, ids);
       const sample = {
@@ -529,15 +529,15 @@ export async function auditBusiness(
       };
       if (methodsOnly === 'snapshot-work') return snapshotStudy(sample);
       if (!modelRoot) throw Error('work transition requires an offline encoder');
-      const { transitionStudy } = await import('./meeting-work-transition.js');
+      const { transitionStudy } = await import('../../experiments/scope/meeting-work-transition.js');
       return transitionStudy(sample, xs => encodeLocal(modelRoot, xs));
     }
     if (methodsOnly === 'fact-roles') {
       if (!validation || !modelRoot) throw Error('fact roles require validation and an offline encoder');
       const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
       const { readStageRelations } = await import('../../src/modules/content-library/index.js');
-      const { readParticipation } = await import('./meeting-participation.js');
-      const { factRoleStudy } = await import('./meeting-fact-roles.js');
+      const { readParticipation } = await import('../../experiments/scope/meeting-participation.js');
+      const { factRoleStudy } = await import('../../experiments/scope/meeting-fact-roles.js');
       const raw = await readIntakeSources(db, ws, ids);
       return factRoleStudy({
         workspace: ws, runs: timing.finished, refs, deny,
@@ -552,7 +552,7 @@ export async function auditBusiness(
       const { readIntakeSources } = await import('./meeting-intake-retrieval.js');
       const { readStageEndpoints } = await import('../../src/modules/content-library/index.js');
       const { readReservations } = await import('../../src/modules/meeting-notes/scope/deliveryGrowth.js');
-      const { maskedStudy } = await import('./meeting-masked-subjects.js');
+      const { maskedStudy } = await import('../../experiments/scope/meeting-masked-subjects.js');
       const raw = await readIntakeSources(db, ws, ids);
       const sample = {
         workspace: ws, runs: timing.finished, receipts: new Set(receipts.keys()), refs, deny,
@@ -562,12 +562,12 @@ export async function auditBusiness(
           when: d.ingestedAt ?? '', text: raw.get(d.id)?.text ?? '' })),
       };
       if (methodsOnly === 'emerging-names') {
-        const { readParticipation } = await import('./meeting-participation.js');
-        const { emergingStudy } = await import('./meeting-emerging-names.js');
+        const { readParticipation } = await import('../../experiments/scope/meeting-participation.js');
+        const { emergingStudy } = await import('../../experiments/scope/meeting-emerging-names.js');
         return emergingStudy({ ...sample, statements: await readParticipation(db, ws, ids) }, base);
       }
       if (methodsOnly === 'stage-participation') {
-        const { readParticipation, participationStudy } = await import('./meeting-participation.js');
+        const { readParticipation, participationStudy } = await import('../../experiments/scope/meeting-participation.js');
         const statements = await readParticipation(db, ws, ids);
         return participationStudy({ ...sample, statements }, base, xs => encodeLocal(modelRoot, xs));
       }
@@ -587,8 +587,8 @@ export async function auditBusiness(
       };
       if (methodsOnly === 'conditional-ranking' || methodsOnly === 'work-cohorts') {
         const study = methodsOnly === 'work-cohorts'
-          ? (await import('./meeting-work-cohorts.js')).cohortStudy
-          : (await import('./meeting-conditional-ranking.js')).rankingStudy;
+          ? (await import('../../experiments/scope/meeting-work-cohorts.js')).cohortStudy
+          : (await import('../../experiments/scope/meeting-conditional-ranking.js')).rankingStudy;
         const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
         const facts = await readProjectFacts(db, ws, ids);
         return study({
@@ -596,11 +596,11 @@ export async function auditBusiness(
           nodes: new Map(docs.map(d => [d.id, facts.get(d.id)?.nodes ?? []])),
         }, base, xs => encodeLocal(modelRoot, xs));
       }
-      const { readLogic } = await import('./meeting-story-logic.js');
+      const { readLogic } = await import('../../experiments/scope/meeting-story-logic.js');
       const { nodes, edges } = await readLogic(db, ws, ids);
       if (methodsOnly === 'dialogue-paths') {
-        const { readDialogue, dialogueStudy } = await import('./meeting-dialogue-paths.js');
-        const { dialogueSubjects } = await import('./meeting-dialogue-subjects.js');
+        const { readDialogue, dialogueStudy } = await import('../../experiments/scope/meeting-dialogue-paths.js');
+        const { dialogueSubjects } = await import('../../experiments/scope/meeting-dialogue-subjects.js');
         const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
         const sample = { ...cohort, nodes, edges, runs: timing.finished, records: await readDialogue(db, ws, ids) };
         const subjects = dialogueSubjects({
@@ -657,7 +657,7 @@ export async function auditBusiness(
   if (memoryMode || methodsOnly === 'project-recall' || methodsOnly === 'project-witnesses' || methodsOnly === 'project-language' || methodsOnly === 'project-residual') {
     if (!validation || !timing) throw Error('project witnesses require validation');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
-    const { witnessStudy } = await import('./meeting-project-witnesses.js');
+    const { witnessStudy } = await import('../../experiments/scope/meeting-project-witnesses.js');
     const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
     const evidence = {
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
@@ -667,7 +667,7 @@ export async function auditBusiness(
     if (methodsOnly === 'project-witnesses') return witnessStudy(evidence, base);
     const { readCaptured } = await import('../../src/modules/meeting-notes/scope/deliveryScopes.js');
     const { readStageRelations, readStageEndpoints } = await import('../../src/modules/content-library/index.js');
-    const { languageStudy } = await import('./meeting-project-language.js');
+    const { languageStudy } = await import('../../experiments/scope/meeting-project-language.js');
     const factsById = new Map((await readStageRelations(db, ws, ids)).map(f => [f.id, f]));
     const endpoints = await readStageEndpoints(db, ws, ids);
     const subjects = endpoints.flatMap(e => {
@@ -679,18 +679,18 @@ export async function auditBusiness(
     const sample = { ...evidence, subjects, runs: await readCaptured(db, ws, ids) };
     if (memoryMode) {
       if (!modelRoot || !memoryTriggers) throw Error('business memory requires an offline encoder and event times');
-      const { businessMemoryStudy } = await import('./meeting-business-memory.js');
-      const { readTimelineDates } = await import('../../src/modules/meeting-notes/scope/projectTimeline.js');
+      const { businessMemoryStudy } = await import('../../experiments/scope/meeting-business-memory.js');
+      const { readTimelineDates } = await import('./scope/projectTimeline.js');
       const explicit = await readTimelineDates(db, ws, ids);
       const dated = { ...sample, docs: sample.docs.map(d => ({ ...d, day: explicit.days.get(d.id) ?? '' })) };
       if (methodsOnly === 'open-recall') {
-        const { openRecall } = await import('./meeting-open-recall.js');
+        const { openRecall } = await import('../../experiments/scope/meeting-open-recall.js');
         const { readEvolution } = await import('./meeting-evolution.js');
         return openRecall(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers, await readEvolution(db, ws, ids));
       }
       if (methodsOnly === 'commission-contrast') {
-        const { commissionContrast } = await import('./meeting-commission-contrast.js');
-        const { verifiedEvolution } = await import('../../src/modules/meeting-notes/scope/evolutionGraph.js');
+        const { commissionContrast } = await import('../../experiments/scope/meeting-commission-contrast.js');
+        const { verifiedEvolution } = await import('./scope/evolutionGraph.js');
         const { readEvolution } = await import('./meeting-evolution.js');
         const graph = verifiedEvolution({
           workspace: ws, docs: dated.docs, runs: dated.finished, ...await readEvolution(db, ws, ids),
@@ -700,12 +700,12 @@ export async function auditBusiness(
           xs => encodeLocal(modelRoot, xs));
       }
       if (methodsOnly === 'relation-history') {
-        const { historyStudy } = await import('./meeting-relation-history.js');
+        const { historyStudy } = await import('../../experiments/scope/meeting-relation-history.js');
         return historyStudy(db, dated, base, timing);
       }
       if (methodsOnly === 'memory-prediction') {
         if (!attributionRoot) throw Error('prediction requires an offline model');
-        const { predictionStudy } = await import('./meeting-memory-prediction.js');
+        const { predictionStudy } = await import('../../experiments/scope/meeting-memory-prediction.js');
         const { readEvolution } = await import('./meeting-evolution.js');
         const { readRelationVersions } = await import('../../src/modules/meeting-notes/runs/staged/relationVersion.js');
         return predictionStudy(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers,
@@ -714,19 +714,19 @@ export async function auditBusiness(
           });
       }
       if (methodsOnly === 'memory-budget') {
-        const { budgetTrial } = await import('./meeting-memory-budget.js');
+        const { budgetTrial } = await import('../../experiments/scope/meeting-memory-budget.js');
         return budgetTrial(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers,
           attributionRoot ? xs => localEvidenceJudge(attributionRoot, xs, 'memory-budget') : undefined);
       }
       if (methodsOnly === 'memory-search') {
         if (!attributionRoot) throw Error('memory search requires a local model');
-        const { searchTrial } = await import('./meeting-memory-search.js');
+        const { searchTrial } = await import('../../experiments/scope/meeting-memory-search.js');
         return searchTrial(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers,
           xs => localEvidenceJudge(attributionRoot, xs, 'memory-link'));
       }
       if (methodsOnly === 'memory-trial') {
         if (!attributionRoot) throw Error('memory trial requires a local model');
-        const { memoryTrial } = await import('./meeting-memory-trial.js');
+        const { memoryTrial } = await import('../../experiments/scope/meeting-memory-trial.js');
         return memoryTrial(dated, base, xs => encodeLocal(modelRoot, xs), memoryTriggers,
           (xs, mode) => localEvidenceJudge(attributionRoot, xs, mode));
       }
@@ -737,9 +737,9 @@ export async function auditBusiness(
       return recallStudy(sample, base);
     }
     if (methodsOnly === 'project-residual') {
-      const { residualStudy } = await import('./meeting-project-residual.js');
-      const { readLogic } = await import('./meeting-story-logic.js');
-      const { readAlignmentRuns } = await import('./meeting-parallel-actions.js');
+      const { residualStudy } = await import('../../experiments/scope/meeting-project-residual.js');
+      const { readLogic } = await import('../../experiments/scope/meeting-story-logic.js');
+      const { readAlignmentRuns } = await import('../../experiments/scope/meeting-parallel-actions.js');
       const { nodes, edges } = await readLogic(db, ws, ids);
       return residualStudy(sample, base, { nodes, edges, records: await readAlignmentRuns(db, ws, ids) });
     }
@@ -747,10 +747,10 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'branch-subjects') {
     if (!validation || !timing) throw Error('branch subjects require validation');
-    const { readLogic } = await import('./meeting-story-logic.js');
+    const { readLogic } = await import('../../experiments/scope/meeting-story-logic.js');
     const { readStageEndpoints } = await import('../../src/modules/content-library/index.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
-    const { branchStudy, readReservations, readAbout } = await import('./meeting-branch-subjects.js');
+    const { branchStudy, readReservations, readAbout } = await import('../../experiments/scope/meeting-branch-subjects.js');
     const { nodes, edges } = await readLogic(db, ws, ids);
     const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
     const cohort = {
@@ -776,12 +776,12 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'story-logic') {
     if (!validation) throw Error('story logic requires validation');
-    const { readLogic, logicStudy } = await import('./meeting-story-logic.js');
+    const { readLogic, logicStudy } = await import('../../experiments/scope/meeting-story-logic.js');
     const { nodes, edges, tensions } = await readLogic(db, ws, ids);
     const { readAttendance } = await import('./meeting-role-evidence.js');
     const bindings = await readAttendance(db, ws, ids);
     const days = new Map(input.map(d => [d.id, d.date?.slice(0, 10) ?? '']));
-    const { readAlignmentRuns } = await import('./meeting-parallel-actions.js');
+    const { readAlignmentRuns } = await import('../../experiments/scope/meeting-parallel-actions.js');
     return logicStudy({
       workspace: ws, nodes, edges, runs: new Map(),
       docs: docs.map(d => ({ ...d, workspace: ws, day: days.get(d.id) ?? '' })),
@@ -803,14 +803,14 @@ export async function auditBusiness(
     };
     if (methodsOnly === 'evolution') return evolutionStudy(cohort);
     if (!modelRoot) throw Error('parallel actions require an offline encoder');
-    const { actionVectors, parallelStudy, readAlignmentRuns } = await import('./meeting-parallel-actions.js');
+    const { actionVectors, parallelStudy, readAlignmentRuns } = await import('../../experiments/scope/meeting-parallel-actions.js');
     const records = await readAlignmentRuns(db, ws, ids);
     const vectors = await actionVectors(ws, cohort.docs, cohort.anchors, xs => encodeLocal(modelRoot, xs));
     return parallelStudy({ ...cohort, records }, vectors);
   }
   if (methodsOnly === 'captured') {
     if (!validation) throw Error('stage snapshots require validation');
-    const { readCaptured, captureStudy } = await import('./meeting-captured.js');
+    const { readCaptured, captureStudy } = await import('../../experiments/scope/meeting-captured.js');
     return captureStudy({
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
       catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs,
@@ -820,9 +820,9 @@ export async function auditBusiness(
   if (methodsOnly === 'mandate-proof') {
     if (!validation) throw Error('mandate proof requires validation');
     const { readFirstRun } = await import('./meeting-first-run.js');
-    const { mandateStudy } = await import('./meeting-mandate-proof.js');
+    const { mandateStudy } = await import('../../experiments/scope/meeting-mandate-proof.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
-    const { readAgendaClaims } = await import('../../src/modules/meeting-notes/scope/commissionRoles.js');
+    const { readAgendaClaims } = await import('./scope/commissionRoles.js');
     return mandateStudy({
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
       catalog: scopes.map(s => ({ ...s, workspace: ws })), deny, refs,
@@ -845,7 +845,7 @@ export async function auditBusiness(
   if (methodsOnly === 'party-ledger') {
     if (!validation) throw Error('party ledger requires validation');
     const { readTypedMeetingSubjects } = await import('../../src/modules/content-library/index.js');
-    const { partyStudy } = await import('./meeting-party.js');
+    const { partyStudy } = await import('../../experiments/scope/meeting-party.js');
     return partyStudy({
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
       catalog: [...scopes, ...blocked.filter(r => r.role === 'client').map((r,i) =>
@@ -860,7 +860,7 @@ export async function auditBusiness(
   };
   if (methodsOnly === 'directory' || methodsOnly === 'directory-check' || methodsOnly === 'name-check') {
     if (!validation || !modelRoot) throw Error('directory requires validation and offline model');
-    const { directoryStudy, directoryCheck } = await import('./meeting-model-directory.js');
+    const { directoryStudy, directoryCheck } = await import('../../experiments/scope/meeting-model-directory.js');
     const { localEvidenceJudge } = await import('./scope-judgment.js');
     const batch = {
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
@@ -873,13 +873,13 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'work-cases' || methodsOnly === 'work-review' || methodsOnly === 'project-ledger') {
     if (!validation || !modelRoot) throw Error('work cases require validation and local encoder');
-    const { workCaseStudy } = await import('./meeting-work-cases.js');
-    const { readStagePool, verifiedEdges } = await import('./meeting-recall-input.js');
+    const { workCaseStudy } = await import('../../experiments/scope/meeting-work-cases.js');
+    const { readStagePool, verifiedEdges } = await import('../../experiments/scope/meeting-recall-input.js');
     const rows = await readStagePool(db, ws, ids);
     const written = new Map(rows.filter(r => r.staged).map(r => ['mn.' + r.kind + ':' + r.id, r.at]));
     const sample = docs.map(d => ({ ...d, workspace: ws }));
     if (methodsOnly === 'project-ledger') {
-      const { ledgerStudy } = await import('./meeting-ledger.js');
+      const { ledgerStudy } = await import('../../experiments/scope/meeting-ledger.js');
       const { workEvidence } = await import('../../src/modules/meeting-notes/scope/stageWork.js');
       // A reservation is not an observation. Undated legacy batches remain
       // usable on backfill only, after readGrowthInputs has rechecked the sample.
@@ -897,7 +897,7 @@ export async function auditBusiness(
       }, xs => encodeLocal(modelRoot, xs));
     }
     if (methodsOnly === 'work-review') {
-      const { reviewStudy } = await import('./meeting-review.js');
+      const { reviewStudy } = await import('../../experiments/scope/meeting-review.js');
       return reviewStudy({
         workspace: ws, docs: sample, base, isolated,
         catalog: scopes.map(s => ({ ...s, workspace: ws })), refs, deny, written,
@@ -914,7 +914,7 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'stage-recall') {
     if (!validation) throw Error('stage recall requires validation');
-    const { auditRecall } = await import('./meeting-recall-input.js');
+    const { auditRecall } = await import('../../experiments/scope/meeting-recall-input.js');
     return auditRecall(db, {
       workspace: ws, docs: docs.map(d => ({ ...d, workspace: ws })),
       catalog: scopes.map(s => ({ ...s, workspace: ws })), refs, deny, roots: new Set<string>(),
@@ -926,7 +926,7 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'stack') {
     if (!validation || !modelRoot) throw Error('stack requires validation and a local encoder');
-    const { compareStack } = await import('./meeting-stack-input.js');
+    const { compareStack } = await import('../../experiments/scope/meeting-stack-input.js');
     return compareStack(db, {
       workspace: ws, docs, catalog: scopes, deny, refs, base,
       days: new Map(input.map((m) => [m.id, m.date?.slice(0, 10) ?? ''])),
@@ -935,8 +935,8 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'archive' || methodsOnly === 'intent' || methodsOnly === 'search') {
     if (!validation) throw Error('decision replay requires validation');
-    const { studyIntent } = await import('./meeting-intent.js');
-    const { readCorrections } = await import('./meeting-corrections.js');
+    const { studyIntent } = await import('../../experiments/scope/meeting-intent.js');
+    const { readCorrections } = await import('../../experiments/scope/meeting-corrections.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const shared = {
       workspace: ws,
@@ -949,7 +949,7 @@ export async function auditBusiness(
       covered: coverage,
     };
     if (methodsOnly === 'archive') {
-      const { readWorkLinks, readRelationNetwork, replayWorkArchive } = await import('./meeting-work-archive.js');
+      const { readWorkLinks, readRelationNetwork, replayWorkArchive } = await import('../../experiments/scope/meeting-work-archive.js');
       const days = new Map(input.map((d) => [d.id, d.date?.slice(0, 10) ?? '']));
       return replayWorkArchive({
         ...shared,
@@ -960,7 +960,7 @@ export async function auditBusiness(
     }
     if (!modelRoot) throw Error('decision replay requires a local encoder');
     if (methodsOnly === 'search') {
-      const { replayDecisionSearch } = await import('./meeting-decision-search.js');
+      const { replayDecisionSearch } = await import('../../experiments/scope/meeting-decision-search.js');
       return replayDecisionSearch(shared, (xs) => encodeLocal(modelRoot, xs));
     }
     const agenda = await db.query(
@@ -979,7 +979,7 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'transfer') {
     if (!validation) throw Error('source transfer requires validation');
-    const { sourceTransfer } = await import('./meeting-source-transfer.js');
+    const { sourceTransfer } = await import('../../experiments/scope/meeting-source-transfer.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const { protectedNames } = await dialogueSubjects();
     const days = new Map(input.map((d) => [d.id, d.date?.slice(0, 10) ?? '']));
@@ -1004,13 +1004,13 @@ export async function auditBusiness(
   ) {
     if (!modelRoot) throw Error('supply a local model directory');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
-    const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+    const { rosterForBusiness } = await import('./scope/rosterForBusiness.js');
     const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
     const anchors = await readActionAnchors(db, ws, ids);
     const catalog = scopes.map((s) => ({ ...s, workspace: ws }));
     if (methodsOnly === 'pairs') {
       if (!validation) throw Error('party pairs require validation');
-      const { studyParties, partyDecisions } = await import('./meeting-party-pairs.js');
+      const { studyParties, partyDecisions } = await import('../../experiments/scope/meeting-party-pairs.js');
       const { protectedNames } = await dialogueSubjects();
       const rows = {
         workspace: ws,
@@ -1025,7 +1025,7 @@ export async function auditBusiness(
       };
       const result = await studyParties(rows, (xs) => localEvidenceJudge(modelRoot, xs, 'party-role'));
       const { readCorrections, studyCorrections, blindCorrections } = await import(
-        './meeting-corrections.js'
+        '../../experiments/scope/meeting-corrections.js'
       );
       const edits = await readCorrections(db, ws, ids);
       const choices = await blindCorrections(rows, edits, (xs) =>
@@ -1035,7 +1035,7 @@ export async function auditBusiness(
     }
     if (methodsOnly === 'forecast') {
       if (!validation || !attributionRoot) throw Error('forecast requires validation and offline judge');
-      const { studyWork } = await import('./meeting-work-forecast.js');
+      const { studyWork } = await import('../../experiments/scope/meeting-work-forecast.js');
       const days = new Map(input.map((d) => [d.id, d.date?.slice(0, 10) ?? '']));
       return studyWork(
         {
@@ -1054,8 +1054,8 @@ export async function auditBusiness(
       );
     }
     if (methodsOnly === 'evidence') {
-      const { readBoundaryReviews } = await import('./meeting-boundaries.js');
-      const { evidenceStudy } = await import('./meeting-evidence-study.js');
+      const { readBoundaryReviews } = await import('../../experiments/scope/meeting-boundaries.js');
+      const { evidenceStudy } = await import('../../experiments/scope/meeting-evidence-study.js');
       return evidenceStudy(
         {
           workspace: ws,
@@ -1072,7 +1072,7 @@ export async function auditBusiness(
     }
     const { protectedNames } = await dialogueSubjects();
     const { matchResponsibilities } = await import(
-      '../../src/modules/meeting-notes/scope/responsibilityMatch.js'
+      '../../experiments/scope/models/responsibilityMatch.js'
     );
     const frozen = await matchResponsibilities(
       ws,
@@ -1084,8 +1084,8 @@ export async function auditBusiness(
       protectedNames,
     );
     if (methodsOnly === 'charters') {
-      const { matchCharters } = await import('../../src/modules/meeting-notes/scope/projectCharters.js');
-      const { charterReport } = await import('./meeting-charters.js');
+      const { matchCharters } = await import('../../experiments/scope/models/projectCharters.js');
+      const { charterReport } = await import('../../experiments/scope/meeting-charters.js');
       const versions = await db.query(
         `SELECT id,to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
         FROM mn_scopes WHERE workspace_id=$1 AND status='active' AND kind='project'`,
@@ -1096,8 +1096,8 @@ export async function auditBusiness(
       const result = matchCharters(ws, visible, versioned, anchors, deny, protectedNames);
       return charterReport(ws, visible, versioned, deny, coverage, result, frozen, refs, holdout);
     }
-    const { responsibilityReport } = await import('./meeting-responsibility.js');
-    const { readBoundaryReviews } = await import('./meeting-boundaries.js');
+    const { responsibilityReport } = await import('../../experiments/scope/meeting-responsibility.js');
+    const { readBoundaryReviews } = await import('../../experiments/scope/meeting-boundaries.js');
     return responsibilityReport(
       ws,
       visible,
@@ -1113,8 +1113,8 @@ export async function auditBusiness(
   if (methodsOnly === 'affinity') {
     if (!modelRoot) throw Error('affinity requires offline encoder');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
-    const { projectAffinity } = await import('../../src/modules/meeting-notes/scope/projectAffinity.js');
-    const { readBoundaryReviews } = await import('./meeting-boundaries.js');
+    const { projectAffinity } = await import('../../experiments/scope/models/projectAffinity.js');
+    const { readBoundaryReviews } = await import('../../experiments/scope/meeting-boundaries.js');
     const { protectedNames } = await dialogueSubjects();
     const hierarchy = await db.query(
       'SELECT id,parent_scope_id AS parent FROM mn_scopes WHERE workspace_id=$1 AND kind=$2 AND status=$3',
@@ -1135,7 +1135,7 @@ export async function auditBusiness(
       (xs) => encodeLocal(modelRoot, xs),
       protectedNames,
     );
-    const { affinityReport } = await import('./meeting-affinity.js');
+    const { affinityReport } = await import('../../experiments/scope/meeting-affinity.js');
     return affinityReport(
       ws,
       visible,
@@ -1151,7 +1151,7 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'reach') {
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
-    const { reachReport } = await import('./meeting-dialogue.js');
+    const { reachReport } = await import('../../experiments/scope/meeting-dialogue.js');
     const { claims, protectedNames } = await dialogueSubjects();
     return reachReport(
       ws,
@@ -1167,7 +1167,7 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'turns') {
     if (!modelRoot) throw Error('turn recovery requires offline encoder');
-    const { reviewTurnRecovery } = await import('./meeting-turns.js');
+    const { reviewTurnRecovery } = await import('../../experiments/scope/meeting-turns.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
     const anchors = await readActionAnchors(db, ws, ids);
     const run = (sample: string[]) =>
@@ -1181,9 +1181,9 @@ export async function auditBusiness(
   }
   if (methodsOnly === 'formation' || methodsOnly === 'dialogue') {
     if (!modelRoot || !attributionRoot) throw Error('formation requires offline models');
-    const { formProjects } = await import('../../src/modules/meeting-notes/scope/projectFormation.js');
+    const { formProjects } = await import('../../experiments/scope/models/projectFormation.js');
     const { readActionAnchors } = await import('../../src/modules/meeting-notes/scope/actionSources.js');
-    const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+    const { rosterForBusiness } = await import('./scope/rosterForBusiness.js');
     const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
     const anchors = await readActionAnchors(db, ws, ids);
     const frozen = await formProjects(
@@ -1194,23 +1194,23 @@ export async function auditBusiness(
       (xs, mode) => localEvidenceJudge(attributionRoot, xs, mode),
     );
     if (methodsOnly === 'dialogue') {
-      const { dialogueRoles } = await import('../../src/modules/meeting-notes/scope/dialogueRoles.js');
-      const { dialogueReport } = await import('./meeting-dialogue.js');
+      const { dialogueRoles } = await import('../../experiments/scope/models/dialogueRoles.js');
+      const { dialogueReport } = await import('../../experiments/scope/meeting-dialogue.js');
       const { claims, protectedNames } = await dialogueSubjects();
       const evidence = await dialogueRoles(ws, visible, anchors, claims, protectedNames, (xs, mode) =>
         localEvidenceJudge(attributionRoot, xs, mode),
       );
       return dialogueReport(ws, visible, scopes, deny, evidence, frozen, coverage, refs, holdout);
     }
-    const { formationReport } = await import('./meeting-formation.js');
+    const { formationReport } = await import('../../experiments/scope/meeting-formation.js');
     return formationReport(frozen, visible, scopes, refs, deny, holdout);
   }
   if (methodsOnly === 'contrast') {
-    const { contrastStability } = await import('./meeting-contrast.js');
-    const { buildProjectCards } = await import('../../src/modules/meeting-notes/scope/projectCards.js');
-    const { indexDefinitions } = await import('../../src/modules/meeting-notes/scope/projectDefinitions.js');
+    const { contrastStability } = await import('../../experiments/scope/meeting-contrast.js');
+    const { buildProjectCards } = await import('./scope/projectCards.js');
+    const { indexDefinitions } = await import('./scope/projectDefinitions.js');
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
-    const { rosterForBusiness } = await import('../../src/modules/meeting-notes/scope/rosterForBusiness.js');
+    const { rosterForBusiness } = await import('./scope/rosterForBusiness.js');
     const { protectedNames } = await readScopeDiscovery(db, ws, docs, []);
     const visible = (await rosterForBusiness(db, ws, docs)).docs.map((d) => ({ ...d, workspace: ws }));
     // Contrast only consumes grounded terms and identities. No vector scores are read.
@@ -1222,18 +1222,18 @@ export async function auditBusiness(
   }
   if (methodsOnly) {
     if (!modelRoot) throw Error('missing local model');
-    const { compareMethods } = await import('./meeting-methods.js');
+    const { compareMethods } = await import('../../experiments/scope/meeting-methods.js');
     const { readScopeDiscovery } = await import('../../src/modules/meeting-notes/scope/scopeDiscovery.js');
     const { protectedNames } = await readScopeDiscovery(db, ws, docs, []);
     if (methodsOnly === 'neighbors') {
       const { buildProjectCards, findProjectNeighbors } = await import(
-        '../../src/modules/meeting-notes/scope/projectCards.js'
+        './scope/projectCards.js'
       );
       const { rosterForBusiness } = await import(
-        '../../src/modules/meeting-notes/scope/rosterForBusiness.js'
+        './scope/rosterForBusiness.js'
       );
       const { indexDefinitions } = await import(
-        '../../src/modules/meeting-notes/scope/projectDefinitions.js'
+        './scope/projectDefinitions.js'
       );
       const { projectSupport, definitionInventory } = await import('./meeting-definitions.js');
       const { projectNeighborhood, projectInventory } = await import('./meeting-project-cards.js');
@@ -1254,7 +1254,7 @@ export async function auditBusiness(
         (x) => encodeLocal(modelRoot, x),
         worklines,
       );
-      const { projectWorklines } = await import('../../src/modules/meeting-notes/scope/projectWorklines.js');
+      const { projectWorklines } = await import('./scope/projectWorklines.js');
       const { lineReport } = await import('./meeting-worklines.js');
       const active = new Set(
         scopes.filter((s) => s.kind === 'project' && s.status === 'active').map((s) => s.id),
@@ -1281,7 +1281,7 @@ export async function auditBusiness(
       const births = discoverAtArrival(ws, docs, scopes, claims, protectedNames, refs, deny);
       const branches = hierarchy
         ? await (async () => {
-            const { clientTree } = await import('../../src/modules/meeting-notes/scope/clientHierarchy.js');
+            const { clientTree } = await import('./scope/clientHierarchy.js');
             const { branchAudit } = await import('./meeting-hierarchy.js');
             return branchAudit(
               ws,
@@ -1293,8 +1293,8 @@ export async function auditBusiness(
             );
           })()
         : undefined;
-      const { projectSeeds } = await import('../../src/modules/meeting-notes/scope/projectSeeds.js');
-      const { seedReport } = await import('./meeting-seeds.js');
+      const { projectSeeds } = await import('../../experiments/scope/models/projectSeeds.js');
+      const { seedReport } = await import('../../experiments/scope/meeting-seeds.js');
       const measure = (first: boolean) => {
         const frozen = findProjectNeighbors(cards, first);
         const seeds = worklines ? projectSeeds(index, first) : undefined;
@@ -1324,7 +1324,7 @@ export async function auditBusiness(
       };
     }
     if (methodsOnly === 'three') {
-      const { comparePasses } = await import('./meeting-three-pass.js');
+      const { comparePasses } = await import('../../experiments/scope/meeting-three-pass.js');
       return {
         methods: await comparePasses(
           ws,
@@ -1504,9 +1504,9 @@ export async function auditBusiness(
     const verdicts =
       attributionRoot && growth && modelRoot
         ? await (async () => {
-            const { nominate } = await import('./meeting-three-pass.js');
+            const { nominate } = await import('../../experiments/scope/meeting-three-pass.js');
             const { judgeAttribution, verifyPairs } = await import(
-              '../../src/modules/meeting-notes/scope/attribution.js'
+              './scope/attribution.js'
             );
             const names = growth.work.protectedNames;
             const { decisions } = await nominate(ws, visibleDocs, scopes, deny, names, (t) =>
@@ -1535,7 +1535,7 @@ export async function auditBusiness(
       projectCards && growth && modelRoot
         ? await (async () => {
             const { buildProjectCards, applyProjectCards } = await import(
-              '../../src/modules/meeting-notes/scope/projectCards.js'
+              './scope/projectCards.js'
             );
             const index = await buildProjectCards(
               ws,
@@ -1548,7 +1548,7 @@ export async function auditBusiness(
             const learned = definitions
               ? await (async () => {
                   const { indexDefinitions, defineProjects } = await import(
-                    '../../src/modules/meeting-notes/scope/projectDefinitions.js'
+                    './scope/projectDefinitions.js'
                   );
                   const evidence = await indexDefinitions(
                     ws,
@@ -1559,7 +1559,7 @@ export async function auditBusiness(
                     worklines,
                   );
                   const { projectWorklines } = await import(
-                    '../../src/modules/meeting-notes/scope/projectWorklines.js'
+                    './scope/projectWorklines.js'
                   );
                   return {
                     boundaryIndex: boundaries || timeline || dossiers || sources ? evidence : undefined,
@@ -1577,7 +1577,7 @@ export async function auditBusiness(
             const roles = commissions
               ? await (async () => {
                   const { readAgendaClaims, commissionRoles } = await import(
-                    '../../src/modules/meeting-notes/scope/commissionRoles.js'
+                    './scope/commissionRoles.js'
                   );
                   const claims = await readAgendaClaims(
                     db,
@@ -1598,7 +1598,7 @@ export async function auditBusiness(
             const clients = hierarchy
               ? await (async () => {
                   const { classifyClients } = await import(
-                    '../../src/modules/meeting-notes/scope/clientHierarchy.js'
+                    './scope/clientHierarchy.js'
                   );
                   const { rows } = await db.query(
                     "SELECT id,parent_scope_id FROM mn_scopes WHERE workspace_id=$1 AND kind='client' AND parent_scope_id IS NOT NULL",
@@ -1649,7 +1649,7 @@ export async function auditBusiness(
     const sourcesFor =
       sources && sequenceIndex && work && speechRoot && growth
         ? await (
-            await import('./meeting-sources.js')
+            await import('../../experiments/scope/meeting-sources.js')
           ).sourceReplay(
             db,
             ws,
@@ -1668,7 +1668,7 @@ export async function auditBusiness(
     const dossierFor =
       dossiers && work && sequenceIndex && cards?.roles && speechRoot
         ? await (
-            await import('./meeting-dossier.js')
+            await import('../../experiments/scope/meeting-dossier.js')
           ).dossierReplay(
             ws,
             sequenceIndex,
@@ -1684,7 +1684,7 @@ export async function auditBusiness(
     const timelineFor =
       timeline && work && sequenceIndex && speechRoot
         ? await (async () => {
-            const { timelineReplay } = await import('./meeting-timeline.js');
+            const { timelineReplay } = await import('../../experiments/scope/meeting-timeline.js');
             return timelineReplay(
               db,
               ws,
@@ -1701,7 +1701,7 @@ export async function auditBusiness(
     const boundariesFor =
       boundaries && work && cards?.learned?.boundaryIndex
         ? await (async () => {
-            const { boundaryReplay } = await import('./meeting-boundaries.js');
+            const { boundaryReplay } = await import('../../experiments/scope/meeting-boundaries.js');
             return boundaryReplay(
               db,
               ws,
@@ -1720,9 +1720,9 @@ export async function auditBusiness(
       progress && work && growth && speechRoot
         ? await (async () => {
             const { projectProgress } = await import(
-              '../../src/modules/meeting-notes/scope/projectProgress.js'
+              '../../experiments/scope/models/projectProgress.js'
             );
-            const { progressReport } = await import('./meeting-progress.js');
+            const { progressReport } = await import('../../experiments/scope/meeting-progress.js');
             const open = visibleDocs.filter(
               (d) => !work.progressScore(true, [d.id]).covered || !work.progressScore(false, [d.id]).covered,
             );

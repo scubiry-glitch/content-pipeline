@@ -1,5 +1,5 @@
 // Synthetic controls only. Mirror the assignment, not just the order of options.
-import { judgeAttribution, verifyPairs } from '../../src/modules/meeting-notes/scope/attribution.js';
+import { judgeAttribution, verifyPairs } from './scope/attribution.js';
 import { localEvidenceJudge } from './scope-judgment.js';
 
 const root = process.argv[2];

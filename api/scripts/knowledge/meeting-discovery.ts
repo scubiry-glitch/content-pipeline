@@ -1,5 +1,5 @@
 import { workEvidence } from '../../src/modules/meeting-notes/scope/workProfiles.js';
-import { deliveryEvidence } from '../../src/modules/meeting-notes/scope/deliveryEvidence.js';
+import { deliveryEvidence } from './scope/deliveryEvidence.js';
 import type { Client } from 'pg';
 import { loadSameMeetingMap } from '../../src/modules/meeting-notes/dedupe/sameMeetingRepository.js';
 import {

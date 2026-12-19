@@ -6,7 +6,7 @@ import {
   evolutionGraph,
   type EvolutionInput,
   type EvolutionPath,
-} from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
+} from './scope/evolutionGraph.js';
 import type { SuggestDb } from '../../src/modules/meeting-notes/scope/suggestRepository.js';
 import { sourceActions, type WorkDoc } from '../../src/modules/meeting-notes/scope/stageWork.js';
 import {

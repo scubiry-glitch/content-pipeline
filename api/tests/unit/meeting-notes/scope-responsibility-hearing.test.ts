@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import {
   selectResponsibilities,
   responsibilityPacket,
-} from '../../../src/modules/meeting-notes/scope/responsibilityHearing.js';
+} from '../../../experiments/scope/models/responsibilityHearing.js';
 const target = {
   meeting: 'private-target',
   day: '2026-04-18',
@@ -70,7 +70,7 @@ it('never accepts evidence for a project unavailable in the second order', () =>
   expect(a.input.history.map((s) => s.quote)).toEqual(b.input.history.map((s) => s.quote).reverse());
   expect(b.input.history.at(-1)!.project).toBe('P3');
 });
-import { responsibilityTrial } from '../../../scripts/knowledge/meeting-responsibility-hearing.js';
+import { responsibilityTrial } from '../../../experiments/scope/meeting-responsibility-hearing.js';
 it('reverses the same cases and changes a misleading suggestion without changing any facts', () => {
   const plain = responsibilityTrial('plain'),
     flip = responsibilityTrial('reverse'),

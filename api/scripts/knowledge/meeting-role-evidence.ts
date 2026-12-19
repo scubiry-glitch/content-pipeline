@@ -3,7 +3,7 @@ import {
   roleEvidence,
   type Roster,
   type RoleInput,
-} from '../../src/modules/meeting-notes/scope/roleEvidence.js';
+} from './scope/roleEvidence.js';
 import { readFirstRun } from './meeting-first-run.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 import type { EvidenceClock } from './meeting-arrival.js';

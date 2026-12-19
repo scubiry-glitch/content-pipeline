@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest';
 import {
   prepareIntake,
   type IntakeCohort,
-} from '../../../src/modules/meeting-notes/scope/intakeRetrieval.js';
+} from '../../../scripts/knowledge/scope/intakeRetrieval.js';
 import { relationRecall } from '../../../scripts/knowledge/meeting-relation-recall.js';
 
 const workspace = 'w';

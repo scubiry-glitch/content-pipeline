@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { buildProjectCards } from '../../../src/modules/meeting-notes/scope/projectCards.js';
-import { indexDefinitions } from '../../../src/modules/meeting-notes/scope/projectDefinitions.js';
-import { boundaryModel, type Review } from '../../../src/modules/meeting-notes/scope/projectBoundaries.js';
-import { boundaryReport, foldFor } from '../../../scripts/knowledge/meeting-boundaries.js';
+import { buildProjectCards } from '../../../scripts/knowledge/scope/projectCards.js';
+import { indexDefinitions } from '../../../scripts/knowledge/scope/projectDefinitions.js';
+import { boundaryModel, type Review } from '../../../experiments/scope/models/projectBoundaries.js';
+import { boundaryReport, foldFor } from '../../../experiments/scope/meeting-boundaries.js';
 const scopes = ['青峰二期', '临江改建'].map((name, i) => ({
   name,
   id: String(i),
@@ -109,7 +109,7 @@ it('freezes family folds, excludes a held label and does not release any source 
 });
 
 it('retains the complete score on a singleton, isolates the fixed holdout, and counts one vote per family', async () => {
-  const { boundaryReplay } = await import('../../../scripts/knowledge/meeting-boundaries.js');
+  const { boundaryReplay } = await import('../../../experiments/scope/meeting-boundaries.js');
   const input = [...docs, { ...doc('copy'), text: docs[0].text }];
   const cards = await buildProjectCards('w', input, scopes, new Set(), [], encode);
   const index = await indexDefinitions('w', cards, input, scopes, encode, true);
@@ -139,7 +139,7 @@ it('keeps ineligible project identities out of training even if a past link was 
   expect(m('q', 'assisted').available).not.toContain('0');
 });
 it('does not query feedback without a scope and restricts both approval and denial reads to supplied IDs', async () => {
-  const { readBoundaryReviews } = await import('../../../scripts/knowledge/meeting-boundaries.js');
+  const { readBoundaryReviews } = await import('../../../experiments/scope/meeting-boundaries.js');
   const calls: { sql: string; values: unknown[] }[] = [];
   const db = {
     query: async (sql: string, values: unknown[]) => {
@@ -158,7 +158,7 @@ it('does not query feedback without a scope and restricts both approval and deni
 });
 
 it('requires a prediction from each split and reports unique stable additions, not repeated votes', async () => {
-  const { stableBoundaries } = await import('../../../scripts/knowledge/meeting-boundaries.js');
+  const { stableBoundaries } = await import('../../../experiments/scope/meeting-boundaries.js');
   const q = (await make())('q', 'arrival');
   expect(stableBoundaries([[q], [q], [q]])[0].accepted).toBe('0');
   expect(stableBoundaries([[q], [q], [{ ...q, accepted: '1' }]])[0].accepted).toBeUndefined();
@@ -170,7 +170,7 @@ it('requires a prediction from each split and reports unique stable additions, n
 });
 
 it('measures the chronological availability of decisions without counting a copy, a simultaneous review or a later source', async () => {
-  const { reviewTimeline } = await import('../../../scripts/knowledge/meeting-boundaries.js');
+  const { reviewTimeline } = await import('../../../experiments/scope/meeting-boundaries.js');
   const recordings = [
     { id: 'a', when: '1', family: 'A' },
     { id: 'b', when: '2' },

@@ -4,8 +4,8 @@ import {
   stageRecallStudy,
   type StageRow,
   type RecallInput,
-} from '../../../scripts/knowledge/meeting-stage-recall.js';
-import { readStagePool } from '../../../scripts/knowledge/meeting-recall-input.js';
+} from '../../../experiments/scope/meeting-stage-recall.js';
+import { readStagePool } from '../../../experiments/scope/meeting-recall-input.js';
 const row = (mid: string, patch: Partial<StageRow> = {}): StageRow => ({
   mid,
   workspace: 'w',

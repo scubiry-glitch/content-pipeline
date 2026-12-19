@@ -1,6 +1,6 @@
 import { egressPayloadHash } from '../../../src/kernel/egress/gate.js';
 import { expect, it } from 'vitest';
-import { handoverTrial } from '../../../scripts/knowledge/meeting-memory-handover.js';
+import { handoverTrial } from '../../../experiments/scope/meeting-memory-handover.js';
 it('varies only the old instructions and hides them entirely in the control', () => {
   const [control, ordinary, alternate] = (['absent', 'ordinary', 'alternate'] as const).map((mode) =>
     JSON.parse(handoverTrial(mode).prompt.split('\n')[1]),

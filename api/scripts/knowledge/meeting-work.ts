@@ -4,21 +4,21 @@ import { commissionReport } from './meeting-commissions.js';
 import { lineReport, type Worklines } from './meeting-worklines.js';
 import { definitionReport, type Results } from './meeting-definitions.js';
 import { projectCardReport } from './meeting-project-cards.js';
-import type { applyProjectCards } from '../../src/modules/meeting-notes/scope/projectCards.js';
-import { indexSubjectCases, reviewSubjectCases } from '../../src/modules/meeting-notes/scope/subjectCases.js';
-import type { businessBriefs } from '../../src/modules/meeting-notes/scope/businessBriefs.js';
+import type { applyProjectCards } from './scope/projectCards.js';
+import { indexSubjectCases, reviewSubjectCases } from './scope/subjectCases.js';
+import type { businessBriefs } from './scope/businessBriefs.js';
 import { briefReport } from './meeting-briefs.js';
-import { goalContinuity } from '../../src/modules/meeting-notes/scope/goalContinuity.js';
+import { goalContinuity } from './scope/goalContinuity.js';
 import { goalReport } from './meeting-goals.js';
 import type { spokenParties } from '../../src/modules/meeting-notes/scope/spokenParties.js';
 import { speechReport } from './meeting-speech.js';
-import { sourceMandates } from '../../src/modules/meeting-notes/scope/sourceMandates.js';
-import { anchoredParties } from '../../src/modules/meeting-notes/scope/anchoredParties.js';
+import { sourceMandates } from './scope/sourceMandates.js';
+import { anchoredParties } from './scope/anchoredParties.js';
 import type { SubjectClaim } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
 import {
   retrieveProjects,
   type indexExecution,
-} from '../../src/modules/meeting-notes/scope/projectRetrieval.js';
+} from './scope/projectRetrieval.js';
 import {
   projectContinuation,
   type ProjectEdge,
@@ -216,12 +216,12 @@ export function evaluateWork(
   index: Awaited<ReturnType<typeof indexExecution>>,
   speech?: Awaited<ReturnType<typeof spokenParties>>,
   briefs?: Awaited<ReturnType<typeof businessBriefs>>,
-  verdicts?: import('../../src/modules/meeting-notes/scope/attribution.js').Verdict[],
+  verdicts?: import('./scope/attribution.js').Verdict[],
   cards?: {
     first: ReturnType<typeof applyProjectCards>;
     back: ReturnType<typeof applyProjectCards>;
-    clients?: import('../../src/modules/meeting-notes/scope/clientHierarchy.js').Clients;
-    roles?: import('../../src/modules/meeting-notes/scope/commissionRoles.js').RoleResult;
+    clients?: import('./scope/clientHierarchy.js').Clients;
+    roles?: import('./scope/commissionRoles.js').RoleResult;
     learned?: { first: Results; back: Results; lines?: { first: Worklines; back: Worklines } };
   },
 ) {

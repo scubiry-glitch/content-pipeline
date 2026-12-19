@@ -3,7 +3,7 @@ import {
   judgeAttribution,
   verifyPairs,
   type Ballot,
-} from '../../../src/modules/meeting-notes/scope/attribution.js';
+} from '../../../scripts/knowledge/scope/attribution.js';
 
 const catalog = [
   { id: 'secret1', kind: 'client' as const, status: 'active', name: '蓝湖工程' },
@@ -172,7 +172,7 @@ it('hides all aliases of one subject when comparing the supporting lines', async
   expect(JSON.stringify(judge.mock.calls)).not.toMatch(/山泉|蓝湖工程/);
 });
 it('measures the ceiling before inference and only compares historical labels after selection', async () => {
-  const { pairReach } = await import('../../../scripts/knowledge/meeting-attribution.js');
+  const { pairReach } = await import('../../../experiments/scope/meeting-attribution.js');
   const docs = [
     doc,
     { ...doc, id: 'blocked', candidates: [] },
@@ -222,7 +222,7 @@ it('isolates model proposals from the coverage baseline and counts conflicts onl
   expect(g.reviewed(sample)).toMatchObject({ covered: 1, clientOther: 0 });
 });
 it('distinguishes lack of a recorded name, name protection and missing execution evidence', async () => {
-  const { pairReach } = await import('../../../scripts/knowledge/meeting-attribution.js');
+  const { pairReach } = await import('../../../experiments/scope/meeting-attribution.js');
   const docs = [
     doc,
     { ...doc, id: 'untagged', text: '给客户交付报告。' },
@@ -244,7 +244,7 @@ it('distinguishes lack of a recorded name, name protection and missing execution
   });
 });
 it('distinguishes roster protection from ambiguous directory and nested or generic names in diagnostics', async () => {
-  const { pairReach } = await import('../../../scripts/knowledge/meeting-attribution.js');
+  const { pairReach } = await import('../../../experiments/scope/meeting-attribution.js');
   const refs = [{ meetingId: doc.id, scopeId: 'secret1', kind: 'client' }];
   const score = (items: typeof catalog, names: string[]) =>
     pairReach('w', [doc], items, new Set(), names, refs).all;

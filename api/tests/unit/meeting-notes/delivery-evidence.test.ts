@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { deliveryEvidence, readDelivery } from '../../../src/modules/meeting-notes/scope/deliveryEvidence.js';
+import { deliveryEvidence, readDelivery } from '../../../scripts/knowledge/scope/deliveryEvidence.js';
 import type {
   BusinessMeeting,
   BusinessScope,

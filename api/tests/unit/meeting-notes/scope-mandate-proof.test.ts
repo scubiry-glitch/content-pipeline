@@ -1,9 +1,9 @@
-import { mandateFixture } from '../../../scripts/knowledge/meeting-mandate-fixture.js';
+import { mandateFixture } from '../../../experiments/scope/meeting-mandate-fixture.js';
 import { expect, it, vi } from 'vitest';
 import { readActionAnchors } from '../../../src/modules/meeting-notes/scope/actionSources.js';
-import { readAgendaClaims } from '../../../src/modules/meeting-notes/scope/commissionRoles.js';
-import { mandateCases, type MandateInput } from '../../../src/modules/meeting-notes/scope/mandateProof.js';
-import { mandateStudy } from '../../../scripts/knowledge/meeting-mandate-proof.js';
+import { readAgendaClaims } from '../../../scripts/knowledge/scope/commissionRoles.js';
+import { mandateCases, type MandateInput } from '../../../experiments/scope/models/mandateProof.js';
+import { mandateStudy } from '../../../experiments/scope/meeting-mandate-proof.js';
 
 const action = '工坊负责周四交付红灯样品';
 const proof = '红灯样品的验收单属于远帆工程';

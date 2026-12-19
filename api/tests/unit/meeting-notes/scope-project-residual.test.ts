@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
 import { residualIndex, ridgeWeights } from '../../../src/modules/meeting-notes/scope/projectResidual.js';
-import { residualStudy } from '../../../scripts/knowledge/meeting-project-residual.js';
+import { residualStudy } from '../../../experiments/scope/meeting-project-residual.js';
 import type { LanguageInput } from '../../../src/modules/meeting-notes/scope/projectLanguage.js';
 
 const ws = 'w',

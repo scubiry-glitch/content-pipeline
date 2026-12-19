@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { reviewNeighbors, type Neighbor } from '../../../scripts/knowledge/meeting-neighborhood.js';
-import { pairAudit } from '../../../scripts/knowledge/meeting-pair-audit.js';
+import { reviewNeighbors, type Neighbor } from '../../../experiments/scope/meeting-neighborhood.js';
+import { pairAudit } from '../../../experiments/scope/meeting-pair-audit.js';
 import { freezeStack } from '../../../scripts/knowledge/meeting-stack.js';
-import { buildCaseIndex } from '../../../scripts/knowledge/meeting-fusion.js';
+import { buildCaseIndex } from '../../../experiments/scope/meeting-fusion.js';
 
 const row = (id: string, value: number, group = 'actor-a'): Neighbor => ({
   id,

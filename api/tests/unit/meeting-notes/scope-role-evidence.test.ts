@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { arrivalCatalog } from '../../../scripts/knowledge/meeting-arrival.js';
 import { type Proposal } from '../../../scripts/knowledge/meeting-stack.js';
 import { readGrowthInputs } from '../../../src/modules/meeting-notes/scope/subjectGrowth.js';
-import { roleEvidence, type RoleInput } from '../../../src/modules/meeting-notes/scope/roleEvidence.js';
+import { roleEvidence, type RoleInput } from '../../../scripts/knowledge/scope/roleEvidence.js';
 import { sourceHash } from '../../../src/modules/meeting-notes/review/identitySource.js';
 import {
   roleStudy,

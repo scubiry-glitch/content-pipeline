@@ -1,6 +1,6 @@
 import { egressPayloadHash } from '../../../src/kernel/egress/gate.js';
 import { expect, it } from 'vitest';
-import { apprentice } from '../../../scripts/knowledge/meeting-apprentice.js';
+import { apprentice } from '../../../experiments/scope/meeting-apprentice.js';
 
 it('keeps the future out and passes only the previous notebook across calls', () => {
   const study = apprentice(false);

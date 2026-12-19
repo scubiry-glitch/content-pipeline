@@ -1,6 +1,6 @@
 import { spokenDirectory } from '../../src/modules/meeting-notes/scope/spokenParties.js';
 import type { BusinessScope } from '../../src/modules/meeting-notes/scope/businessScope.js';
-import type { RoleResult } from '../../src/modules/meeting-notes/scope/commissionRoles.js';
+import type { RoleResult } from './scope/commissionRoles.js';
 import type { Worklines } from './meeting-worklines.js';
 type Ref = { meetingId: string; scopeId: string; kind: string };
 type Link = { meeting: string; scope: string };

@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { projectRecall } from '../../../src/modules/meeting-notes/scope/projectRecall.js';
+import { projectRecall } from '../../../scripts/knowledge/scope/projectRecall.js';
 import type { LanguageInput } from '../../../src/modules/meeting-notes/scope/projectLanguage.js';
 import { recallStudy } from '../../../scripts/knowledge/meeting-project-recall.js';
 

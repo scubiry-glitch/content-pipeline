@@ -1,5 +1,5 @@
 // Local model controls use invented project identities and no workspace data.
-import { projectProgress, selectProgress } from '../../src/modules/meeting-notes/scope/projectProgress.js';
+import { projectProgress, selectProgress } from '../../experiments/scope/models/projectProgress.js';
 import { localEvidenceJudge } from './scope-judgment.js';
 const examples = [
   ['北渠改造', '北渠改造本周迁移排水管线', '北渠改造的排水管线周五迁移，现场已经排期。', true],

@@ -1,6 +1,6 @@
 import { it, expect, vi } from 'vitest';
-import { projectProgress, selectProgress } from '../../../src/modules/meeting-notes/scope/projectProgress.js';
-import { progressReport } from '../../../scripts/knowledge/meeting-progress.js';
+import { projectProgress, selectProgress } from '../../../experiments/scope/models/projectProgress.js';
+import { progressReport } from '../../../experiments/scope/meeting-progress.js';
 const make = (name = '青河改造') => ({
   id: 'm',
   workspace: 'w',

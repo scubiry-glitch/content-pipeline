@@ -1,4 +1,4 @@
-import { projectRecall } from '../../src/modules/meeting-notes/scope/projectRecall.js';
+import { projectRecall } from './scope/projectRecall.js';
 import type { LanguageInput } from '../../src/modules/meeting-notes/scope/projectLanguage.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 

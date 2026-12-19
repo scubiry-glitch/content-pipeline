@@ -1,11 +1,11 @@
 import { it, expect, vi } from 'vitest';
-import { buildProjectCards } from '../../../src/modules/meeting-notes/scope/projectCards.js';
-import { indexDefinitions } from '../../../src/modules/meeting-notes/scope/projectDefinitions.js';
+import { buildProjectCards } from '../../../scripts/knowledge/scope/projectCards.js';
+import { indexDefinitions } from '../../../scripts/knowledge/scope/projectDefinitions.js';
 import {
   projectTimeline,
   readTimelineDates,
-} from '../../../src/modules/meeting-notes/scope/projectTimeline.js';
-import { timelineReport, projectGaps } from '../../../scripts/knowledge/meeting-timeline.js';
+} from '../../../scripts/knowledge/scope/projectTimeline.js';
+import { timelineReport, projectGaps } from '../../../experiments/scope/meeting-timeline.js';
 const catalog = ['江湾一期', '北港建设'].map((name, i) => ({
   name,
   id: String(i),

@@ -3,7 +3,7 @@ import { it, expect, vi } from 'vitest';
 import {
   evolutionGraph,
   type EvolutionInput,
-} from '../../../src/modules/meeting-notes/scope/evolutionGraph.js';
+} from '../../../scripts/knowledge/scope/evolutionGraph.js';
 import { evolutionStudy, readEvolution } from '../../../scripts/knowledge/meeting-evolution.js';
 import { L2_RELS } from '../../../src/modules/meeting-notes/runs/staged/prompts/align.js';
 const workspace = 'w';

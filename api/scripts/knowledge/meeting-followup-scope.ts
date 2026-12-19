@@ -1,6 +1,6 @@
 import { directHistory } from './meeting-direct-history.js';
 import type { RelationVersion } from '../../src/modules/meeting-notes/runs/staged/relationVersion.js';
-import type { EvolutionInput, EvolutionPath } from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
+import type { EvolutionInput, EvolutionPath } from './scope/evolutionGraph.js';
 import { normalizeQuoteText } from '../../src/modules/meeting-notes/runs/staged/stage4.js';
 import type { GapEvidence } from './meeting-project-gaps.js';
 import type { freezeStack } from './meeting-stack.js';

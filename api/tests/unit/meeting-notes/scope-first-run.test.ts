@@ -29,7 +29,7 @@ it('uses the first successful meeting event, not ingestion, last rerun or candid
 import {
   obligations,
   type ObligationInput,
-} from '../../../src/modules/meeting-notes/scope/obligationLedger.js';
+} from '../../../scripts/knowledge/scope/obligationLedger.js';
 import { obligationStudy, readChanges } from '../../../scripts/knowledge/meeting-first-run.js';
 const node = {
   key: 'k',

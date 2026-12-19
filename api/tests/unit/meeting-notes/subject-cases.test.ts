@@ -2,7 +2,7 @@ import { it, expect } from 'vitest';
 import {
   indexSubjectCases,
   reviewSubjectCases,
-} from '../../../src/modules/meeting-notes/scope/subjectCases.js';
+} from '../../../scripts/knowledge/scope/subjectCases.js';
 import type {
   BusinessMeeting,
   BusinessScope,

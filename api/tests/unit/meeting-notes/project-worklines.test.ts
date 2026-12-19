@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
-import { buildProjectCards } from '../../../src/modules/meeting-notes/scope/projectCards.js';
-import { indexDefinitions } from '../../../src/modules/meeting-notes/scope/projectDefinitions.js';
-import { projectWorklines } from '../../../src/modules/meeting-notes/scope/projectWorklines.js';
+import { buildProjectCards } from '../../../scripts/knowledge/scope/projectCards.js';
+import { indexDefinitions } from '../../../scripts/knowledge/scope/projectDefinitions.js';
+import { projectWorklines } from '../../../scripts/knowledge/scope/projectWorklines.js';
 
 const catalog = ['东山建设', '河湾工程'].map((name, i) => ({
   name,

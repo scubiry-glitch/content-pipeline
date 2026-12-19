@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { unseenReport } from '../../../scripts/knowledge/meeting-unseen.js';
+import { unseenReport } from '../../../experiments/scope/meeting-unseen.js';
 
 const fresh = '2026-12-17T13:00:00.000000Z';
 const earlier = '2026-12-17T12:59:59.999999Z';

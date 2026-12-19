@@ -39,11 +39,17 @@ describe('测试分层（ADR-007 G0.3）', () => {
     expect(setup).toMatch(/delete process\.env\[key\]/);
   });
 
-  it('tests/unit 里没有直接连库的测试', () => {
+  it('Scope 历史实验独立运行，默认单测和实验测试都不直连数据库', () => {
+    const directory = 'experiments/scope/tests';
+    const script = JSON.parse(read('package.json')).scripts['test:scope-experiments'];
+    expect(script).toContain('--config experiments/scope/vitest.config.ts');
+    expect(read('experiments/scope/vitest.config.ts')).toContain(directory + '/**/*.test.ts');
+    const trials = walk(resolve(root, directory));
+    expect(trials.length).toBeGreaterThan(0);
     const unit = walk(resolve(root, 'tests/unit'));
     expect(unit.length).toBeGreaterThan(100);
     const dbRe = /new (pg\.)?Pool\s*\(/;
-    const offenders = unit.filter((f) => dbRe.test(readFileSync(f, 'utf8')));
+    const offenders = [...unit, ...trials].filter((f) => dbRe.test(readFileSync(f, 'utf8')));
     expect(offenders, `这些单测直接连库，应迁到 tests/integration：\n${offenders.join('\n')}`).toEqual([]);
   });
 });

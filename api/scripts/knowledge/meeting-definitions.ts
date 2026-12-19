@@ -1,5 +1,5 @@
-import { projectExamples } from '../../src/modules/meeting-notes/scope/projectCards.js';
-import { defineProjects } from '../../src/modules/meeting-notes/scope/projectDefinitions.js';
+import { projectExamples } from './scope/projectCards.js';
+import { defineProjects } from './scope/projectDefinitions.js';
 export type Results = ReturnType<typeof defineProjects>;
 type Reference = { meetingId: string; scopeId: string; kind: string };
 export function definitionReport(

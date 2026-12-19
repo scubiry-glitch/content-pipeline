@@ -1,5 +1,5 @@
 import type { Client } from 'pg';
-import { rosterForBusiness } from '../../src/modules/meeting-notes/scope/rosterForBusiness.js';
+import { rosterForBusiness } from './scope/rosterForBusiness.js';
 import {
   type BusinessMeeting,
   type BusinessScope,
@@ -9,7 +9,7 @@ import {
   applyProfiles,
   scopeProfiles,
   type Feedback,
-} from '../../src/modules/meeting-notes/scope/scopeProfiles.js';
+} from './scope/scopeProfiles.js';
 
 type Rank = NonNullable<Parameters<typeof businessPlan>[4]>;
 

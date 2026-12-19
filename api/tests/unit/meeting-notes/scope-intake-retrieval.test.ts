@@ -3,7 +3,7 @@ import {
   prepareIntake,
   retrieveIntake,
   type IntakeCohort,
-} from '../../../src/modules/meeting-notes/scope/intakeRetrieval.js';
+} from '../../../scripts/knowledge/scope/intakeRetrieval.js';
 import { intakeRetrievalStudy } from '../../../scripts/knowledge/meeting-intake-retrieval.js';
 const workspace = 'w';
 const docs = ['灯箱设计', '灯箱制版', '剧场演出', '灯箱验收'].map((title, i) => ({

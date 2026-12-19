@@ -1,8 +1,8 @@
 import {
   type EvolutionInput,
   type EvolutionPath,
-} from '../../src/modules/meeting-notes/scope/evolutionGraph.js';
-import { sharedWork } from '../../src/modules/meeting-notes/scope/sharedWork.js';
+} from './scope/evolutionGraph.js';
+import { sharedWork } from './scope/sharedWork.js';
 import { freezeStack, type Proposal } from './meeting-stack.js';
 
 type Trial = EvolutionInput &
