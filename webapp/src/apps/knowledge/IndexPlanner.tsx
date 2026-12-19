@@ -16,6 +16,13 @@ import {
 } from './indexPlanApi';
 import './index-planner.css';
 
+type PlanSeed = { id: string; kind?: 'line' };
+function findSource(items: Catalog['items'], seed: PlanSeed) {
+  return items.find(item => seed.kind === 'line'
+    ? item.kind === 'line' && item.key === seed.id
+    : item.lineId === seed.id || (item.kind === 'angle' && item.key === seed.id));
+}
+
 export function IndexPlanner({
   ctx,
   refresh,
@@ -23,7 +30,7 @@ export function IndexPlanner({
 }: {
   ctx: GraphContext;
   refresh: () => void;
-  seed?: { id: string };
+  seed?: PlanSeed;
 }) {
   const { strategy, saveStrategy, canRemember, due, reviewed } = usePlanPreferences(ctx);
   const [study, setStudy] = useState<Study>();
@@ -48,7 +55,7 @@ export function IndexPlanner({
   const request = useRef<AbortController>();
   const root = useRef<HTMLElement>(null);
   const review = useRef<HTMLDivElement>(null);
-  const pending = useRef<string>();
+  const pending = useRef<PlanSeed>();
   const stop = () => {
     request.current?.abort();
     working(false);
@@ -96,10 +103,10 @@ export function IndexPlanner({
       setData(next);
       const wanted = pending.current;
       const item =
-        wanted && next.items.find((i) => i.lineId === wanted || (i.kind === 'angle' && i.key === wanted));
+        wanted && findSource(next.items, wanted);
       if (wanted && !item) {
         setData(undefined);
-        report('当前范围无法规划这条线索，请返回跨会重点重新选择。');
+        report('当前范围无法规划这条线索，请返回图谱重新选择。');
       }
       if (item) select([item.id]);
       pending.current = undefined;
@@ -112,11 +119,11 @@ export function IndexPlanner({
     expand(true);
     root.current?.scrollIntoView?.({ block: 'start' });
     if (!data || results) {
-      pending.current = seed.id;
+      pending.current = seed;
       void load();
       return;
     }
-    const item = data.items.find((i) => i.lineId === seed.id || (i.kind === 'angle' && i.key === seed.id));
+    const item = findSource(data.items, seed);
     if (!item) {
       clear();
       setData(undefined);

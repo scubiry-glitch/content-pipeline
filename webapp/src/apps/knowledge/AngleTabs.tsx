@@ -8,6 +8,7 @@ import { meetingTranscriptTurnLink } from '../../shared/appLinks';
 import {
   angleApi,
   angleHref,
+  graphAngleHref,
   sourceStoryHref,
   type Action,
   type Angle,
@@ -16,6 +17,7 @@ import {
 } from './angleApi';
 import type { GraphContext } from './graphApi';
 import type { Card } from './storiesApi';
+import { graphHref } from './storylineNavigation';
 import './angles.css';
 
 function Original({ at, children }: { at: Citation; children: string }) {
@@ -55,7 +57,7 @@ export function AngleEvidence({ angle, card, scopeId }: { angle: Angle; card: Ca
 
 // 试读由视角本身提供成员集合。固定页签仍只保存视角，后续打开时随证据更新。
 function previewHref(a: Angle, scopeId?: string) {
-  return angleHref(a.id, scopeId, a.kind === 'business' ? 'angle:' + a.id : undefined);
+  return graphAngleHref(a.id, scopeId, a.kind === 'business' ? 'angle:' + a.id : undefined);
 }
 function useAngles(ctx: GraphContext, current: string, enabled = true, nav = false) {
   const [data, setData] = useState<Catalog>();
@@ -200,7 +202,7 @@ function Picker({
               <button
                 disabled={busy}
                 onClick={async () => {
-                  if (await apply({ action: 'pin', id: a.id })) navigate(href);
+                  if (await apply({ action: 'pin', id: a.id })) navigate(angleHref(a.id, scopeId));
                 }}
               >
                 固定到故事线
@@ -265,7 +267,7 @@ function Picker({
                 {a.count} 条线 · {a.anchor && <Original at={a.anchor}>原决定</Original>}
               </div>
               <footer>
-                <Link to={angleHref(a.id, scopeId)}>查看关联</Link>
+                <Link to={graphAngleHref(a.id, scopeId)}>查看关联</Link>
                 <button
                   disabled={busy}
                   onClick={() => apply({ action: 'ignore', id: a.id, version: a.version })}
@@ -288,7 +290,7 @@ function Picker({
         />
         <div className="kb-angle-groups">
           {groups.map((g) => (
-            <Link key={g.id} to={angleHref(g.id, scopeId)}>
+            <Link key={g.id} to={graphAngleHref(g.id, scopeId)}>
               {g.title} · {g.count}
             </Link>
           ))}
@@ -337,20 +339,17 @@ export function AngleTabs() {
 }
 function Tabs({ ctx, current }: { ctx: GraphContext; current: string }) {
   const { scopeId } = ctx;
-  const [pickerOpened, opened] = useState(false);
-  const model = useAngles(ctx, current, true, !pickerOpened && !current);
+  const model = useAngles(ctx, current, true, !current);
   const { data, apply, error, retry, busy } = model;
   const manage = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
   const pins = data?.pins ?? [],
     i = pins.findIndex((p) => p.id === current);
-  const selected = i >= 0 ? pins[i] : data?.current;
   const [name, setName] = useState('');
   const visible = pins.slice(0, 3);
-  if (selected && !visible.includes(selected)) visible.push(selected);
+  if (i >= 3) visible.push(pins[i]);
   async function act(action: Action) {
     if (!(await apply(action))) return;
-    if (action.action === 'pin') manage.current?.close();
     if (action.action === 'close' && action.id === current) navigate(angleHref('', scopeId));
   }
   return (
@@ -366,22 +365,16 @@ function Tabs({ ctx, current }: { ctx: GraphContext; current: string }) {
           {p.title}
         </Link>
       ))}
-      {current && i < 0 && selected && (
-        <button disabled={busy} onClick={() => act({ action: 'pin', id: current })}>
-          固定
+      <Link className="kb-angle-add" to={graphHref('angles', scopeId)} title="从图谱添加视角" aria-label="从图谱添加视角">
+        <Plus size={17} aria-hidden="true" />
+      </Link>
+      {(pins.length > 0 || error) && (
+        <button type="button" className="kb-angle-add" aria-label="管理我的视角"
+          title={error || '管理我的视角'} onClick={() => manage.current?.showModal()}>
+          <SlidersHorizontal size={15} aria-hidden="true" />
+          {error ? '重试视角' : pins.length > 3 ? '更多' : null}
         </button>
       )}
-      <button
-        className="kb-angle-add"
-        title={error || '添加或管理视角'}
-        onClick={() => {
-          opened(true);
-          manage.current?.showModal();
-        }}
-      >
-        {current ? <SlidersHorizontal size={15} /> : <Plus size={16} />}
-        {error ? '重试视角' : pins.length > 3 ? '更多视角' : current ? '管理视角' : '添加视角'}
-      </button>
       <dialog
         ref={manage}
         onClick={(e) => {
@@ -443,11 +436,26 @@ function Tabs({ ctx, current }: { ctx: GraphContext; current: string }) {
                 <button disabled={busy || !name.trim()}>重命名当前页签</button>
               </form>
             )}
-            <h3>图谱建议</h3>
-            <Picker model={model} scopeId={scopeId} />
           </>
         )}
       </dialog>
     </>
+  );
+}
+
+export function AnglePreviewBar({ ctx, current }: { ctx: GraphContext; current: string }) {
+  const { data, error, retry, busy, apply } = useAngles(ctx, current);
+  const navigate = useNavigate();
+  const pinned = data?.pins.some(p => p.id === current && !p.unavailable);
+  const target = angleHref(current, ctx.scopeId);
+  return (
+    <div className="kb-discovery-bar">
+      <Link to={graphHref('angles', ctx.scopeId)}>返回视角</Link>
+      {error ? <button type="button" onClick={retry}>{error}，重试</button> :
+        pinned ? <Link to={target}>打开已固定的故事线</Link> :
+        data?.current?.id === current && <button type="button" disabled={busy} onClick={async () => {
+          if (await apply({ action: 'pin', id: current })) navigate(target);
+        }}>固定到故事线</button>}
+    </div>
   );
 }

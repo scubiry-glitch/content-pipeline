@@ -393,3 +393,24 @@
   .kb-spine-tools select { max-width: 100%; }
   .kb-spine-modes button svg { display: none; }
 }
+
+.kb-discovery-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+  color: var(--kb-ink);
+  font-size: 14px;
+}
+.kb-discovery-bar > span {
+  color: var(--kb-ink-3);
+  font-size: 12px;
+}
+.kb-discovery-bar > :last-child:is(a, button) { margin-left: auto; }
+.kb-discovery-bar a, .kb-angle-edit {
+  color: var(--kb-accent-dark);
+  font-size: 13px;
+  text-decoration: none;
+}
+.kb-discovery-bar a:hover, .kb-angle-edit:hover { text-decoration: underline; }

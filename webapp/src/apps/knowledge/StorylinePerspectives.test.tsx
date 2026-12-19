@@ -36,7 +36,7 @@ const card = {
   conceptGroup: '工程交付',
   perspective,
 };
-it('同一条索引线跨视角保持选择；数据请求保留范围，线索不混入发现', async () => {
+it('图谱内切换发现筛选清除无关详情；数据请求保留范围，线索不混入发现', async () => {
   const mock = vi.mocked(knowledgeRequest);
   mock.mockImplementation(async (path) => {
     const lens = new URLSearchParams(String(path).split('?')[1]).get('lens') ?? 'index';
@@ -45,7 +45,7 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
   let tree!: ReturnType<typeof create>;
   await act(async () => {
     tree = create(
-      <MemoryRouter initialEntries={['/kb/storylines?scopeId=s&line=x']}>
+      <MemoryRouter initialEntries={['/kb/graph?scopeId=s&line=x&lens=discovery']}>
         <StorylineWorkspace />
       </MemoryRouter>,
     );
@@ -58,7 +58,8 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
     const url = new URL(String(mock.mock.calls.at(-1)![0]), 'http://local');
     expect(url.pathname).toContain('/storylines/perspectives');
     const query = Object.fromEntries(url.searchParams);
-    expect(query).toMatchObject({ scopeId: 's', first: 'x' });
+    expect(query.scopeId).toBe('s');
+    expect(query).not.toHaveProperty('first');
     return query;
   };
   function expectTree() {
@@ -72,11 +73,11 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
     expect(row.findByProps({ className: 'kb-story-count' }).children).toEqual(['12']);
     expect(row.findAllByType('small')).toHaveLength(0);
   }
-  expect(picker().props.value).toBe('index');
+  expect(picker().props.value).toBe('discovery');
   expectTree();
-  expect(tree.root.findByProps({ className: 'kb-story-index-title' }).findByType('strong').children).toEqual(['故事线']);
+
   expect(picker().findAllByType('option').map(o => o.props.value)).toEqual([
-    'index', 'discovery', 'change', 'recurring', 'leads',
+    'reading', 'discovery', 'change', 'recurring', 'focus', 'leads',
   ]);
   expect(picker().findAllByType('option').slice(2, 4).map(o => o.children.join(''))).toEqual([
     '跨会变化 · 7 条', '持续讨论 · 3 条',
@@ -92,7 +93,7 @@ it('同一条索引线跨视角保持选择；数据请求保留范围，线索�
   expect(all).not.toHaveProperty('basis');
   const head = tree.root.findByProps({ className: 'kb-story-index-head' });
   expect(head.findAllByProps({ role: 'group' })).toHaveLength(0);
-  expect(head.findByProps({ className: 'kb-story-index-title' }).findByType('select')).toBe(picker());
+  expect(head.findAllByType('select')).toHaveLength(0);
   expect(head.findAllByType('a')).toHaveLength(0);
   expect(JSON.stringify(tree.toJSON())).toContain('汇报进展');
   expect(tree.root.findAllByType('strong').some((x) => x.children.join('') === '阅读x')).toBe(true);
@@ -164,6 +165,7 @@ it('值得读沿用服务端顺序，预览无需外发，确认只传可见事�
       memberCount: 90,
     },
   ];
+  items.reverse(); // 未送评的汇报必须保留原顺序
   mock
     .mockClear()
     .mockImplementation(async (_url, method) =>
@@ -193,7 +195,7 @@ it('值得读沿用服务端顺序，预览无需外发，确认只传可见事�
     tree.root
       .findAll((n) => n.type === 'button' && n.props['data-story-key'])
       .map((n) => n.props['data-story-key']),
-  ).toEqual(['x', 'z']);
+  ).toEqual(['z', 'x']);
   expect(
     tree.root
       .findByProps({ 'data-story-key': 'x' })
@@ -209,6 +211,7 @@ it('值得读沿用服务端顺序，预览无需外发，确认只传可见事�
   expect(mock.mock.calls[1][0]).toContain('reading-review?workspaceId=w&scopeId=s');
   expect(mock.mock.calls[1][3]).toEqual({ confirmed: true, items: [{ key: 'x', revision: 'v1' }] });
   expect(JSON.stringify(tree.toJSON())).toContain('有新增交付');
+  expect(tree.root.findAllByType('button').filter(b => b.props['data-story-key']).map(b => b.props['data-story-key'])).toEqual(['z', 'x']);
   tree.unmount();
 });
 

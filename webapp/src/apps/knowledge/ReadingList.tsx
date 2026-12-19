@@ -82,10 +82,6 @@ export function ReadingList({
       ({ reading: r }) => r.before.text.length >= 2 && r.after.text.length >= 2 && !answers.has(r.revision),
     )
     .slice(0, 30);
-  const order = (row: Row) => {
-    const v = answers.get(row.reading.revision)?.verdict;
-    return v === 'read' ? 0 : !v ? 1 : v === 'unclear' ? 2 : 3;
-  };
   async function send() {
     if (controller.current || !preview.length) return;
     const request = new AbortController();
@@ -121,7 +117,7 @@ export function ReadingList({
       <div className="kb-reading-tools">
         <span>
           {rows.some((r) => answers.has(r.reading.revision))
-            ? '本次 AI 意见优先，原目录不变'
+            ? '已标注 AI 意见，保留阅读顺序'
             : '先看转折与进展，再看持续讨论'}
         </span>
         {enabled && pending.length > 0 && !preview.length && (
@@ -133,7 +129,7 @@ export function ReadingList({
           <section aria-label="核对外发材料">
             <p>
               通过「问」发送以下 {preview.length}{' '}
-              组事实节选、日期、类型和关系，可能含人名及商业信息。仅复核本批，结果只用于本次排序。汇报原文不发送。
+              组事实节选、日期、类型和关系，可能含人名及商业信息。仅复核本批，结果仅在本页标注。汇报原文不发送。
             </p>
             <ol>
               {preview.map(({ key, reading: r }) => (
@@ -165,7 +161,6 @@ export function ReadingList({
         )}
       </div>
       {rows
-        .sort((a, b) => order(a) - order(b))
         .map(({ key, reading: r, label }) => {
           const result = answers.get(r.revision);
           return (

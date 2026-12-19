@@ -1,3 +1,4 @@
+import { graphHref } from './storylineNavigation';
 import {LineRouting} from './LineRouting';
 import { knowledgeReturn, withKnowledgeReturn } from '../../shared/knowledgeReturn';
 import { useLocation } from 'react-router-dom';
@@ -152,7 +153,7 @@ export function StorylinesPage() {
           <Link to={`${basePath}/timeline`} style={{ fontSize: 13, color: 'var(--kb-accent)', textDecoration: 'none' }}>
             泳道时间轴 →
           </Link>
-          <Link to={`${basePath}/graph`} style={{ fontSize: 13, color: 'var(--kb-accent)', textDecoration: 'none' }}>
+          <Link to={graphHref('index', scopeId)} style={{ fontSize: 13, color: 'var(--kb-accent)', textDecoration: 'none' }}>
             图谱树 →
           </Link>
         </div>

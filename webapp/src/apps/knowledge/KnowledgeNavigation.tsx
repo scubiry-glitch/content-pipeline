@@ -6,14 +6,15 @@ import {
   ListChecks, Network, Settings2, Workflow,
 } from 'lucide-react';
 import { knowledgeAdmin, knowledgeNav, knowledgeSection } from './navigation';
-import { storylineSections, storylineView } from './storylineNavigation';
+import { graphHref, graphSection, graphSections, type GraphSection, storylineSections, storylineView } from './storylineNavigation';
 import { preloadKnowledgePath } from './preload';
 
 const icons = [LayoutDashboard, GitFork, FileText, Network, ChartNoAxesCombined, BookText];
 const adminIcons = [Inbox, Workflow, ListChecks];
 
 export function KnowledgeNavigation({ collapsed, close }: { collapsed: boolean; close: () => void }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const scopeId = new URLSearchParams(search).get('scopeId');
   const current = knowledgeSection(pathname);
   const inAdmin = knowledgeAdmin.some(i => i.to === current?.to);
   const [show, setShow] = useState(inAdmin);
@@ -22,7 +23,9 @@ export function KnowledgeNavigation({ collapsed, close }: { collapsed: boolean; 
     return items.map((item, i) => {
       const active = item.to === current?.to;
       const Icon = symbols[i];
-      return <Link key={item.to} to={item.to} onClick={close}
+      const scoped = scopeId && (item.to === '/kb/graph' || item.to === '/kb/storylines');
+      const to = scoped ? item.to + '?' + new URLSearchParams({ scopeId }) : item.to;
+      return <Link key={item.to} to={to} onClick={close}
         onMouseEnter={() => { void preloadKnowledgePath(item.to); }}
         onFocus={() => { void preloadKnowledgePath(item.to); }}
         className={'kb-nav-link' + (active ? ' active' : '')}
@@ -51,6 +54,16 @@ export function KnowledgeSections() {
         <Link key={key} to={to} aria-current={key === active ? 'page' : undefined}>{label}</Link>
       ))}
       <AngleTabs/>
+    </nav>;
+  }
+  if (pathname === '/kb/graph' || pathname === '/kb/graph/') {
+    const active = graphSection(params);
+    return <nav className="kb-secondary-nav" aria-label="图谱页内导航">
+      {(Object.keys(graphSections) as GraphSection[]).map(key => (
+        <Link key={key} to={graphHref(key, params.get('scopeId'))} aria-current={key === active ? 'page' : undefined}>
+          {graphSections[key]}
+        </Link>
+      ))}
     </nav>;
   }
   const section = params.get('section');

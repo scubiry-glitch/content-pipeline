@@ -196,7 +196,7 @@ export function KnowledgeOverviewView({
               <h2 className="kb-panel-title" id="kb-diag-title">
                 图谱诊断
               </h2>
-              <Link to={`${basePath}/graph`} className="kb-panel-link">
+              <Link to={`${basePath}/graph?section=index`} className="kb-panel-link">
                 图谱树 →
               </Link>
             </div>

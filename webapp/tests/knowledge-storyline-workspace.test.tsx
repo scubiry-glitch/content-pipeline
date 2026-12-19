@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { StorylineDeepLinkRedirect, StorylineWorkspace } from '../src/apps/knowledge/StorylineWorkspace';
+import { GraphTreePage } from '../src/apps/knowledge/GraphTreePage';
 import { KnowledgeShell } from '../src/apps/knowledge/KnowledgeShell';
 import { KbNodeEvidenceSection } from '../src/apps/knowledge/KbNodeEvidencePanel';
 
@@ -40,6 +41,7 @@ async function render(path: string) {
         <Routes>
           <Route path="/kb" element={<KnowledgeShell />}>
             <Route index element={<p>知识库</p>} />
+            <Route path="graph" element={<GraphTreePage />} />
             <Route path="storylines" element={<StorylineWorkspace />} />
             <Route path="storylines/:id" element={<StorylineDeepLinkRedirect />} />
           </Route>
@@ -416,14 +418,12 @@ it('旧故事线拆分后保留分支选择和原范围，不误报无权访问'
 it('页内导航独立于目录，收起目录后仍可带着当前线进入执行跟踪', async () => {
   await render('/kb/storylines?scopeId=p&line=b&tab=analysis&lens=discovery&basis=change');
   await act(async () => button('收起故事线索引').props.onClick());
-  const nav = root.root.findByProps({ 'aria-label': '故事线页内导航' });
-  expect(nav.findAllByType('a')).toHaveLength(2);
-  const [directory, focus] = nav.findAllByType('a');
-  expect(directory.props['aria-current']).toBe('page');
-  const focusQuery = new URL(focus.props.href, 'http://local').searchParams;
-  expect(focusQuery.get('view')).toBe('focus');
-  expect(focusQuery.get('scopeId')).toBe('p');
-  expect(focusQuery.has('line')).toBe(false);
+  expect(url.pathname).toBe('/kb/graph');
+  const nav = button('图谱页内导航');
+  expect(nav.findAllByType('a').map(a => a.children.join(''))).toEqual(['发现', '视角', '索引管理']);
+  expect(nav.findAllByType('a').every(a => a.props.href.includes('scopeId=p'))).toBe(true);
+  expect(url.searchParams.get('basis')).toBe('change');
+  expect(url.searchParams.get('tab')).toBe('analysis');
   const tabs = button('故事线视图').findAllByType('button');
   expect(tabs.map(t => t.children[0])).toEqual(['脉络', '分析', '执行跟踪', '证据 1']);
   await act(async () => tabs[2].props.onClick());
@@ -444,24 +444,46 @@ it('旧执行地址指向该线的执行页，切线保留页签且清除旧引�
   expect(result()).toContain('本条执行');
 });
 
-it('从跨会重点返回目录保留范围与发现筛选，去掉重点页的定位参数', async () => {
+it('旧重点入口带范围与定位跳图谱，发现高亮，入口切换清除旧定位', async () => {
   await render('/kb/storylines?view=focus&scopeId=p&thread=t&lens=discovery&basis=recurring');
-  const nav = root.root.findByProps({ 'aria-label': '故事线页内导航' });
-  expect(nav.findAllByProps({ 'aria-current': 'page' }).filter(n => n.type === 'a').map(n => n.children.join('')))
-    .toEqual(['跨会重点']);
-  const directory = new URL(nav.findAllByType('a')[0].props.href, 'http://local');
-  expect(directory.pathname).toBe('/kb/storylines');
-  expect(Object.fromEntries(directory.searchParams)).toEqual({ scopeId: 'p', lens: 'discovery', basis: 'recurring' });
+  expect(url.pathname).toBe('/kb/graph');
+  expect(url.searchParams.get('thread')).toBe('t');
+  const nav = button('图谱页内导航');
+  expect(nav.findAllByType('a').filter(a => a.props['aria-current']).map(a => a.children.join(''))).toEqual(['发现']);
+  expect(calls.find(r => r.pathname.endsWith('/focus'))?.searchParams.get('scopeId')).toBe('p');
+  await act(async () => button('筛选图谱发现').props.onChange({target:{value:'reading'}}));
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({scopeId:'p', lens:'reading'});
+  expect(['thread','basis','view'].some(k => url.searchParams.has(k))).toBe(false);
 });
 
-it('带搜索的旧重点链接按实际内容高亮目录，窄屏打开详情仍能切换页面', async () => {
+it('带搜索的旧重点链接优先按原条件打开详情，故事线只有固定索引', async () => {
   narrow = true;
   await render('/kb/storylines?view=focus&line=b&q=设计');
   expect(area('故事线详情')).toBe(1);
-  const nav = root.root.findByProps({ 'aria-label': '故事线页内导航' });
-  const [directory, focus] = nav.findAllByType('a');
-  expect(directory.props['aria-current']).toBe('page');
-  expect(focus.props.href).toBe('/kb/storylines?view=focus');
+  const nav = button('故事线页内导航');
+  expect(nav.findAllByType('a').map(a => a.children.join(''))).toEqual(['索引']);
+  expect(area('筛选图谱发现')).toBe(0);
+});
+
+it('故事线强制索引，图谱默认值得读，空索引不回退到发现', async () => {
+  const previous = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: string) => {
+    const request = new URL(input, 'http://local');
+    if (!request.pathname.endsWith('/perspectives')) return previous(input);
+    calls.push(request);
+    return Response.json({ data: { lens: request.searchParams.get('lens'), counts: { index: 0, discovery: 4, leads: 2 }, items: [], total: 0 } });
+  });
+  await render('/kb/storylines?scopeId=p');
+  expect(result()).toContain('暂无索引');
+  expect(links().some(l => l.pathname === '/kb/graph' && l.search === '?scopeId=p')).toBe(true);
+  expect(calls.find(u => u.pathname.endsWith('/perspectives'))?.searchParams.get('lens')).toBe('index');
+  expect(area('筛选图谱发现')).toBe(0);
+  expect(area('故事线视角')).toBe(0);
+  await act(async () => root.unmount());
+  calls = [];
+  await render('/kb/graph?scopeId=p');
+  expect(calls.find(u => u.pathname.endsWith('/perspectives'))?.searchParams.get('lens')).toBe('reading');
+  expect(calls.some(u => u.pathname.endsWith('/graph'))).toBe(false);
 });
 
 it('旧全局执行链接保留范围、日期和分页，转到执行账本', async () => {
@@ -565,7 +587,14 @@ it('G13 旧链接与手机试读直接展示独立聚合结果，各视图不再
   expect(url.searchParams.get('line')).toBe(key);
   expect(area('故事线视图')).toBe(1);
   expect(result()).toContain('设备验收');
+  expect(result()).not.toContain('AI 访谈');
+  const preview = links().find(l => l.pathname === '/kb/graph' && l.searchParams.get('angle') === id)!;
+  expect(preview.searchParams.get('scopeId')).toBe('p');
+  expect(preview.searchParams.get('line')).toBe(key);
+  await act(async () => root.unmount());
+  await render(preview.pathname + preview.search);
   expect(result()).toContain('AI 访谈');
+  expect(area('图谱页内导航')).toBe(1);
   expect(
     links().some(
       (l) =>
@@ -578,4 +607,19 @@ it('G13 旧链接与手机试读直接展示独立聚合结果，各视图不再
   await act(async () => button('故事线视图').findAllByType('button')[1].props.onClick());
   expect(result()).toContain('测试会议决议');
   expect(calls.some((u) => decodeURIComponent(u.pathname).endsWith(key + '/detail'))).toBe(true);
+});
+
+it('旧值得读入口保留所选线和证据，固定或归并只将当前线交给同范围规划', async () => {
+  await render('/kb/storylines?scopeId=p&lens=reading&line=b&tab=evidence');
+  expect(url.pathname).toBe('/kb/graph');
+  expect(url.searchParams.get('tab')).toBe('evidence');
+  expect(links().find(l => l.searchParams.has('planLine'))?.search).toBe('?planLine=b&scopeId=p');
+  expect(calls.some(u => u.pathname.endsWith('reading-review'))).toBe(false);
+});
+
+it('索引收起偏好不隐藏图谱发现，跨模块导航保留 Scope', async () => {
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'kb_index_collapsed' ? '1' : null });
+  await render('/kb/graph?lens=discovery&scopeId=p&line=b');
+  expect(area('收起故事线索引')).toBe(1);
+  expect(links().some(l => l.pathname === '/kb/storylines' && l.search === '?scopeId=p')).toBe(true);
 });

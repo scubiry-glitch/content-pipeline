@@ -15,7 +15,7 @@ const plan = {
   check: 'verified',
   rows: [{ total: 3, duplicates: 1, added: 3, before: 0, card: { key: 'angle:1', memberCount: 3 } }],
 };
-async function setup(admin = true) {
+async function setup(admin = true, seed?: {kind: 'line'; id: string}) {
   const mock = vi.mocked(knowledgeRequest).mockReset();
   mock.mockResolvedValueOnce({
     data: {
@@ -33,7 +33,7 @@ async function setup(admin = true) {
   await act(async () => {
     tree = create(
       <MemoryRouter>
-        <IndexPlanner ctx={{ workspaceId: 'w' }} refresh={refresh} />
+        <IndexPlanner ctx={{ workspaceId: 'w' }} refresh={refresh} seed={seed} />
       </MemoryRouter>,
     );
   });
@@ -45,7 +45,7 @@ async function setup(admin = true) {
       await button(title).props.onClick();
     });
   const tick = (label: string) => act(() => field(label).props.onChange({ target: { checked: true } }));
-  await click('多选合并与 AI 索引规划');
+  if (!seed) await click('多选合并与 AI 索引规划');
   return { mock, tree, button, field, click, tick, refresh };
 }
 it('多选合并只预览，展示去重后内容并须再次确认', async () => {
@@ -219,4 +219,16 @@ it('调整目录偏好撤销发送许可，访谈可以同时比较两轮，复�
     feedback: '保留现有分支',
   });
   act(() => tree.unmount());
+});
+
+it('发现跳转按故事线键预选，不能误选同名视角，也不自动应用', async () => {
+  const { tree, mock, field } = await setup(true, { kind: 'line', id: 'b' });
+  expect(field('选择交付计划').props.checked).toBe(true);
+  expect(field('操作').props.value).toBe('pin');
+  expect(mock).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+  const missing = await setup(true, { kind: 'line', id: 'a' });
+  expect(JSON.stringify(missing.tree.toJSON())).toContain('当前范围无法规划');
+  expect(missing.mock).toHaveBeenCalledTimes(1);
+  act(() => missing.tree.unmount());
 });

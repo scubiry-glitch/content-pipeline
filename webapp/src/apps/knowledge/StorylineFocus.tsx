@@ -190,7 +190,7 @@ function Result({ items, view, scopeId }: View & { items: Item[] }) {
   );
 }
 
-export function StorylineFocus({ scopeId, view, fallback }: View) {
+export function StorylineFocus({ scopeId, view, fallback, heading }: View & { heading?: ReactNode }) {
   const { workspaceId } = useWorkspaceContext();
   const [params] = useSearchParams();
   const [retry, refresh] = useState(0);
@@ -218,18 +218,18 @@ export function StorylineFocus({ scopeId, view, fallback }: View) {
   return (
     <section className="sf-focus">
       <header>
-        <h2>{view === 'meeting' ? '跨会议题' : '跨会重点'}</h2>
+        {heading ?? <h2>{view === 'meeting' ? '跨会议题' : '跨会重点'}</h2>}
         <span>
           {view === 'meeting' ? (
             <>
               <Link to={execution}>执行跟踪</Link> ·{' '}
               <Link
-                to={'/kb/storylines?' + new URLSearchParams({ view: 'focus', scopeId: scopeId! }) + suffix}
+                to={'/kb/graph?' + new URLSearchParams({ view: 'focus', scopeId: scopeId! }) + suffix}
               >
-                知识库故事线
+                图谱跨会重点
               </Link>{' '}
               ·{' '}
-              <Link to={'/kb/storylines?' + new URLSearchParams({ lens: 'discovery', scopeId: scopeId! })}>
+              <Link to={'/kb/graph?' + new URLSearchParams({ lens: 'discovery', scopeId: scopeId! })}>
                 范围内发现
               </Link>{' '}
               · <Link to={scopeTopicsLink(scopeId) + '&view=raw'}>全部原始议题</Link>

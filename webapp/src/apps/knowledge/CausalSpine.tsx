@@ -3,7 +3,8 @@
 // + 竖脊时间线（阶段分节）+ 行内结构标记（汇入 / 分叉 / 长程）。
 // 数据统一走 storylinesModel 的 unifyCausalEdges / unifyStages / classifyCausalTopology。
 import { useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { graphHref } from './storylineNavigation';
 import { formatPivotCellLabel } from './pivotModel';
 import { SOURCE_KINDS } from './sourceKinds';
 import { mergeNote } from './storylineMembers';
@@ -177,6 +178,7 @@ export function CausalSpine({
   stagesNote,
   modelStages,
 }: CausalSpineProps) {
+  const [params] = useSearchParams();
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
   const [undatedOpen, setUndatedOpen] = useState(!!phasePreview);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -1030,7 +1032,7 @@ export function CausalSpine({
       )}
 
       {mode !== 'timeline' && <Link
-        to="/kb/graph"
+        to={graphHref('index', params.get('scopeId'))}
         style={{ alignSelf: 'flex-start', fontSize: 12, color: 'var(--kb-ink-3, #6b7280)', textDecoration: 'none' }}
       >
         在图谱树中查看完整网络 ›

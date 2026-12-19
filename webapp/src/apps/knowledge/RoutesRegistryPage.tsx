@@ -1,3 +1,4 @@
+import { graphHref } from './storylineNavigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {RouteImpact} from './RouteImpact';
 import { Link,useSearchParams } from 'react-router-dom';
@@ -140,7 +141,7 @@ function Registry({workspaceId}:{workspaceId:string}) {
       <KnowledgeNavBar />
       <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>{activeTab==='rules'?'归属与生长管理':entities?'主体与别名':'图谱管理'}</h1>
       <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: '0 0 14px' }}>
-        <Link to={'/kb/graph'+(scopeId?'?scopeId='+scopeId:'')}>返回知识图谱</Link>　<Link to="/meeting/subjects">主体履历</Link>
+        <Link to={graphHref('index', scopeId)}>返回索引管理</Link>　<Link to="/meeting/subjects">主体履历</Link>
       </p>
 
       {activeTab!=='rules'&&!entities&&<div style={{ marginBottom: 14 }}>

@@ -40,7 +40,7 @@ function Screen() {
 }
 const page = (search = '') => (
   <StrictMode>
-    <MemoryRouter initialEntries={['/kb/graph' + search]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={['/kb/graph?section=index' + (search ? '&' + search.slice(1) : '')]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Screen />
     </MemoryRouter>
   </StrictMode>
@@ -107,7 +107,7 @@ it.each(['scopeId', 'workspaceId'])('改变 %s 后取消旧请求、移除旧编
   await press('改主体');
   expect(root.root.findAllByProps({ role: 'dialog' })).toHaveLength(1);
   await act(async () => {
-    if (field === 'scopeId') go('/kb/graph?scopeId=s2');
+    if (field === 'scopeId') go('/kb/graph?section=index&scopeId=s2');
     else { workspaceId = 'beta'; root.update(page()); }
   });
   expect(requests[0].signal.aborted).toBe(true);
@@ -155,7 +155,7 @@ it('窄屏深链保留所选低优先级诊断，节点返回链接保留图谱�
   await act(async () => { requests[0].resolve(members('查看这份证据')); });
   await press('查看这份证据');
   expect(location.pathname).toBe('/kb/nodes/m%201');
-  expect(new URLSearchParams(location.search).get('returnTo')).toBe('/kb/graph?scopeId=project&q=b&diag=anchor_candidate');
+  expect(new URLSearchParams(location.search).get('returnTo')).toBe('/kb/graph?section=index&scopeId=project&q=b&diag=anchor_candidate');
 });
 
 it('图谱与成员读取失败均可重试，无须刷新整个应用', async () => {
@@ -195,4 +195,17 @@ it('主体编辑在弹窗内提示输入问题，确认保存后重新读取并�
   expect(buttons('展开证据')).toHaveLength(1);
   await act(async () => { requests[0].resolve(members('保存前证据')); });
   expect(text()).not.toContain('保存前证据');
+});
+
+it('旧诊断和搜索直达树，清空最后一个筛选仍在索引管理', async () => {
+  await mount();
+  await act(async () => go('/kb/graph?diag=dirty&scopeId=s1'));
+  expect(buttons('展开证据')).toHaveLength(1);
+  await act(async () => root.root.findAllByType('button').find(b => b.children.join('').includes('全部（'))!.props.onClick());
+  expect(buttons('展开证据')).toHaveLength(2);
+  await act(async () => go('/kb/graph?q=b&scopeId=s1'));
+  expect(buttons('展开证据')).toHaveLength(1);
+  await act(async () => root.root.findByProps({ 'aria-label': '搜索图谱节点' }).props.onChange({ target: { value: '' } }));
+  expect(buttons('展开证据')).toHaveLength(2);
+  expect(new URLSearchParams(location.search).get('scopeId')).toBe('s1');
 });

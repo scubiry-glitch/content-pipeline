@@ -46,8 +46,8 @@ it('默认只看主线，展开能回到原始承诺和最新汇报，切范围�
   await act(async () => {
     r.root.findByProps({ 'aria-expanded': false }).props.onClick();
   });
-  expect(tree()).toContain('/kb/storylines?view=focus&scopeId=scope&thread=line');
-  expect(tree()).toContain('/kb/storylines?lens=discovery&scopeId=scope');
+  expect(tree()).toContain('/kb/graph?view=focus&scopeId=scope&thread=line');
+  expect(tree()).toContain('/kb/graph?lens=discovery&scopeId=scope');
   expect(tree()).toContain('report/c?tab=transcript&turn=3');
   expect(tree()).toContain('original/c?tab=transcript&turn=5');
   await act(async () => {

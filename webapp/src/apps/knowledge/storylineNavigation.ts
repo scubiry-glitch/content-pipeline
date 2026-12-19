@@ -23,18 +23,35 @@ export function storylineView(params: URLSearchParams) {
 }
 
 export function storylineSections(params: URLSearchParams) {
-  const active = storylineView(params);
-  const directory = new URLSearchParams(active === 'angle' ? undefined : params);
-  if (active === 'angle' && params.get('scopeId')) directory.set('scopeId', params.get('scopeId')!);
-  for (const key of ['view', 'boardPage', 'thread']) directory.delete(key);
-  const focus = new URLSearchParams({ view: 'focus' });
-  for (const key of ['scopeId', 'lens', 'basis']) {
-    const value = params.get(key);
-    if (value) focus.set(key, value);
-  }
-  const base = '/kb/storylines';
-  return [
-    { key: 'directory', label: '故事线目录', to: directory.size ? base + '?' + directory : base },
-    { key: 'focus', label: '跨会重点', to: base + '?' + (active === 'focus' ? params : focus) },
-  ];
+  const scopeId = params.get('scopeId');
+  const suffix = scopeId ? '?' + new URLSearchParams({ scopeId }) : '';
+  return [{ key: 'directory', label: '索引', to: '/kb/storylines' + suffix }];
+}
+
+export const graphSections = { discover: '发现', angles: '视角', index: '索引管理' } as const;
+export type GraphSection = keyof typeof graphSections;
+
+export function graphSection(p: URLSearchParams): GraphSection {
+  // 旧诊断、树搜索、规划与登记链接必须继续进入管理。tab 也用于阅读器详情。
+  if (p.has('angle')) return 'angles';
+  if (p.has('angles') || p.get('section') === 'angles') return 'angles';
+  if (p.get('section') === 'index' || p.has('diag') || p.has('planThread') || p.has('planLine') ||
+      ['registry', 'mounts', 'rules'].includes(p.get('tab') ?? '')) return 'index';
+  if (p.has('q') && !p.has('lens') && p.get('view') !== 'focus') return 'index';
+  return 'discover';
+}
+
+export function graphHref(section: GraphSection, scopeId?: string | null) {
+  const p = new URLSearchParams();
+  if (scopeId) p.set('scopeId', scopeId);
+  if (section !== 'discover') p.set('section', section);
+  return '/kb/graph' + (p.size ? '?' + p : '');
+}
+
+export function discoveryRedirect(params: URLSearchParams) {
+  const view = storylineView(params);
+  if (view === 'focus') return '/kb/graph?' + params;
+  if (view !== 'directory' || params.get('q') || params.get('source')) return;
+  if (['reading', 'discovery', 'leads'].includes(params.get('lens') ?? ''))
+    return '/kb/graph?' + params;
 }

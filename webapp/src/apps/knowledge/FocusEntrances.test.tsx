@@ -1,6 +1,6 @@
 import { act, create } from 'react-test-renderer';
 import { it, expect, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { StorylineWorkspace } from './StorylineWorkspace';
 import { LongitudinalView } from '../../prototype/meeting/LongitudinalView';
 import { knowledgeRequest } from './knowledgeApi';
@@ -31,7 +31,11 @@ const render = async (url: string) => {
   await act(async () => {
     root = create(
       <MemoryRouter initialEntries={[url]}>
-        {url.startsWith('/kb/') ? <StorylineWorkspace /> : <LongitudinalView />}
+        <Routes>
+          <Route path="/kb/storylines" element={<StorylineWorkspace />} />
+          <Route path="/kb/graph" element={<StorylineWorkspace />} />
+          <Route path="/meeting/scopes" element={<LongitudinalView />} />
+        </Routes>
       </MemoryRouter>,
     );
   });

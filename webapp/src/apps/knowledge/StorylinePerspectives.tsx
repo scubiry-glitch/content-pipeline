@@ -4,8 +4,8 @@ import { meetingTranscriptTurnLink } from '../../shared/appLinks';
 import type { Basis, Lens, Perspective } from './storiesApi';
 
 const choices = [
-  ['index', '索引'], ['reading', '值得读'], ['discovery', '全部发现'], ['change', '跨会变化'],
-  ['recurring', '持续讨论'], ['leads', '待核线索'],
+  ['reading', '值得读'], ['discovery', '全部发现'], ['change', '跨会变化'],
+  ['recurring', '持续讨论'], ['focus', '跨会重点'], ['leads', '待核线索'],
 ] as const;
 const phase = { active: '活跃', stalled: '停滞', history: '历史', completed: '已完成' };
 export const relationLabels: Record<string, string> = {
@@ -30,40 +30,36 @@ export const relationLabels: Record<string, string> = {
   rejected_at: '否决备选',
   abstracted_from: '提炼判断',
 };
-export function StorylinePicker({ lens, basis, counts, basisCounts, readingCount }: {
-  lens: Lens;
+export function DiscoveryFilter({ lens, basis, counts, basisCounts, readingCount }: {
+  lens: Lens | 'focus';
   basis?: Basis;
   basisCounts?: Record<Basis, number>;
-  counts: Record<Exclude<Lens, 'reading'>, number>;
+  counts?: Record<Exclude<Lens, 'reading'>, number>;
   readingCount?: number;
 }) {
   const [params, setParams] = useSearchParams();
   const current = lens === 'discovery' && basis ? basis : lens;
-
-  // 目录只做一次选择。跨会变化、持续讨论仍走发现接口的依据筛选。
   function choose(value: string) {
-    const next = new URLSearchParams(params);
-    if (value === 'reading') {
-      for (const field of ['line','issue','ledger','version','tab']) next.delete(field);
-    }
-    if (value === 'change' || value === 'recurring') {
+    // 仅保留范围。定位到上一筛选的详情会覆盖新列表的首选项。
+    const next = new URLSearchParams();
+    const scope = params.get('scopeId');
+    if (scope) next.set('scopeId', scope);
+    if (value === 'focus') next.set('view', 'focus');
+    else if (value === 'change' || value === 'recurring') {
       next.set('lens', 'discovery');
       next.set('basis', value);
-    } else {
-      next.set('lens', value);
-      next.delete('basis');
-    }
+    } else next.set('lens', value);
     setParams(next);
   }
 
   return (
     <label className="kb-story-picker">
-      <strong aria-hidden="true">{current === 'index' ? '故事线' : choices.find(([key]) => key === current)?.[1]}</strong>
+      <strong aria-hidden="true">{choices.find(([key]) => key === current)?.[1]}</strong>
       <ChevronDown size={16} aria-hidden="true" />
-      <select aria-label="故事线视角" value={current} onChange={(e) => choose(e.target.value)}>
+      <select aria-label="筛选图谱发现" value={current} onChange={(e) => choose(e.target.value)}>
         {choices.map(([key, label]) => {
-          if (key === 'reading' && readingCount == null) return null;
-          const count = key === 'reading' ? readingCount : key === 'change' || key === 'recurring' ? basisCounts?.[key] : counts[key];
+          const count = key === 'focus' ? undefined : key === 'reading' ? readingCount :
+            key === 'change' || key === 'recurring' ? basisCounts?.[key] : counts?.[key];
           return <option key={key} value={key}>{count == null ? label : `${label} · ${count} 条`}</option>;
         })}
       </select>

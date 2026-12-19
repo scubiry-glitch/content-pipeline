@@ -123,9 +123,6 @@
   opacity: 0.45;
 }
 @media (max-width: 680px) {
-  .kb-secondary-nav .kb-angle-tab:not([aria-current]) {
-    display: none;
-  }
   .kb-secondary-nav .kb-angle-tab {
     max-width: 8em;
   }

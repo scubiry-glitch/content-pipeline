@@ -76,7 +76,7 @@ it('图谱试读时不写入，固定仅写本人的查询引用，进入同范�
     );
   });
   expect(saved).toBe(false);
-  expect(tree.root.findAllByType('a').map((a) => a.props.href)).toContain(angleHref(id, 's'));
+  expect(tree.root.findAllByType('a').map((a) => a.props.href)).toContain('/kb/graph?scopeId=s&angle=' + id);
   expect(tree.root.findAllByType('a').filter((a) => a.props.href.includes('turn='))).toHaveLength(3);
   await act(async () => {
     await tree.root
@@ -185,7 +185,7 @@ it('长期视角只展示命中事实，旧决定折叠为线索，模型只在�
   });
   const item = tree.root.findAllByType('article')[0];
   const trial = item.findAllByType('a').find(n => n.children[0] === '试读')!;
-  expect(trial.props.href).toBe(angleHref(id, 's') + '&line=angle%3A' + id);
+  expect(trial.props.href).toBe('/kb/graph?scopeId=s&angle=' + id + '&line=angle%3A' + id);
   expect(item.findAllByType('a')[0].props.href).toBe(trial.props.href);
   expect(JSON.stringify(tree.toJSON())).toContain('2 场独立会议');
   expect(JSON.stringify(tree.toJSON())).toContain('持续性待验证');
@@ -401,5 +401,22 @@ it('管理员归并前能核对去重增量，确认时提交目标和原快照'
     target: 'line1',
     revision: 'r',
   });
+  act(() => tree.unmount());
+});
+
+it('旧试读不会自动占用个人页签，加号去同范围图谱，管理弹窗只含已固定视角', async () => {
+  mock.mockReset().mockResolvedValue({ data: {
+    revision: 1, current: rec, pins: [{ ...rec, id: 'b'.repeat(64), title: '我的项目' }],
+    suggestions: [rec], groups: [],
+  } });
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<MemoryRouter initialEntries={[angleHref(id, 's')]}><AngleTabs /></MemoryRouter>);
+  });
+  expect(tree.root.findAllByType('a').filter(n => n.props.className === 'kb-angle-tab').map(n => n.props.title))
+    .toEqual(['我的项目']);
+  expect(tree.root.findByType('dialog').findAllByProps({ className: 'kb-angle-list' })).toHaveLength(0);
+  expect(tree.root.findAllByType('a').find(n => n.props['aria-label'] === '从图谱添加视角')?.props.href)
+    .toBe('/kb/graph?scopeId=s&section=angles');
   act(() => tree.unmount());
 });

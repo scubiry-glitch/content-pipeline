@@ -1,18 +1,19 @@
 import { AngleActions } from './AngleActions';
-import {AngleEvidence} from './AngleTabs';
+import { graphAngleHref } from './angleApi';
+import { AngleEvidence, AnglePreviewBar } from './AngleTabs';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { StorylineFocus } from './StorylineFocus';
-import { storylineView } from './storylineNavigation';
+import { discoveryRedirect, graphHref, storylineView } from './storylineNavigation';
 // 入口状态一律随 URL 走，便于从证据页返回同一条线、同一组筛选。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useWorkspaceContext, WorkspaceAccessNotice } from '../../shared';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import type { StoryContext } from './storiesApi';
 import { useStorylineIndex } from './useStorylineIndex';
-import { perspectiveSummary, StorylinePicker } from './StorylinePerspectives';
+import { perspectiveSummary, DiscoveryFilter } from './StorylinePerspectives';
 import { ReadingList, type ReadingReview } from './ReadingList';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { spineMode } from './SpineViews';
@@ -38,16 +39,23 @@ export function StorylineWorkspace() {
   const scopeId = params.get('scopeId') || undefined;
   const rawSource = params.get('source');
   const source = isSourceKind(rawSource) ? rawSource : undefined;
-  const angle=params.has('angle')?params.get('angle')||'invalid':undefined;
+  const angle = params.has('angle') ? params.get('angle') || 'invalid' : undefined;
+  const graph = useLocation().pathname.replace(/\/$/, '') === '/kb/graph';
   const rawLens = params.get('lens'), rawBasis = params.get('basis');
-  const lens = rawLens === 'reading' || rawLens === 'index' || rawLens === 'discovery' || rawLens === 'leads' ? rawLens : undefined;
+  // 索引为空、从旧链接打开未入索引的线时，都不能让服务端自动切换目录。
+  const discoveryLens = rawLens === 'discovery' || rawLens === 'leads' ? rawLens : 'reading';
+  const lens = angle ? undefined : graph ? discoveryLens : 'index';
   const basis = lens === 'discovery' && (rawBasis === 'change' || rawBasis === 'recurring') ? rawBasis : undefined;
-  const context = useMemo<StoryContext>(() => ({ workspaceId, scopeId, source, lens, basis,angle }),
-    [workspaceId, scopeId, source, lens, basis,angle]);
+  const context = useMemo<StoryContext>(() => ({ workspaceId, scopeId, source, lens, basis, angle }),
+    [workspaceId, scopeId, source, lens, basis, angle]);
   if(angle&&(!/^[0-9a-f]{64}$/.test(angle)||(rawSource&&!source)))return <p role="alert">视角或来源不可用。</p>;
   if (!workspaceId) return <p role="status">请选择工作区。</p>;
   const view = storylineView(params);
-  if (view === 'focus') return <StorylineFocus view="knowledge" scopeId={scopeId} />;
+  const redirect = !graph && discoveryRedirect(params);
+  if (redirect) return <Navigate replace to={redirect} />;
+  if (view === 'focus') return (
+    <StorylineFocus view="knowledge" scopeId={scopeId} heading={<DiscoveryFilter lens="focus" />} />
+  );
   if (view === 'execution') {
     const next = new URLSearchParams(params);
     next.delete('view');
@@ -58,10 +66,13 @@ export function StorylineWorkspace() {
     return <Navigate replace to={'/kb/storylines?' + next} />;
   }
   // 工作区或数据范围改变时，旧索引和旧详情不能继续留在页面上。
-  return <StorylineBrowser key={JSON.stringify([context, params.get('q')?.trim()])} context={context} />;
+  return <>
+    {graph && angle && <AnglePreviewBar key={JSON.stringify(context)} ctx={context} current={angle} />}
+    <StorylineBrowser key={JSON.stringify([context, params.get('q')?.trim()])} context={context} graph={graph} />
+  </>;
 }
 
-function StorylineBrowser({ context }: { context: StoryContext }) {
+function StorylineBrowser({ context, graph }: { context: StoryContext; graph: boolean }) {
   const [params, setParams] = useSearchParams();
   const selectedKey = params.get('line');
   const query = params.get('q')?.trim() ?? '';
@@ -81,6 +92,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   const indexRef = useRef<HTMLElement>(null);
   const indexPosition = useRef<{ query: string; top: number; key: string } | null>(null);
   const [indexCollapsed, setIndexCollapsed] = useState(() => {
+    // 发现列表包含前后依据及对读入口，不能沿用阅读索引的收起偏好。
+    if (graph) return false;
     try {
       return localStorage.getItem('kb_index_collapsed') === '1';
     } catch {
@@ -138,24 +151,36 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   const showIndex = !card || (!narrow && !aggregated);
   const toggleIndex = () => {
     setIndexCollapsed(!indexCollapsed);
+    if (graph) return;
     try {
       localStorage.setItem('kb_index_collapsed', indexCollapsed ? '0' : '1');
     } catch { /* 无本地存储时仅在当前页面生效 */ }
   };
 
-  if (error && !page) {
-    return <div className="kb-story-message" role="alert">{context.angle?'视角不可用或已失效，请检查工作区、范围和访问权限。':'故事线加载失败。'}
-      <button type="button" onClick={retry}>重试</button>
-    </div>;
-  }
+  const discovery = graph && !!context.lens;
+  const filter = discovery && <div className="kb-discovery-bar">
+    <DiscoveryFilter lens={context.lens} basis={context.basis} counts={page?.counts}
+      basisCounts={page?.basisCounts} readingCount={page?.readingCount} />
+    {page && <span aria-live="polite">{page.total} 条</span>}
+    {page && card && <Link to={'/kb/graph?' + new URLSearchParams({
+      planLine: card.key, ...(context.scopeId ? { scopeId: context.scopeId } : {}),
+    })}>固定或归并当前线</Link>}
+  </div>;
   if (!page) return (
+    <>{filter}
+    {error ? <div className="kb-story-message" role="alert">
+      {context.angle ? '视角不可用或已失效，请检查工作区、范围和访问权限。' : '故事线加载失败。'}
+      <button type="button" onClick={retry}>重试</button>
+    </div> :
     <div className="kb-fill kb-story-browser" data-single={narrow}>
       {(!narrow || !selectedKey) && <ContentSkeleton variant="list" rows={8} label="正在加载故事线索引…" showBar={narrow} />}
       {(!narrow || selectedKey) && <ContentSkeleton variant="detail" label="正在加载故事线详情…" showBar />}
-    </div>
+    </div>}
+    </>
   );
 
   return (
+    <>{filter}
     <div className="kb-fill kb-story-browser" data-collapsed={collapsed} data-single={narrow || !card || aggregated}>
       {showIndex && (
         <aside ref={indexRef} aria-label="故事线索引" className="kb-story-index">
@@ -167,10 +192,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
             <>
               <div className="kb-story-index-head">
                 <div className="kb-story-index-title">
-                  {page.lens && page.counts ? (
-                    <StorylinePicker readingCount={page.readingCount} lens={page.lens} counts={page.counts} basisCounts={page.basisCounts} basis={context.basis} />
-                  ) : <strong>{page.angle?'相关故事线':'故事线'}</strong>}
-                  <span aria-live="polite">{page.total} 条</span>
+                  <strong>{page.angle ? '相关故事线' : discovery ? '发现列表' : '故事线'}</strong>
+                  {!discovery && <span aria-live="polite">{page.total} 条</span>}
                   {!narrow && card && !query && (
                     <button type="button" onClick={toggleIndex} aria-label="收起故事线索引" title="收起故事线索引">
                       <PanelLeftClose size={17} aria-hidden="true" />
@@ -229,7 +252,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                 />
               ) : (
                 <p className="kb-story-message" role="status">
-                  {query || context.source ? '没有匹配的故事线，试试其他关键词或清除筛选。' : page.lens === 'index' ? '暂无索引。可从发现中确认长期目标。' : page.lens === 'discovery' ? '当前范围暂无这类发现。' : page.lens === 'leads' ? '暂无待核线索。' : page.angle?'当前视角暂无匹配，后续会议有新依据时会自动更新。':'当前范围暂无故事线。'}
+                  {query || context.source ? '没有匹配的故事线，试试其他关键词或清除筛选。' : page.lens === 'index' ? <>暂无索引。<Link to={graphHref('discover', context.scopeId)}>去图谱发现故事线</Link></> : page.lens === 'discovery' ? '当前范围暂无这类发现。' : page.lens === 'leads' ? '暂无待核线索。' : page.angle?'当前视角暂无匹配，后续会议有新依据时会自动更新。':'当前范围暂无故事线。'}
                 </p>
               )}
               {page.next !== null && (
@@ -255,10 +278,13 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
           <StorylineReader review={card.reading && reviews.get(card.reading.revision)} key={card.key+(aggregated?page.snapshot:'')} card={card} context={context} onSelect={selectLine}
             angleNote={page.angle && <>
               {page.angle.kind==='bundle'?<p className="kb-story-goal">组合视角 · 按来源动态更新，重复证据只计一次</p>:<AngleEvidence angle={page.angle} card={card} scopeId={context.scopeId}/>}
-              {page.workbench&&!context.source&&<AngleActions ctx={context} view={page.workbench!} angle={page.angle} refresh={retry}/>}
+              {page.workbench && !context.source && (graph
+                ? <AngleActions ctx={context} view={page.workbench} angle={page.angle} refresh={retry} />
+                : <Link className="kb-angle-edit" to={graphAngleHref(page.angle.id, context.scopeId, card.key)}>在图谱中调整视角</Link>)}
             </>} />
         </div>
       )}
     </div>
+  </>
   );
 }

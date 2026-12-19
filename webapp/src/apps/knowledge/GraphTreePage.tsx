@@ -3,7 +3,9 @@ import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
 // webapp/src/apps/knowledge/GraphTreePage.tsx
 // App 2 · 知识图谱树 + 生长诊断 + 人工操作（改主体 / 移领域 / 移线）（ADR-006 A3.3）
 import {RoutesRegistryPage} from './RoutesRegistryPage';
-import {GraphSuggestions} from './AngleTabs';
+import { GraphSuggestions } from './AngleTabs';
+import { graphSection } from './storylineNavigation';
+import { StorylineWorkspace } from './StorylineWorkspace';
 import {angleApi} from './angleApi';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -42,8 +44,25 @@ export function GraphTreePage() {
   const context = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
   if (!workspaceId) return <p role="status">{loading ? '工作区加载中…' : '请选择工作区。'}</p>;
   // 切换工作区或项目时，同名故事线也不得沿用旧成员、编辑弹窗或保存反馈。
-  if(['registry','mounts'].includes(params.get('tab')??''))return <RoutesRegistryPage key={workspaceId}/>;
-  return <GraphWorkspace key={JSON.stringify(context)} graphCtx={context} />;
+  const section = graphSection(params);
+  const key = JSON.stringify(context);
+  if (section === 'discover' || params.has('angle')) return <StorylineWorkspace key={key} />;
+  if (section === 'angles') return <GraphAngles key={key} context={context} />;
+  if (['registry', 'mounts', 'rules'].includes(params.get('tab') ?? '')) return <RoutesRegistryPage key={key} />;
+  return <GraphWorkspace key={key} graphCtx={context} />;
+}
+
+function GraphAngles({ context }: { context: GraphContext }) {
+  const [seed, setSeed] = useState<{ id: string }>();
+  const [revision, reload] = useState(0);
+  const cache = useViewCache();
+  return <>
+    <GraphSuggestions key={revision} ctx={context} open onCombine={id => setSeed({ id })} />
+    {seed && <IndexPlanner ctx={context} seed={seed} refresh={() => {
+      cache?.invalidate('kb:');
+      reload(r => r + 1);
+    }} />}
+  </>;
 }
 
 function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
@@ -60,7 +79,7 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
   const setQuery = (value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set('q', value);
-    else next.delete('q');
+    else { next.delete('q'); next.set('section', 'index'); }
     setParams(next, { replace: true });
   };
 
@@ -74,11 +93,13 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision(value => value + 1);
   const [action, setAction] = useState<ActionModal | null>(null);
-  const [seed,seedPlan]=useState<{id:string}>();
+  const [seed,seedPlan]=useState<{id:string; kind?:'line'}>();
   const thread = params.get('planThread');
+  const lineKey = params.get('planLine');
   useEffect(() => {
-    if (thread && /^line:[a-f0-9]{64}$/.test(thread)) seedPlan({id:thread});
-  }, [thread]);
+    if (lineKey) seedPlan({id: lineKey, kind: 'line'});
+    else if (thread && /^line:[a-f0-9]{64}$/.test(thread)) seedPlan({id:thread});
+  }, [thread, lineKey]);
   const [saving, setSaving] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -121,7 +142,10 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
 
   const setDiagnostic = (diag: DiagnosticFlag | 'all') => {
     const next = new URLSearchParams(params);
-    if (diag === 'all') next.delete('diag');
+    if (diag === 'all') {
+      next.delete('diag');
+      next.set('section', 'index');
+    }
     else next.set('diag', diag);
     setParams(next, { replace: false });
   };
@@ -177,9 +201,9 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
       <KnowledgeNavBar />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
-          <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>知识图谱</h1>
+          <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>索引管理</h1>
           <p style={{ color: 'var(--kb-ink-3, #6b7280)', fontSize: 13, margin: 0 }}>
-            按领域查看故事线与生长状态
+            按领域整理共享目录，查看故事线与生长状态
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -193,7 +217,6 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
         </div>
       </div>
 
-      {graph&&<GraphSuggestions onCombine={id=>seedPlan({id})} key={revision} ctx={graphCtx} open={params.has('angles')}/>}
       <IndexPlanner ctx={graphCtx} seed={seed} refresh={()=>{viewCache?.invalidate('kb:');reload()}}/>
       <div className="kb-graph-tools">
         {tree&&<span>{tree.totalLines} 条线 · {tree.domains.reduce((n,d)=>n+d.subjects.reduce((v,s)=>v+s.lines.length,0),0)} 处挂载</span>}
