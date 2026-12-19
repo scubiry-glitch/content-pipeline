@@ -2,7 +2,7 @@ import type {Angle,AngleMatch,AngleControls} from './angleApi';
 import { KnowledgeRequestError, knowledgeRequest, type PivotSource } from './knowledgeApi';
 import type { GraphContext, Growth } from './graphApi';
 import type { ViewMeta } from '../../shared/viewMeta';
-export type Lens = 'index' | 'discovery' | 'leads';
+export type Lens = 'reading' | 'index' | 'discovery' | 'leads';
 export type Basis = 'change' | 'recurring';
 export type StoryContext = GraphContext & { angle?:string; source?: PivotSource; lens?: Lens; basis?: Basis };
 export type Perspective = {
@@ -20,7 +20,9 @@ export type LensInfo = {
   angle?:Angle; workbench?:AngleControls; snapshot?:string;
   lens?: Lens;
   basisCounts?: Record<Basis, number>;
-  counts?: Record<Lens,number>;
+  counts?: Record<Exclude<Lens, 'reading'>,number>;
+  readingCount?: number;
+  reviewEnabled?: boolean;
   outside?: Card;
 };
 export const sourceLabels: Record<PivotSource, string> = {
@@ -29,7 +31,16 @@ export const sourceLabels: Record<PivotSource, string> = {
   meeting_question: '会议问题',
   meeting_signal: '会议信号',
 };
+export type ReadingPoint = { excerpt?: string; meetingId: string; turn?: number; at: string; kind: string; text: string };
+export type Reading = {
+  basis: 'turn' | 'progress' | 'discussion';
+  before: ReadingPoint;
+  after: ReadingPoint;
+  rel?: string;
+  revision: string;
+};
 export interface Card {
+  reading?: Reading;
   angleMatches?:AngleMatch[];
   perspective?: Perspective;
   key: string;

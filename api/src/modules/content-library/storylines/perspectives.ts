@@ -1,7 +1,7 @@
 import type { BusinessEdge } from '../../meeting-notes/index.js';
 import { complete, withdrawn } from './changes.js';
 
-type Fact = {
+export type Fact = {
   id: string;
   meetingId: string;
   turn?: number;
@@ -65,12 +65,23 @@ const local = new Set([
   'rejected_at',
   'abstracted_from',
 ]);
-const normalized = (s: string) =>
+export const normalized = (s: string) =>
   s
     .normalize('NFKC')
     .toLocaleLowerCase()
     .replace(/[\s。！？，、,.!?]+/gu, '');
 const date = (s: string | null) => Date.parse(s ?? '') || 0;
+
+export function workObjects(label: string, f: Fact, text: string) {
+  const prefix = f.projectName ? f.projectName + ' · ' : '';
+  const topic = normalized(label.startsWith(prefix) ? label.slice(prefix.length) : label);
+  const objects: string[] = [];
+  if (topic.length >= 4 && text.includes(topic) && topic !== normalized(f.projectName ?? ''))
+    objects.push('topic:' + topic);
+  const agenda = normalized(f.agenda ?? '');
+  if (agenda.length >= 6 && agenda !== normalized(f.projectName ?? '')) objects.push('agenda:' + agenda);
+  return objects;
+}
 
 function describe(t: Track, now: Date, event?: Perspective['event']): Perspective {
   const work = t.facts.filter((f) => f.kind === 'commitment' || f.kind === 'question');
@@ -94,13 +105,7 @@ function describe(t: Track, now: Date, event?: Perspective['event']): Perspectiv
     if (!['decision', 'commitment'].includes(f.kind) || withdrawn(f)) continue;
     const text = normalized(f.text);
     if (!text || !f.turn || f.turn < 1 || !Number.isSafeInteger(f.turn)) continue;
-    const prefix = f.projectName ? f.projectName + ' · ' : '';
-    const topic = normalized(t.label.startsWith(prefix) ? t.label.slice(prefix.length) : t.label);
-    const objects: string[] = [];
-    if (topic.length >= 4 && text.includes(topic) && topic !== normalized(f.projectName ?? ''))
-      objects.push('topic:' + topic);
-    const agenda = normalized(f.agenda ?? '');
-    if (agenda.length >= 6 && agenda !== normalized(f.projectName ?? '')) objects.push('agenda:' + agenda);
+    const objects = workObjects(t.label, f, text);
     for (const object of objects) {
       const key = JSON.stringify([f.project, object]);
       if (!repeated.has(key)) repeated.set(key, []);

@@ -49,6 +49,8 @@ export function useStorylineIndex(context: StoryContext, query: string, selected
             snapshot: data.snapshot,
             lens: data.lens,
             counts: data.counts,
+            readingCount: data.readingCount,
+            reviewEnabled: data.reviewEnabled,
             basisCounts: data.basisCounts,
             outside: offset ? previous?.outside : data.outside,
             first,
@@ -74,11 +76,11 @@ export function useStorylineIndex(context: StoryContext, query: string, selected
 
   // 新会议和撤回都应在切回页面时重读。原目录不增加请求。
   useEffect(() => {
-    if (!context.angle || typeof window === 'undefined') return;
+    if ((!context.angle && context.lens !== 'reading') || typeof window === 'undefined') return;
     const refresh = () => setRequest({ first: selectedKey, offset: 0 });
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [context.angle, selectedKey]);
+  }, [context.angle, context.lens, selectedKey]);
 
   // 跨线跳转或历史记录可能指向尚未翻到的页，交给服务端在同一筛选范围内查找。
   const needsLookup =

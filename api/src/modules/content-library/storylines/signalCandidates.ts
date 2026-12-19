@@ -45,7 +45,7 @@ export async function loadSignalCandidates(
       FROM mn_scope_members sm WHERE sm.workspace_id=$1 GROUP BY sm.meeting_id
     )
     SELECT x.id::text AS id, ${textSelect}, m.title AS meeting,m.id::text AS meeting_id,
-      grouped.*,
+      ${columns?.includes('anchor_turns') ? 'x.anchor_turns' : 'NULL'} AS anchors, grouped.*,
       to_char(m.meeting_date AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
       EXISTS (SELECT 1 FROM content_storyline_members pm JOIN content_storylines ps
         ON ps.workspace_id=pm.workspace_id AND ps.id=pm.storyline_id
@@ -78,7 +78,9 @@ export async function loadSignalCandidates(
     const title = texts[first].slice(0, TITLE_MAX);
     const summary = texts.filter((_, i) => i !== first && texts[i]).join('\n').slice(0, SUMMARY_MAX);
     const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+    const signalTurn = Array.isArray(row.anchors) && row.anchors.find((n: number) => Number.isSafeInteger(n) && n > 0);
     out.push({
+      ...(signalTurn ? { signalTurn } : {}),
       kind: 'meeting_signal', signalType, id: row.id,
       ...(row.meeting_id ? {meetingId:row.meeting_id, ...(row.project_conflict ? {projectConflict:true} : {}), project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}), title, summary, at: row.at, pinned: row.pinned === true,
       scopeIds: strings(row.scope_ids),

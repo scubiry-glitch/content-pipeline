@@ -1,3 +1,4 @@
+import { registerReadingReview } from './readingReview.js';
 import {bundleProjection,bundlePage} from '../views/bundle.js';
 import { angleStory,storyPage } from '../views/angleStory.js';
 import {loadBaseProjection} from '../views/projection.js';
@@ -109,6 +110,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   registerInfographic(app, opts.infographicRenderer);
   registerTimelineRules(app);
   registerAngleRoutes(app, opts.llm);
+  registerReadingReview(app);
   register('/storylines/angles/:id', listing.extend({ first: z.string().min(1).max(1024).optional(),aggregate:z.literal('1').optional() }),
     async (p, q, req, db, ws) => {
       const id=angleId.parse(idOf(req));
@@ -161,7 +163,7 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
     since: z.string().datetime({ offset: true }).optional(), first: z.string().min(1).max(200).optional(),
   }), (p,q,_req,db,ws) => readBoard(db,ws,p,q));
   register('/storylines/perspectives', listing.omit({ source: true, q: true }).extend({
-    lens: z.enum(['index', 'discovery', 'leads']).optional(),
+    lens: z.enum(['index', 'discovery', 'leads', 'reading']).optional(),
     basis: z.enum(['change', 'recurring']).optional(),
     first: z.string().min(1).max(1024).optional(),
   }), (p, q, _req, db, ws) => readPerspectives(db, ws, p, q));

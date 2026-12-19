@@ -1,3 +1,7 @@
+import { rankReadings } from '../storylines/readingQuality.js';
+import { readingRevision } from '../storylines/readingReview.js';
+import { exchangeTarget } from '../../../config/meetingExchange.js';
+import { digest } from '../storylines/issues.js';
 import { indexChoices } from '../storylines/anglePreferences.js';
 import { visibleStorylineEvidence } from './storylineEvidence.js';
 import { sourceKey } from '../storylines/aggregation.js';
@@ -8,7 +12,7 @@ import type { StorylineQueryClient } from '../storylines/repository.js';
 import type { KnowledgeProjection } from './projection.js';
 import { storyCards } from './storylineDetail.js';
 
-type Lens = 'index' | 'discovery' | 'leads';
+type Lens = 'reading' | 'index' | 'discovery' | 'leads';
 type Query = {
   scopeId?: string;
   lens?: Lens;
@@ -61,18 +65,20 @@ export async function trackEvidence(
   ws: string,
   scope: string | null,
   p: KnowledgeProjection,
+  reading = false,
 ) {
   const cards = storyCards(p);
   const byKey = new Map(p.lines.map((l) => [l.key, l]));
   const facts = new Map<string, Track['facts'][number]>();
-  const { points, edges, families } = await visibleStorylineEvidence(
+  const { points, edges, families, prior } = await visibleStorylineEvidence(
     db,
     ws,
     scope,
     p,
     cards.length ? p.nodes : [],
+    reading,
   );
-  const dates = new Map(p.nodes.map(n=>[n.id,n.at]));
+  const dates = new Map(p.nodes.map((n) => [n.id, n.at]));
   for (const f of points) {
     const family = families.get(f.meetingId);
     if (!family) continue;
@@ -105,7 +111,25 @@ export async function trackEvidence(
       }),
     };
   });
-  return { cards, tracks, edges: edges.filter((e) => families.has(e.meetingId)), families };
+  const history = prior.flatMap((f) => {
+    const family = families.get(f.meetingId);
+    return family && f.at
+      ? [
+          {
+            id: idOf(f),
+            kind: f.kind,
+            meetingId: f.meetingId,
+            family,
+            project: f.project,
+            at: f.at,
+            text: f.text,
+            state: f.state,
+            turn: f.anchors.find((n) => Number.isSafeInteger(n) && n > 0),
+          },
+        ]
+      : [];
+  });
+  return { cards, tracks, history, edges: edges.filter((e) => families.has(e.meetingId)), families };
 }
 export async function readPerspectives(
   db: StorylineQueryClient,
@@ -116,13 +140,25 @@ export async function readPerspectives(
 ) {
   const scope = q.scopeId ?? null;
   const states = await indexState(db, ws, scope, p);
-  const { cards, tracks: raw, edges, families } = await trackEvidence(db, ws, scope, p);
+  const { cards, tracks: raw, edges, families, history } = await trackEvidence(db, ws, scope, p, true);
   const byKey = new Map(p.lines.map((l) => [l.key, l]));
   const tracks = raw.map((t) => ({ ...t, indexed: states.get(t.key)?.indexed }));
   const views = perspectives(tracks, edges, now, families);
-  const all = cards.map((card) => ({ ...card, perspective: views.get(card.key)! }));
+  const ranked = rankReadings(raw, edges, families, history);
+  const readings = new Map(ranked.map((r) => [r.key, r]));
+  const all = cards.map((card) => {
+    const r = q.lens === 'reading' ? readings.get(card.key) : undefined;
+    const reading = r && { ...r, revision: readingRevision(ws, scope, r) };
+    return { ...card, perspective: views.get(card.key)!, reading };
+  });
+  const cardByKey = new Map(all.map((c) => [c.key, c]));
   type Row = (typeof all)[number];
-  const buckets: Record<Lens, Row[]> = { index: [], discovery: [], leads: [] };
+  const buckets: Record<Lens, Row[]> = {
+    index: [],
+    discovery: [],
+    leads: [],
+    reading: ranked.map((r) => cardByKey.get(r.key)!),
+  };
   const rank = { active: 0, stalled: 1, completed: 2, history: 3 };
   for (const item of all) {
     const v = item.perspective;
@@ -174,10 +210,26 @@ export async function readPerspectives(
       ? buckets.discovery.filter((row) => row.perspective.quality === q.basis)
       : buckets[lens];
   const index = selected ? rows.indexOf(selected) : -1;
-  if (index > 0) rows.unshift(...rows.splice(index, 1));
-  const outside = index < 0 && q.offset === 0 ? selected : undefined;
+  if (lens !== 'reading' && index > 0) rows.unshift(...rows.splice(index, 1));
+  const outside =
+    q.offset === 0 && (index < 0 || (lens === 'reading' && index >= q.limit)) ? selected : undefined;
   const items = rows.slice(q.offset, q.offset + q.limit);
-  const refs = [...items, ...(outside ? [outside] : [])].flatMap((item) => byKey.get(item.key)!.members);
+  const visible = [...items, ...(outside ? [outside] : [])];
+  const reports = visible.flatMap((item) => (item.reading?.after.kind === 'report' ? [item.reading] : []));
+  if (reports.length) {
+    const { readReportExcerpts } = await import('../../meeting-notes/index.js');
+    const excerpts = await readReportExcerpts(
+      db,
+      ws,
+      scope,
+      reports.map((r) => r.after),
+    );
+    for (const r of reports) {
+      const excerpt = excerpts.get(r.after.meetingId)?.get(r.after.turn!);
+      if (excerpt) r.after = { ...r.after, excerpt };
+    }
+  }
+  const refs = visible.flatMap((item) => byKey.get(item.key)!.members);
   return {
     data: {
       items,
@@ -187,10 +239,14 @@ export async function readPerspectives(
       lens,
       counts,
       basisCounts,
+      readingCount: ranked.length,
+      ...(lens === 'reading'
+        ? { snapshot: digest([ws, scope, ranked]), reviewEnabled: !exchangeTarget() }
+        : {}),
       outside,
       resolvedKey: found?.line?.key,
       choices: found?.choices?.map((key) => ({ key, label: byKey.get(key)?.label })),
     },
-    meta: p.meta(refs),
+    meta: p.meta(lens === 'reading' ? p.nodes : refs),
   };
 }

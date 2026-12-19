@@ -4,7 +4,7 @@ import { meetingTranscriptTurnLink } from '../../shared/appLinks';
 import type { Basis, Lens, Perspective } from './storiesApi';
 
 const choices = [
-  ['index', '索引'], ['discovery', '全部发现'], ['change', '跨会变化'],
+  ['index', '索引'], ['reading', '值得读'], ['discovery', '全部发现'], ['change', '跨会变化'],
   ['recurring', '持续讨论'], ['leads', '待核线索'],
 ] as const;
 const phase = { active: '活跃', stalled: '停滞', history: '历史', completed: '已完成' };
@@ -30,11 +30,12 @@ export const relationLabels: Record<string, string> = {
   rejected_at: '否决备选',
   abstracted_from: '提炼判断',
 };
-export function StorylinePicker({ lens, basis, counts, basisCounts }: {
+export function StorylinePicker({ lens, basis, counts, basisCounts, readingCount }: {
   lens: Lens;
   basis?: Basis;
   basisCounts?: Record<Basis, number>;
-  counts: Record<Lens, number>;
+  counts: Record<Exclude<Lens, 'reading'>, number>;
+  readingCount?: number;
 }) {
   const [params, setParams] = useSearchParams();
   const current = lens === 'discovery' && basis ? basis : lens;
@@ -42,6 +43,9 @@ export function StorylinePicker({ lens, basis, counts, basisCounts }: {
   // 目录只做一次选择。跨会变化、持续讨论仍走发现接口的依据筛选。
   function choose(value: string) {
     const next = new URLSearchParams(params);
+    if (value === 'reading') {
+      for (const field of ['line','issue','ledger','version','tab']) next.delete(field);
+    }
     if (value === 'change' || value === 'recurring') {
       next.set('lens', 'discovery');
       next.set('basis', value);
@@ -58,7 +62,8 @@ export function StorylinePicker({ lens, basis, counts, basisCounts }: {
       <ChevronDown size={16} aria-hidden="true" />
       <select aria-label="故事线视角" value={current} onChange={(e) => choose(e.target.value)}>
         {choices.map(([key, label]) => {
-          const count = key === 'change' || key === 'recurring' ? basisCounts?.[key] : counts[key];
+          if (key === 'reading' && readingCount == null) return null;
+          const count = key === 'reading' ? readingCount : key === 'change' || key === 'recurring' ? basisCounts?.[key] : counts[key];
           return <option key={key} value={key}>{count == null ? label : `${label} · ${count} 条`}</option>;
         })}
       </select>

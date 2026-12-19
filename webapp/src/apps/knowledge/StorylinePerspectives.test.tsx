@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { knowledgeRequest } from './knowledgeApi';
 import { StorylineWorkspace } from './StorylineWorkspace';
 import { StorylineIndexTree } from './StorylineIndexTree';
+import { ReadingEvidence } from './ReadingList';
 import { PerspectiveEvidence } from './StorylinePerspectives';
 
 vi.mock('./knowledgeApi', () => ({ knowledgeRequest: vi.fn() }));
@@ -138,5 +139,96 @@ it('主体汇总直属线和目标组，目标标签只统计本组，稳定线�
   expect(selected.props.title).toContain('路桥验收');
   selected.props.onClick();
   expect(onSelect).toHaveBeenCalledWith('x');
+  tree.unmount();
+});
+
+it('值得读沿用服务端顺序，预览无需外发，确认只传可见事实的核对值', async () => {
+  const mock = vi.mocked(knowledgeRequest);
+  const reading = {
+    basis: 'discussion',
+    before: { text: '先完成东桥初验', at: '2026-03-01', kind: 'decision', meetingId: 'm1', turn: 1 },
+    after: { text: '新增夜航测试', at: '2026-03-04', kind: 'commitment', meetingId: 'm2', turn: 2 },
+    revision: 'v1',
+  };
+  const items = [
+    { ...card, reading, memberCount: 2 },
+    {
+      ...card,
+      key: 'z',
+      reading: {
+        ...reading,
+        revision: 'v2',
+        after: { ...reading.after, text: '', kind: 'report' },
+        rel: 'progresses',
+      },
+      memberCount: 90,
+    },
+  ];
+  mock
+    .mockClear()
+    .mockImplementation(async (_url, method) =>
+      method === 'POST'
+        ? ({ data: { items: [{ id: 1, verdict: 'read', reason: '有新增交付' }] } } as never)
+        : ({
+            data: {
+              lens: 'reading',
+              readingCount: 2,
+              counts: { index: 0, discovery: 1, leads: 1 },
+              total: 2,
+              items,
+              reviewEnabled: true,
+            },
+          } as never),
+    );
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <MemoryRouter initialEntries={['/kb/storylines?lens=reading&scopeId=s&line=x']}>
+        <StorylineWorkspace />
+      </MemoryRouter>,
+    );
+  });
+  expect(String(mock.mock.calls[0][0])).toContain('lens=reading');
+  expect(
+    tree.root
+      .findAll((n) => n.type === 'button' && n.props['data-story-key'])
+      .map((n) => n.props['data-story-key']),
+  ).toEqual(['x', 'z']);
+  expect(
+    tree.root
+      .findByProps({ 'data-story-key': 'x' })
+      .findByProps({ className: 'kb-reading-preview' })
+      .children.join(''),
+  ).toBe('新增夜航测试');
+  const button = (s: string) =>
+    tree.root.findAllByType('button').find((b) => b.children.join('').includes(s))!;
+  await act(async () => button('AI 对读').props.onClick());
+  expect(JSON.stringify(tree.toJSON())).toContain('新增夜航测试');
+  expect(mock).toHaveBeenCalledTimes(1);
+  await act(async () => button('确认发送').props.onClick());
+  expect(mock.mock.calls[1][0]).toContain('reading-review?workspaceId=w&scopeId=s');
+  expect(mock.mock.calls[1][3]).toEqual({ confirmed: true, items: [{ key: 'x', revision: 'v1' }] });
+  expect(JSON.stringify(tree.toJSON())).toContain('有新增交付');
+  tree.unmount();
+});
+
+it('较早事实缺少原话位置时指向会议原文，汇报展示对应节选', () => {
+  const reading = {
+    basis: 'progress' as const,
+    rel: 'progresses',
+    revision: 'v',
+    before: { text: '准备验收', meetingId: 'one', at: '2026-04-02', kind: 'commitment' },
+    after: { text: '', meetingId: 'two', at: '2026-04-04', kind: 'report', turn: 4, excerpt: '已送交报告' },
+  };
+  const tree = create(
+    <MemoryRouter>
+      <ReadingEvidence reading={reading} />
+    </MemoryRouter>,
+  );
+  expect(tree.root.findAllByType('a').map((a) => a.props.href)).toEqual([
+    '/meeting/one/c?tab=transcript',
+    '/meeting/two/c?tab=transcript&turn=4',
+  ]);
+  expect(JSON.stringify(tree.toJSON())).toContain('已送交报告');
   tree.unmount();
 });

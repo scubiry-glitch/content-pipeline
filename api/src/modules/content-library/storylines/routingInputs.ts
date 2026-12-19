@@ -92,7 +92,7 @@ export async function loadRoutingInputs(
         WHERE c.relname IN ('mn_open_questions','mn_decisions','mn_commitments','mn_assumptions',
             'mn_tensions','mn_judgments','mn_counterfactuals')
           AND pg_table_is_visible(c.oid) AND NOT a.attisdropped AND a.attnum>0
-          AND a.attname IN ('workspace_id','confidentiality','retracted_at')
+          AND a.attname IN ('workspace_id','confidentiality','retracted_at','anchor_turns')
         GROUP BY c.relname
       ) t) AS node_columns,
       (SELECT count(*)=4 FROM pg_catalog.pg_attribute

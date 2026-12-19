@@ -13,6 +13,7 @@ import { isSourceKind, sourceKindLabel } from './sourceKinds';
 import type { StoryContext } from './storiesApi';
 import { useStorylineIndex } from './useStorylineIndex';
 import { perspectiveSummary, StorylinePicker } from './StorylinePerspectives';
+import { ReadingList, type ReadingReview } from './ReadingList';
 import { StorylineIndexTree } from './StorylineIndexTree';
 import { spineMode } from './SpineViews';
 import { StorylineReader } from './StorylineReader';
@@ -39,7 +40,7 @@ export function StorylineWorkspace() {
   const source = isSourceKind(rawSource) ? rawSource : undefined;
   const angle=params.has('angle')?params.get('angle')||'invalid':undefined;
   const rawLens = params.get('lens'), rawBasis = params.get('basis');
-  const lens = rawLens === 'index' || rawLens === 'discovery' || rawLens === 'leads' ? rawLens : undefined;
+  const lens = rawLens === 'reading' || rawLens === 'index' || rawLens === 'discovery' || rawLens === 'leads' ? rawLens : undefined;
   const basis = lens === 'discovery' && (rawBasis === 'change' || rawBasis === 'recurring') ? rawBasis : undefined;
   const context = useMemo<StoryContext>(() => ({ workspaceId, scopeId, source, lens, basis,angle }),
     [workspaceId, scopeId, source, lens, basis,angle]);
@@ -67,6 +68,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   const narrow = useIsMobile(860);
   const { page, loading, error, more, retry } = useStorylineIndex(context, query, selectedKey);
   const cards = page?.cards;
+  const [reviews, setReviews] = useState(new Map<string, ReadingReview>());
   const aggregated=page?.angle?.kind==='bundle'||(!!page?.workbench && page.angle?.kind==='business');
   useEffect(() => {
     if (selectedKey && selectedKey === page?.first && page.resolvedKey && page.resolvedKey !== selectedKey) {
@@ -166,7 +168,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               <div className="kb-story-index-head">
                 <div className="kb-story-index-title">
                   {page.lens && page.counts ? (
-                    <StorylinePicker lens={page.lens} counts={page.counts} basisCounts={page.basisCounts} basis={context.basis} />
+                    <StorylinePicker readingCount={page.readingCount} lens={page.lens} counts={page.counts} basisCounts={page.basisCounts} basis={context.basis} />
                   ) : <strong>{page.angle?'相关故事线':'故事线'}</strong>}
                   <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (
@@ -185,8 +187,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                     {sourceKindLabel(context.source)} <X size={14} aria-hidden="true" />
                   </button>
                 )}
-                {page.outside?.key === selectedKey && (
-                  <small role="status">当前阅读的故事线不在此列表中。</small>
+                {page.outside?.key === selectedKey && !cards.some(c => c.key === selectedKey) && (
+                  <small role="status">{page.outside.reading ? '当前故事线在后续页，已打开详情。' : '当前阅读的故事线不在此列表中。'}</small>
                 )}
               </div>
               {selectedKey && !card && (
@@ -213,7 +215,10 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                   </>
                 )
               )}
-              {cards.length ? (
+              {page.lens === 'reading' ? (
+                <ReadingList key={page.snapshot} cards={cards} context={context} selected={selectedKey}
+                  answers={reviews} setAnswers={setReviews} enabled={!!page.reviewEnabled} onSelect={selectLine} />
+              ) : cards.length ? (
                 <StorylineIndexTree
                   cards={cards}
                   selectedKey={selectedKey ?? ''}
@@ -247,7 +252,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               <ArrowLeft size={16} aria-hidden="true" /> 返回目录
             </button>
           )}
-          <StorylineReader key={card.key+(aggregated?page.snapshot:'')} card={card} context={context} onSelect={selectLine}
+          <StorylineReader review={card.reading && reviews.get(card.reading.revision)} key={card.key+(aggregated?page.snapshot:'')} card={card} context={context} onSelect={selectLine}
             angleNote={page.angle && <>
               {page.angle.kind==='bundle'?<p className="kb-story-goal">组合视角 · 按来源动态更新，重复证据只计一次</p>:<AngleEvidence angle={page.angle} card={card} scopeId={context.scopeId}/>}
               {page.workbench&&!context.source&&<AngleActions ctx={context} view={page.workbench!} angle={page.angle} refresh={retry}/>}

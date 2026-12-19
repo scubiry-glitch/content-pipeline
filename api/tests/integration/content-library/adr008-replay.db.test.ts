@@ -27,6 +27,7 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
+const readingWs = randomUUID();
 const planWs = randomUUID();
 const angleStoryWs = randomUUID();
 const anglesWs = randomUUID(), lenses = randomUUID();
@@ -56,7 +57,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([planWs, angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
+      if (!new Set<string>([readingWs, planWs, angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -71,8 +72,11 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([planWs, angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
+  fixture = await routingTestDatabase([readingWs, planWs, angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
+  const audit = readFileSync('src/db/migrations/049-confidentiality-and-egress-audit.sql', 'utf8');
+  await fixture.pool.query(audit.slice(audit.indexOf('CREATE TABLE IF NOT EXISTS kernel_egress_audit')));
+
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
   ALTER TABLE mn_agenda_items ADD workspace_id uuid, ADD title text,ADD id uuid,ADD created_at timestamptz,ADD quote text,ADD anchor_turns int[];
@@ -1211,6 +1215,47 @@ it('G9 · 同一条线既可长期聚焦也能再次发现；保留未归档的�
   expect(index).toMatchObject({ lens: 'index', counts: { index: 1, discovery: 2, leads: 1 } });
   const change = await read('&lens=discovery&limit=1');
   expect(change.basisCounts).toEqual({ change: 1, recurring: 1 });
+  const reading = await read('&lens=reading');
+  expect(reading.total).toBe(1);
+  expect(reading.items[0].reading).toMatchObject({
+    rel: 'based_on',
+    before: { meetingId: d.id },
+    after: { meetingId: e.id, turn: 1 },
+  });
+  expect(reading.counts).toEqual(index.counts);
+  const review = (confirmed: boolean, revision: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/v1/knowledge/storylines/reading-review?workspaceId=' + selected,
+      payload: { confirmed, items: [{ key: reading.items[0].key, revision }] },
+    });
+  const cli = await import('../../../src/modules/meeting-notes/ask/askCli.js');
+  const ask = vi.spyOn(cli, 'runAskCli').mockImplementation(async (opts) => {
+    const packet = JSON.parse(opts.stdin!);
+    expect(packet[0]).not.toHaveProperty('key');
+    const { before, after } = packet[0];
+    const response = JSON.stringify({
+      items: [{ id: 1, before: before.text, after: after.text, verdict: 'unrelated', reason: '业务对象不同' }],
+    });
+    opts.onLine(
+      JSON.stringify({
+        type: 'stream_event',
+        event: { type: 'content_block_delta', delta: { type: 'text_delta', text: response } },
+      }),
+    );
+    return { code: 0, stderr: '', spawnError: null };
+  });
+  try {
+    expect((await review(false, reading.items[0].reading.revision)).statusCode).toBe(400);
+    expect((await review(true, '0'.repeat(64))).statusCode).toBe(409);
+    expect(ask).not.toHaveBeenCalled();
+    const response = await review(true, reading.items[0].reading.revision);
+    expect(response.statusCode, response.body.slice(0, 110)).toBe(200);
+    expect(response.json().data.items[0].verdict).toBe('unrelated');
+    expect(ask).toHaveBeenCalledOnce();
+  } finally {
+    ask.mockRestore();
+  }
   expect((await read('&lens=discovery&basis=change')).basisCounts).toEqual(change.basisCounts);
   expect((await read('&lens=discovery&basis=recurring')).items.map((x: any) => x.key)).toEqual([
     initial.items[0].key,
@@ -1222,6 +1267,7 @@ it('G9 · 同一条线既可长期聚焦也能再次发现；保留未归档的�
   expect((await read('&first=' + encodeURIComponent(first))).items[0].key).toBe(first);
   expect((await read('&lens=index&first=' + encodeURIComponent(first))).outside.key).toBe(first);
   await link('retracted');
+  expect((await read('&lens=reading')).total).toBe(0);
   expect((await read()).counts).toEqual({ index: 1, discovery: 1, leads: 1 });
   expect((await read('&lens=discovery')).items.map((x: any) => x.key)).toEqual([initial.items[0].key]);
   await fixture.pool.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [
@@ -1404,8 +1450,6 @@ async function seedAngleStory() {
     scope = randomUUID();
   await db.query(readFileSync('src/modules/content-library/migrations/048-storyline-angles.sql', 'utf8'));
   await db.query(readFileSync('src/modules/content-library/migrations/023-model-jobs.sql', 'utf8'));
-  const audit = readFileSync('src/db/migrations/049-confidentiality-and-egress-audit.sql', 'utf8');
-  await db.query(audit.slice(audit.indexOf('CREATE TABLE IF NOT EXISTS kernel_egress_audit')));
   await db.query(
     'CREATE TABLE IF NOT EXISTS mn_agenda_members(agenda_item_id uuid,node_type text,node_id uuid)',
   );
@@ -1913,4 +1957,77 @@ it('G14 · 混合来源去重，先试读再确认，动态页签与共享目录
   } finally {
     ask.mockRestore();
   }
+});
+
+it('G16 · 决定更替与汇报都能对读，证据隐藏即撤下，深链不改变分页', async () => {
+  selected = readingWs;
+  const db = fixture.pool;
+  await db.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [selected]);
+  const read = async (suffix = '') => {
+    const res = await app.inject(
+      '/api/v1/knowledge/storylines/perspectives?lens=reading&workspaceId=' + selected + suffix,
+    );
+    expect(res.statusCode, res.body.slice(0, 110)).toBe(200);
+    return res.json().data;
+  };
+  const a = await meeting('方案初审', '2026-03-01', '议题：北岛供水管道。保留旧管线', false, 'decision');
+  const b = await meeting('方案调整', '2026-03-02', '议题：北岛供水管道。采用新管线', false, 'decision');
+  const c = await meeting('线路复测', '2026-03-03', '议题：北岛供水管道。安排试压', false, 'decision');
+  const d = await meeting('工程验收', '2026-03-04', '议题：南港道路交付。提交报告', false, 'commitment');
+  await meeting('工程复测', '2026-03-05', '议题：南港道路交付。准备附件', false, 'decision');
+  const e = await meeting('进展汇报', '2026-03-06', '仅汇报进展');
+  await db.query("UPDATE assets SET content='甲：报告复核已完成。' WHERE workspace_id=$1 AND id=$2", [
+    selected,
+    e.id,
+  ]);
+  await withWorkspaceTx(selected, async (tx) => {
+    await upsertRelation(tx, {
+      workspaceId: selected,
+      srcType: 'mn.decision',
+      srcId: b.question,
+      dstType: 'mn.decision',
+      dstId: a.question,
+      meetingId: b.id,
+      layer: 'L2',
+      rel: 'supersedes',
+      status: 'active',
+      createdBy: 'human',
+      evidence: [{ turn: 1 }],
+    });
+    await refreshDerived(tx, [{ type: 'mn.decision', id: a.question }]);
+    await upsertRelation(tx, {
+      workspaceId: selected,
+      srcType: 'mn.meeting',
+      srcId: e.id,
+      dstType: 'mn.commitment',
+      dstId: d.question,
+      meetingId: e.id,
+      layer: 'L2',
+      rel: 'progresses',
+      status: 'active',
+      createdBy: 'human',
+      evidence: [{ turn: 1 }],
+    });
+  });
+  const send = consumer(true);
+  await send(c.id);
+  await send(d.id);
+  const result = await read();
+  expect(result.items.map((i: any) => i.reading.rel)).toEqual(['supersedes', 'progresses']);
+  const [first, last] = result.items;
+  expect(first.reading.before.meetingId).toBe(a.id);
+  expect(last.reading.after.excerpt).toContain('报告复核已完成');
+  expect(last.reading.after.text).toBe('');
+  const page = await read('&limit=1&first=' + encodeURIComponent(last.key));
+  expect(page.items[0].key).toBe(first.key);
+  expect(page.outside.key).toBe(last.key);
+  expect((await read('&limit=1&offset=1')).items[0].key).toBe(last.key);
+  await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=ANY($2::text[])', [
+    selected,
+    [a.id, e.id],
+  ]);
+  const hidden = await read();
+  expect(hidden.snapshot).not.toBe(result.snapshot);
+  expect(JSON.stringify(hidden)).not.toContain('报告复核已完成');
+  expect(hidden.items.some((i: any) => i.reading.rel)).toBe(false);
 });

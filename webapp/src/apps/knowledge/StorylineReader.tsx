@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Settings2 } from 'lucide-react';
 import { nodeLink } from '../../shared/appLinks';
+import { ReadingEvidence, type ReadingReview } from './ReadingList';
 import { PerspectiveEvidence } from './StorylinePerspectives';
 import { savedMode, spineMode, SpineViews, type SpineMode } from './SpineViews';
 import { growthNames } from './graphApi';
@@ -25,12 +26,13 @@ import {
 
 interface Props {
   card: Card;
+  review?: ReadingReview;
   angleNote?: React.ReactNode;
   context: StoryContext;
   onSelect: (key: string) => void;
 }
 
-export function StorylineReader({ card, context, onSelect, angleNote }: Props) {
+export function StorylineReader({ card, context, onSelect, angleNote, review }: Props) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -167,7 +169,7 @@ export function StorylineReader({ card, context, onSelect, angleNote }: Props) {
         </div>
         <h2>{card.label}</h2>
         {angleNote}
-        {card.perspective && <PerspectiveEvidence view={card.perspective} onSelect={onSelect} />}
+        {card.reading ? <ReadingEvidence reading={card.reading} review={review} /> : card.perspective && <PerspectiveEvidence view={card.perspective} onSelect={onSelect} />}
         {virtual && rich && goal && <p className="kb-story-goal">{goal}</p>}
         {!virtual && rich && <p className="kb-story-goal">{goal || '目标待确认'}{goal && !rich.goal.confirmed && '（待确认）'}</p>}
         <div className="kb-story-facts">

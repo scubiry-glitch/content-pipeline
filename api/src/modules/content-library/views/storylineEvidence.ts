@@ -1,3 +1,4 @@
+import { sourceKey } from '../storylines/aggregation.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import type { KnowledgeProjection } from './projection.js';
 
@@ -9,6 +10,7 @@ export async function visibleStorylineEvidence(
   scope: string | null,
   p: KnowledgeProjection,
   nodes: KnowledgeProjection['nodes'],
+  reading = false,
 ) {
   const { readStorylineLedger, readBusinessRelations, visibleFamilies } = await import(
     '../../meeting-notes/index.js'
@@ -25,7 +27,8 @@ export async function visibleStorylineEvidence(
       hint = p.issueHints.get(key),
       f = ledgerById.get(key);
     if (!hint || hint.blocked || f?.blockedLink) return [];
-    if (['question', 'decision', 'commitment'].includes(kind) && (!f || f.meetingId !== n.meetingId)) return [];
+    if (['question', 'decision', 'commitment'].includes(kind) && (!f || f.meetingId !== n.meetingId))
+      return [];
     return [
       {
         id: n.id,
@@ -36,11 +39,25 @@ export async function visibleStorylineEvidence(
         project: hint.project,
         projectName: hint.projectName,
         agenda: hint.agenda,
-        anchors: f?.anchors,
+        anchors: f?.anchors ?? (reading && hint.signalTurn ? [hint.signalTurn] : undefined),
       },
     ];
   });
-  const edges = points.length ? await readBusinessRelations(db, ws, scope, points) : [];
-  const families = await visibleFamilies(db, ws, [...new Set([...points, ...edges].map((x) => x.meetingId))]);
-  return { points, edges, families };
+  // The current directory omits replaced decisions. Read a predecessor only
+  // through its visible successor, subject to ledger and L2 scope checks.
+  const prior = reading
+    ? points.flatMap((current) => {
+        const id = ledgerById.get(idOf(current))?.supersedes;
+        if (!id || p.excluded?.has(sourceKey({ kind: 'meeting_signal', id }))) return [];
+        const old = ledgerById.get('decision:' + id);
+        if (!old?.meetingId || old.state !== 'superseded' || p.issueHints.has(idOf(old))) return [];
+        return [{ ...old, meetingId: old.meetingId, project: current.project }];
+      })
+    : [];
+  const visible = [...points, ...prior];
+  const edges = points.length ? await readBusinessRelations(db, ws, scope, visible) : [];
+  const families = await visibleFamilies(db, ws, [
+    ...new Set([...visible, ...edges].map((x) => x.meetingId)),
+  ]);
+  return { points, edges, families, prior };
 }
