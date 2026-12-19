@@ -7,7 +7,6 @@ export const knowledgeNav = [
   { to: '/kb/research-products', label: '研究产品' },
 ];
 export const knowledgeAdmin = [
-  { to: '/kb/routes', label: '概念' },
   { to: '/kb/ingest', label: '入库' },
   { to: '/kb/runs', label: '运行' },
   { to: '/kb/qc', label: '质检' },
@@ -15,6 +14,7 @@ export const knowledgeAdmin = [
 
 export function knowledgeSection(path: string) {
   const canonical = path.replace(/\/$/, '');
+  if (canonical === '/kb/routes') return knowledgeNav[3];
   if (canonical === '/kb/timeline' || canonical === '/kb/matrix') return knowledgeNav[4];
   if (canonical.startsWith('/kb/storylines/')) return knowledgeNav[1];
   if (canonical.startsWith('/kb/nodes/')) return knowledgeNav[2];

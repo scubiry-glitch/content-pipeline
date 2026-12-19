@@ -26,7 +26,10 @@ import { graphAssignmentsReady } from '../storylines/subjectAssignments.js';
 import { registerGraphActions } from './graphActions.js';
 import { knowledgePivot, pivotDimensions } from '../views/pivot.js';
 import { knowledgeAttention, knowledgeAttentionEvidence } from '../views/attention.js';
-import { readPerspectives } from '../views/storylinePerspectives.js';
+import { angleId } from '../storylines/anglePreferences.js';
+import { anglePage } from '../views/storylineAngles.js';
+import { registerAngleRoutes } from './angleRoutes.js';
+import { indexState, readPerspectives } from '../views/storylinePerspectives.js';
 import { storylinePage } from '../views/storylinePage.js';
 import { storyCards, storyStream, storylineDetail } from '../views/storylineDetail.js';
 import { registerStorylineEdits } from './storylineEdits.js';
@@ -91,13 +94,18 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
   registerStorylineStages(app, opts.llm);
   registerInfographic(app, opts.infographicRenderer);
   registerTimelineRules(app);
-  register('/graph', common, async (p, _q, _req, db) => ({
+  registerAngleRoutes(app);
+  register('/storylines/angles/:id', listing.extend({ first: z.string().min(1).max(1024).optional() }),
+    (p, q, req, db, ws) => anglePage(db, ws, p, angleId.parse(idOf(req)), q));
+  register('/graph', common, async (p, q, req, db, ws) => ({
     data: {
       domains: p.domains,
       subjects: p.subjects,
       topics: p.topics,
       groups: p.groups,
       lines: p.lines.map(lineSummary),
+      indexChoices: Object.fromEntries(await indexState(db, ws, q.scopeId ?? null, p)),
+      canIndex: ['owner', 'admin'].includes(req.auth?.workspace?.role ?? ''),
       diagnostics: p.counts,
       reviewCount: p.reviewCount,
       editing: {

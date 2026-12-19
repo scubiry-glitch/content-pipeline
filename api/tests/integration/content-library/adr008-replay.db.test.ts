@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { findReplayTargets } from '../../../src/modules/meeting-notes/runs/staged/stage2Replay.js';
 import { readLedgerReferences } from '../../../src/modules/content-library/index.js';
 import { createOutboxEventBus } from '../../../src/kernel/events/index.js';
@@ -26,7 +27,7 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
-const lenses = randomUUID();
+const anglesWs = randomUUID(), lenses = randomUUID();
 const mixed = randomUUID();
 const focusWs = randomUUID(), reasoning = randomUUID(), business = randomUUID(), semantic = randomUUID(), independent = randomUUID(),
   evolving = randomUUID(),
@@ -44,7 +45,7 @@ let selected = cold,
 vi.mock('../../../src/middleware/auth.js', async (original) => ({
   ...(await original<object>()),
   authenticate: async (req: any) => {
-    req.auth = { user: { id: 'replay' }, workspace: { id: selected, role: 'owner' } };
+    req.auth = { user: { id: req.headers['x-test-actor'] ?? 'replay' }, workspace: { id: selected, role: req.headers['x-test-role'] ?? 'owner' } };
   },
 }));
 vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
@@ -53,7 +54,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
+      if (!new Set<string>([anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -68,7 +69,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
+  fixture = await routingTestDatabase([anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -1270,4 +1271,126 @@ it('大图按当前工作区自动归纳，新增与隐藏事件后更新，旧�
   expect(await read()).toEqual(original);
   expect((await app.inject(url)).json().data.causality.edges.length).toBeGreaterThan(0);
   expect((await app.inject(url+'?evolution=true&workspaceId='+cold)).statusCode).toBe(403);
+});
+
+it('G11 · 同一决定的多线引用、个人页签隔离、停用预览、入退索引与后会回放', async () => {
+  selected = anglesWs;
+  const sql = readFileSync('src/modules/content-library/migrations/048-storyline-angles.sql', 'utf8');
+  await fixture.pool.query(sql);
+  await fixture.pool.query(sql);
+  await fixture.pool.query("UPDATE workspaces SET settings='{}' WHERE id=$1", [selected]);
+  const base = '/api/v1/knowledge/storylines/';
+  const get = async (path: string, actor = 'replay') => {
+    const res = await app.inject({ method: 'GET', url: base + path, headers: { 'x-test-actor': actor } });
+    expect(res.statusCode, res.body.slice(0, 240)).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.json().meta).toBeDefined();
+    return res.json().data;
+  };
+  const patch = (path: string, payload: object, role = 'owner') =>
+    app.inject({
+      method: 'PATCH',
+      url: base + path + '?workspaceId=' + selected,
+      payload,
+      headers: { 'x-test-role': role },
+    });
+  expect((await get('angles')).suggestions).toEqual([]);
+  const { createEntry } = await import('../../../src/kernel/registry/index.js');
+  await withWorkspaceTx(selected, async (db) => {
+    const sub = await createEntry(db, selected, {
+      kind: 'entity',
+      role: 'subject',
+      name: '试验港口',
+      state: 'confirmed',
+    });
+    for (const label of ['批准开业', '培训验收', '仓储验收', '运输验收']) {
+      const topic = await createEntry(db, selected, {
+        kind: 'topic',
+        role: 'issue',
+        name: label,
+        state: 'confirmed',
+      });
+      await db.query("INSERT INTO content_dashboard_config VALUES ($1,'route',$2,$3,$4,$5)", [
+        selected,
+        label,
+        { subjectsAny: ['试验港口'], matchAny: [label], priority: 10, signal: 'high' },
+        topic.id,
+        sub.id,
+      ]);
+    }
+  });
+  const put = (label: string, day: number) =>
+    meeting('试验港口', '2026-01-0' + day, '试验港口' + label + '正常推进', false, 'decision');
+  const root = await put('批准开业', 1);
+  const link = (m: typeof root, status: 'active' | 'retracted') =>
+    withWorkspaceTx(selected, (db) =>
+      upsertRelation(db, {
+        workspaceId: selected,
+        srcType: 'mn.decision',
+        srcId: m.question,
+        dstType: 'mn.decision',
+        dstId: root.question,
+        meetingId: m.id,
+        layer: 'L2',
+        rel: 'based_on',
+        status,
+        createdBy: 'rule',
+        evidence: [{ turn: 1 }],
+      }),
+    );
+  const a = await put('培训验收', 2),
+    b = await put('仓储验收', 3);
+  await link(a, 'active');
+  await link(b, 'active');
+  const catalog = await get('angles');
+  expect(catalog.suggestions).toHaveLength(1);
+  const { id } = catalog.suggestions[0],
+    path = 'angles/' + id;
+  const before = await get('perspectives');
+  const otherScope = randomUUID();
+  await fixture.pool.query(
+    "INSERT INTO mn_scopes(id,kind,name,workspace_id) VALUES ($1,'project','独立项目',$2)",
+    [otherScope, selected],
+  );
+  expect((await app.inject(base + path + '?scopeId=' + otherScope)).statusCode).toBe(404);
+  expect((await app.inject(base + path + '?workspaceId=' + lenses)).statusCode).toBe(403);
+  expect((await app.inject(base + 'angles/' + 'f'.repeat(64))).statusCode).toBe(404);
+  const action = { id, action: 'pin' };
+  const saved = await patch('angles', { revision: 0, action });
+  expect(saved.statusCode, saved.body).toBe(200);
+  expect((await patch('angles', { revision: 0, action })).statusCode).toBe(409);
+  expect((await get('angles', 'another')).pins).toEqual([]);
+  expect((await get('angles?scopeId=' + otherScope)).pins).toEqual([]);
+  expect((await get('angles?nav=1')).pins[0].id).toBe(id);
+  expect((await get('angles')).pins).toMatchObject([{ id, count: 2 }]);
+  expect((await get(path + '?q=' + encodeURIComponent('培训'))).total).toBe(1);
+  expect((await get(path + '?limit=1&offset=1')).items).toHaveLength(1);
+  expect((await get('route-impact?rule=' + encodeURIComponent('仓储验收'))).impact).toBeDefined();
+  const priority = await get('route-impact?priority=25&rule=' + encodeURIComponent('仓储验收'));
+  expect(priority.impact).toMatchObject({ priority: 25, lost: 0, moved: 0 });
+  expect((await app.inject(base + 'route-impact?priority=25')).statusCode).toBe(400);
+  expect(await get('perspectives')).toEqual(before);
+  const key = before.items[0].key;
+  expect((await patch('index-choice', { key, indexed: false }, 'member')).statusCode).toBe(403);
+  expect((await patch('index-choice', { key, indexed: false })).statusCode).toBe(200);
+  expect((await get('perspectives')).counts.index).toBe(before.counts.index - 1);
+  expect((await patch('index-choice', { key, indexed: true })).statusCode).toBe(200);
+  expect(await get('perspectives')).toEqual(before);
+  const c = await put('运输验收', 4);
+  await link(c, 'active');
+  await link(c, 'active');
+  expect((await get(path)).total).toBe(3);
+  await link(c, 'retracted');
+  await link(a, 'retracted');
+  expect((await get(path)).total).toBe(1);
+  await link(b, 'retracted');
+  expect((await get(path)).total).toBe(0);
+  await fixture.pool.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [
+    selected,
+    root.id,
+  ]);
+  expect((await app.inject(base + path)).statusCode).toBe(404);
+  expect((await get('angles')).pins).toEqual([{ id, title: '视角不可用', unavailable: true }]);
+  expect((await patch('angles', { revision: 1, action: { action: 'close', id } })).statusCode).toBe(200);
+  expect((await get('angles')).pins).toEqual([]);
 });

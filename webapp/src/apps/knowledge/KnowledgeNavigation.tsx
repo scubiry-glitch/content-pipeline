@@ -1,15 +1,16 @@
+import {AngleTabs} from './AngleTabs';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   BookText, ChartNoAxesCombined, ChevronDown, FileText, GitFork, Inbox, LayoutDashboard,
-  ListChecks, Network, Orbit, Settings2, Workflow,
+  ListChecks, Network, Settings2, Workflow,
 } from 'lucide-react';
 import { knowledgeAdmin, knowledgeNav, knowledgeSection } from './navigation';
 import { storylineSections, storylineView } from './storylineNavigation';
 import { preloadKnowledgePath } from './preload';
 
 const icons = [LayoutDashboard, GitFork, FileText, Network, ChartNoAxesCombined, BookText];
-const adminIcons = [Orbit, Inbox, Workflow, ListChecks];
+const adminIcons = [Inbox, Workflow, ListChecks];
 
 export function KnowledgeNavigation({ collapsed, close }: { collapsed: boolean; close: () => void }) {
   const { pathname } = useLocation();
@@ -49,6 +50,7 @@ export function KnowledgeSections() {
       {storylineSections(params).map(({ key, label, to }) => (
         <Link key={key} to={to} aria-current={key === active ? 'page' : undefined}>{label}</Link>
       ))}
+      <AngleTabs/>
     </nav>;
   }
   const section = params.get('section');

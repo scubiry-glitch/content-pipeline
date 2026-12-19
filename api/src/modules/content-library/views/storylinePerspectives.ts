@@ -1,3 +1,4 @@
+import { indexChoices } from '../storylines/anglePreferences.js';
 import { visibleStorylineEvidence } from './storylineEvidence.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { editorialReady } from '../storylines/editorial.js';
@@ -18,16 +19,14 @@ type Query = {
 };
 const idOf = (f: { kind: string; id: string }) => f.kind + ':' + f.id;
 
-export async function readPerspectives(
+export async function indexState(
   db: StorylineQueryClient,
   ws: string,
+  scope: string | null,
   p: KnowledgeProjection,
-  q: Query,
-  now = new Date(),
 ) {
-  const scope = q.scopeId ?? null;
-  const cards = storyCards(p);
-  const byKey = new Map(p.lines.map((l) => [l.key, l]));
+  const cards = p.lines;
+  const choices = await indexChoices(db, ws, scope);
   const confirmed = new Set<string>();
   if (cards.length && (await editorialReady(db))) {
     const { rows } = await db.query(
@@ -37,8 +36,42 @@ export async function readPerspectives(
     );
     for (const row of rows) confirmed.add(row.line_key);
   }
+
+  return new Map(
+    cards.map((l) => {
+      const reason = confirmed.has(l.key)
+        ? '已确认目标'
+        : !l.key.startsWith('auto:')
+          ? '正式归属'
+          : l.members.some((m) => p.nodeByKey.get(sourceKey(m))?.pinned)
+            ? '已固定证据'
+            : '自动发现';
+      return [
+        l.key,
+        {
+          indexed: choices.get(l.key) ?? reason !== '自动发现',
+          reason: choices.has(l.key) ? '人工调整' : reason,
+        },
+      ];
+    }),
+  );
+}
+export async function trackEvidence(
+  db: StorylineQueryClient,
+  ws: string,
+  scope: string | null,
+  p: KnowledgeProjection,
+) {
+  const cards = storyCards(p);
+  const byKey = new Map(p.lines.map((l) => [l.key, l]));
   const facts = new Map<string, Track['facts'][number]>();
-  const { points, edges, families } = await visibleStorylineEvidence(db, ws, scope, p, cards.length ? p.nodes : []);
+  const { points, edges, families } = await visibleStorylineEvidence(
+    db,
+    ws,
+    scope,
+    p,
+    cards.length ? p.nodes : [],
+  );
   for (const f of points) {
     const family = families.get(f.meetingId);
     if (!family) continue;
@@ -63,19 +96,28 @@ export async function readPerspectives(
       label: card.label,
       lastAt: card.lastAt,
       archived: card.status === 'archived',
-      indexed: !card.key.startsWith('auto:') || confirmed.has(card.key) || nodes.some((n) => n.pinned),
+
       facts: nodes.flatMap((n) => {
         const kind = n.kind === 'meeting_question' ? 'question' : n.signalType;
         return kind ? (facts.get(kind + ':' + n.id) ?? []) : [];
       }),
     };
   });
-  const views = perspectives(
-    tracks,
-    edges.filter((e) => families.has(e.meetingId)),
-    now,
-    families,
-  );
+  return { cards, tracks, edges: edges.filter((e) => families.has(e.meetingId)), families };
+}
+export async function readPerspectives(
+  db: StorylineQueryClient,
+  ws: string,
+  p: KnowledgeProjection,
+  q: Query,
+  now = new Date(),
+) {
+  const scope = q.scopeId ?? null;
+  const states = await indexState(db, ws, scope, p);
+  const { cards, tracks: raw, edges, families } = await trackEvidence(db, ws, scope, p);
+  const byKey = new Map(p.lines.map((l) => [l.key, l]));
+  const tracks = raw.map((t) => ({ ...t, indexed: states.get(t.key)?.indexed }));
+  const views = perspectives(tracks, edges, now, families);
   const all = cards.map((card) => ({ ...card, perspective: views.get(card.key)! }));
   type Row = (typeof all)[number];
   const buckets: Record<Lens, Row[]> = { index: [], discovery: [], leads: [] };
@@ -105,7 +147,7 @@ export async function readPerspectives(
     leads: buckets.leads.length,
   };
   // 先按当前可见范围计数，再筛选、分页，两个分项互斥。
-  const changes = buckets.discovery.filter(row => row.perspective.quality === 'change').length;
+  const changes = buckets.discovery.filter((row) => row.perspective.quality === 'change').length;
   const basisCounts = { change: changes, recurring: counts.discovery - changes };
   const found = q.first ? resolveLine(ws, p.lines, q.first, p.aliases) : undefined;
   const selected = all.find((c) => c.key === found?.line?.key);

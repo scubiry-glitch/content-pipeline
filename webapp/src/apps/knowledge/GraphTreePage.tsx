@@ -1,6 +1,9 @@
 import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
 // webapp/src/apps/knowledge/GraphTreePage.tsx
 // App 2 · 知识图谱树 + 生长诊断 + 人工操作（改主体 / 移领域 / 移线）（ADR-006 A3.3）
+import {RoutesRegistryPage} from './RoutesRegistryPage';
+import {GraphSuggestions} from './AngleTabs';
+import {angleApi} from './angleApi';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useKnowledgeShell } from './KnowledgeShell';
@@ -38,6 +41,7 @@ export function GraphTreePage() {
   const context = useMemo(() => ({ workspaceId, scopeId }), [workspaceId, scopeId]);
   if (!workspaceId) return <p role="status">{loading ? '工作区加载中…' : '请选择工作区。'}</p>;
   // 切换工作区或项目时，同名故事线也不得沿用旧成员、编辑弹窗或保存反馈。
+  if(['registry','mounts'].includes(params.get('tab')??''))return <RoutesRegistryPage key={workspaceId}/>;
   return <GraphWorkspace key={JSON.stringify(context)} graphCtx={context} />;
 }
 
@@ -174,13 +178,18 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           {meta && <ViewMetaBar meta={meta} compact quiet />}
+          <Link to={'/kb/graph?tab=registry'+(scopeId?'&scopeId='+encodeURIComponent(scopeId):'')}>图谱管理</Link>
+          <Link to="/meeting/subjects">主体履历</Link>
+          <Link to={'/kb/routes?tab=rules'+(scopeId?'&scopeId='+encodeURIComponent(scopeId):'')}>归属与生长</Link>
           <Link to={`${basePath}/pivot`} style={{ fontSize: 13, color: 'var(--kb-accent, #1d4ed8)', textDecoration: 'none' }}>
             透视矩阵 →
           </Link>
         </div>
       </div>
 
+      {graph&&<GraphSuggestions key={revision} ctx={graphCtx} open={params.has('angles')}/>}
       <div className="kb-graph-tools">
+        {tree&&<span>{tree.totalLines} 条线 · {tree.domains.reduce((n,d)=>n+d.subjects.reduce((v,s)=>v+s.lines.length,0),0)} 处挂载</span>}
         <input
           type="search"
           aria-label="搜索图谱节点"
@@ -240,6 +249,14 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
                 domainId: graph.domains.find((d) => d.id !== currentDomainId)?.id ?? graph.domains[0]?.id ?? '',
               })
             }
+            onIndex={async(line,indexed)=>{
+              if(saving||!window.confirm('将「'+line.label+'」'+(indexed?'加入':'移出')+'当前范围的共享索引？不会修改证据、目标或自动生长。'))return;
+              setSaving(true);
+              try{
+                await angleApi(graphCtx).index(line.key,indexed);
+                viewCache?.invalidate('kb:');reload();setActionFeedback(indexed?'已加入共享索引。':'已退出共享索引，可随时重新加入。');
+              }catch{setActionFeedback('索引调整失败，请检查权限并刷新。')}finally{setSaving(false)}
+            }}
             onMoveStoryline={(line) => setAction({ type: 'move_line', line, topicId: line.topicId ?? '' })}
             onMoveStorylineSubject={(line) =>
               setAction({

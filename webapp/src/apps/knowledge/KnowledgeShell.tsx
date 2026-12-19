@@ -141,6 +141,7 @@ export function KnowledgeShell() {
     const scope = current.get('scopeId');
     const source = current.get('source');
     if (scope) next.set('scopeId', scope);
+    if(onStories&&current.has('angle'))next.set('angle',current.get('angle')!);
     if (onStories && source) next.set('source', source);
     if (q) next.set('q', q);
     setSearch(q);

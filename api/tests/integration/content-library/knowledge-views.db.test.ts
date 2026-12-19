@@ -145,10 +145,12 @@ it('五类 HTTP 契约使用相同的来源、成员和真实更新日期', asyn
   expect(Object.fromEntries(views.map((v) => [v, Object.keys(out[v]).sort()]))).toMatchInlineSnapshot(`
     {
       "graph": [
+        "canIndex",
         "diagnostics",
         "domains",
         "editing",
         "groups",
+        "indexChoices",
         "lines",
         "reviewCount",
         "subjects",

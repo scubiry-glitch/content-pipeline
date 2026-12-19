@@ -37,6 +37,7 @@ function Directory() {
     <section className="mn-subjects">
       <header>
         <Link to="/meeting/people-roster">人物花名册 →</Link>
+        <Link to="/kb/routes?kind=entity">主体审核与别名 →</Link>
         <h1>主体履历</h1>
         <p>按会议追溯项目关联、角色和交接记录。推断与人工确认分别标注。</p>
       </header>

@@ -1,3 +1,4 @@
+import {LineRouting} from './LineRouting';
 import { knowledgeReturn, withKnowledgeReturn } from '../../shared/knowledgeReturn';
 import { useLocation } from 'react-router-dom';
 // webapp/src/apps/knowledge/StorylinesPage.tsx
@@ -746,6 +747,7 @@ function StorylineDetailContent() {
         </Link>
       </div>
 
+      {id&&storyCtx&&<LineRouting ctx={storyCtx} line={id} key={JSON.stringify([storyCtx,id])}/>}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           <h1 style={{ fontSize: 22, margin: 0, overflowWrap: 'anywhere' }}>{detail?.label ?? id}</h1>

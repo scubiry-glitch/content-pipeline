@@ -1,3 +1,4 @@
+import {AngleEvidence} from './AngleTabs';
 import { ContentSkeleton } from '../../shared/LoadingFrame';
 import { StorylineFocus } from './StorylineFocus';
 import { storylineView } from './storylineNavigation';
@@ -35,11 +36,13 @@ export function StorylineWorkspace() {
   const scopeId = params.get('scopeId') || undefined;
   const rawSource = params.get('source');
   const source = isSourceKind(rawSource) ? rawSource : undefined;
+  const angle=params.has('angle')?params.get('angle')||'invalid':undefined;
   const rawLens = params.get('lens'), rawBasis = params.get('basis');
   const lens = rawLens === 'index' || rawLens === 'discovery' || rawLens === 'leads' ? rawLens : undefined;
   const basis = lens === 'discovery' && (rawBasis === 'change' || rawBasis === 'recurring') ? rawBasis : undefined;
-  const context = useMemo<StoryContext>(() => ({ workspaceId, scopeId, source, lens, basis }),
-    [workspaceId, scopeId, source, lens, basis]);
+  const context = useMemo<StoryContext>(() => ({ workspaceId, scopeId, source, lens, basis,angle }),
+    [workspaceId, scopeId, source, lens, basis,angle]);
+  if(angle&&(!/^[0-9a-f]{64}$/.test(angle)||(rawSource&&!source)))return <p role="alert">视角或来源不可用。</p>;
   if (!workspaceId) return <p role="status">请选择工作区。</p>;
   const view = storylineView(params);
   if (view === 'focus') return <StorylineFocus view="knowledge" scopeId={scopeId} />;
@@ -84,7 +87,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   // 桌面尊重视角排序，搜索时展示证据最多的一条。窄屏无 line 时先看目录。
   useEffect(() => {
     if (selectedKey || narrow || !cards?.length) return;
-    const top = page?.lens ? cards[0] : cards.reduce((a, b) => b.memberCount > a.memberCount ? b : a);
+    const top = page?.lens || page?.angle ? cards[0] : cards.reduce((a, b) => b.memberCount > a.memberCount ? b : a);
     const next = new URLSearchParams(params);
     next.set('line', top.key);
     setParams(next, { replace: true });
@@ -137,7 +140,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   };
 
   if (error && !page) {
-    return <div className="kb-story-message" role="alert">故事线加载失败。
+    return <div className="kb-story-message" role="alert">{context.angle?'视角不可用或已失效，请检查工作区、范围和访问权限。':'故事线加载失败。'}
       <button type="button" onClick={retry}>重试</button>
     </div>;
   }
@@ -162,7 +165,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                 <div className="kb-story-index-title">
                   {page.lens && page.counts ? (
                     <StorylinePicker lens={page.lens} counts={page.counts} basisCounts={page.basisCounts} basis={context.basis} />
-                  ) : <strong>故事线</strong>}
+                  ) : <strong>{page.angle?'视角结果':'故事线'}</strong>}
                   <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (
                     <button type="button" onClick={toggleIndex} aria-label="收起故事线索引" title="收起故事线索引">
@@ -219,7 +222,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                 />
               ) : (
                 <p className="kb-story-message" role="status">
-                  {query || context.source ? '没有匹配的故事线，试试其他关键词或清除筛选。' : page.lens === 'index' ? '暂无索引。可从发现中确认长期目标。' : page.lens === 'discovery' ? '当前范围暂无这类发现。' : page.lens === 'leads' ? '暂无待核线索。' : '当前范围暂无故事线。'}
+                  {query || context.source ? '没有匹配的故事线，试试其他关键词或清除筛选。' : page.lens === 'index' ? '暂无索引。可从发现中确认长期目标。' : page.lens === 'discovery' ? '当前范围暂无这类发现。' : page.lens === 'leads' ? '暂无待核线索。' : page.angle?'当前视角暂无匹配，后续会议有新依据时会自动更新。':'当前范围暂无故事线。'}
                 </p>
               )}
               {page.next !== null && (
@@ -242,6 +245,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               <ArrowLeft size={16} aria-hidden="true" /> 返回目录
             </button>
           )}
+          {page.angle&&<AngleEvidence angle={page.angle} card={card}/>}
           <StorylineReader key={card.key} card={card} context={context} onSelect={selectLine} />
         </div>
       )}

@@ -1,0 +1,169 @@
+.kb-angle-panel,
+.kb-angle-why,
+.kb-rule-panel {
+  border: 1px solid var(--kb-line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  background: var(--kb-surface);
+  color: var(--kb-ink-2);
+}
+.kb-angle-panel summary,
+.kb-angle-dialog summary,
+.kb-rule-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--kb-ink);
+}
+.kb-angle-list {
+  padding-top: 10px;
+  display: grid;
+  gap: 10px;
+}
+.kb-angle-list article,
+.kb-rule-panel article {
+  padding: 10px 0;
+  border-top: 1px solid var(--kb-line);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.kb-angle-list article > a,
+.kb-angle-pin a {
+  font-weight: 600;
+}
+.kb-angle-why,
+.kb-angle-list footer,
+.kb-angle-pin,
+.kb-angle-dialog form,
+.kb-angle-dialog .kb-angle-head,
+.kb-angle-add,
+.kb-rule-panel header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.kb-angle-add {
+  flex-wrap: nowrap;
+}
+.kb-angle-why a,
+.kb-angle-list a,
+.kb-angle-dialog a,
+.kb-rule-panel a {
+  color: var(--kb-accent-dark);
+  text-decoration: none;
+}
+.kb-angle-list footer {
+  margin-top: 6px;
+}
+.kb-angle-groups {
+  max-height: 225px;
+  overflow: auto;
+  display: grid;
+  gap: 9px;
+  padding: 6px 0;
+}
+.kb-angle-dialog {
+  color: var(--kb-ink);
+  background: var(--kb-surface);
+  width: min(560px, 92vw);
+  max-height: 80dvh;
+  white-space: normal;
+  border: 1px solid var(--kb-line);
+  border-radius: 14px;
+  padding: 18px 22px;
+  font-size: 14px;
+}
+.kb-angle-dialog::backdrop {
+  background: #0006;
+}
+.kb-angle-dialog .kb-angle-head {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.kb-secondary-nav .kb-angle-tab {
+  max-width: 13em;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kb-angle-pin {
+  padding: 8px 0;
+}
+.kb-angle-pin a {
+  flex: 1;
+  min-width: 120px;
+  overflow-wrap: anywhere;
+}
+.kb-angle-list input,
+.kb-angle-dialog input {
+  background: var(--kb-bg);
+  color: inherit;
+  border: 1px solid var(--kb-line);
+  border-radius: 6px;
+  padding: 8px;
+  min-width: 0;
+  margin: 8px 0;
+  max-width: 100%;
+}
+.kb-angle-dialog a {
+  padding: 0;
+}
+.kb-angle-dialog button,
+.kb-secondary-nav > button,
+.kb-angle-panel button,
+.kb-rule-panel button {
+  font-size: 13px;
+  color: var(--kb-accent-dark);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 5px;
+}
+.kb-angle-dialog button:disabled {
+  opacity: 0.45;
+}
+.kb-angle-list footer button:first-of-type {
+  background: var(--kb-accent-soft);
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+@media (max-width: 680px) {
+  .kb-secondary-nav .kb-angle-tab:not([aria-current]) {
+    display: none;
+  }
+  .kb-secondary-nav .kb-angle-tab {
+    max-width: 8em;
+  }
+  .kb-studio .kb-secondary-nav {
+    gap: 12px;
+  }
+}
+.kb-impact-table {
+  overflow: auto;
+  max-height: 44vh;
+}
+.kb-impact-table table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+.kb-impact-table td,
+.kb-impact-table th {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--kb-line);
+}
+.kb-impact-table th {
+  position: sticky;
+  top: 0;
+  background: var(--kb-surface);
+  color: var(--kb-ink);
+}
+.kb-rule-panel article {
+  color: var(--kb-ink-2);
+}
+.kb-rule-panel p {
+  line-height: 1.65;
+}

@@ -71,12 +71,15 @@ export interface RoutingInputOptions {
   signalTypes?: readonly SignalType[];
   /** 历史回放时，在主体推断和归线前限制可见会议。 */
   meetingIds?: ReadonlySet<string>;
+  /** 仅在只读预演中从源头移除目标规则及其局部提示词。 */
+  omitRule?: string;
 }
 export async function loadRoutingInputs(
   db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion', 'meeting_signal'],
   discussionId?: string, options: RoutingInputOptions = {},
 ) {
-  const { rules: configuredRules, entries, subjectOrigins } = await loadRoutingRules(db, workspaceId);
+  const { rules: allRules, entries, subjectOrigins } = await loadRoutingRules(db, workspaceId);
+  const configuredRules = options.omitRule ? allRules.filter(r => r.id !== options.omitRule) : allRules;
   const policy = await db.query(`SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled,
       settings->'contentLibraryQuality'->>'storylineSubjectMode'='legacy' AS legacy_subjects,
       to_regclass('cl_storyline_growth_events') IS NOT NULL AS installed,

@@ -97,6 +97,7 @@ export async function prepareAggregation(
   inputs: Inputs,
   routes: RoutedLine[],
   decisions?: MemberDecision[],
+  reasons?: Map<string, string>,
 ) {
   const catalog = await loadCatalog(db, ws);
   for (const {id, name} of inputs.profiles ?? []) {
@@ -248,6 +249,23 @@ export async function prepareAggregation(
     ...result.review.flatMap((r) => r.origins),
   ]);
   const adjusted = applyDecisions(result.lines, result.review, edits, visible);
+  if (reasons) {
+    const manual = new Set(edits.filter(e => e.included).map(e => JSON.stringify([e.key, sourceKey(e)])));
+    const historical = new Set(rows.flatMap(r => r.members.map(m => JSON.stringify([r.topic_key, sourceKey(m)]))));
+    const accepted = new Set(reviewed.lines.flatMap(l => l.members.map(m => sourceKey(m.node))));
+    for (const line of adjusted.lines) for (const { node } of line.members) {
+      const key = sourceKey(node), pair = JSON.stringify([line.key, key]);
+      let why = '历史依据未知';
+      if (manual.has(pair)) why = '人工纳入';
+      else if (historical.has(pair)) why = '历史成员保留';
+      else if (extended.joined.has(key))
+        why = node.predecessors?.length ? '前序决定接续' : node.decision ? '同场决定关联' : '议程接续';
+      else if (accepted.has(key)) why = '已审核议题';
+      else if (line.key.startsWith('auto:')) why = '跨会发现';
+      else if (line.key.startsWith('agg:')) why = '主体与议题聚合';
+      reasons.set(pair, why);
+    }
+  }
   const view = {
     lines: adjusted.lines.map((l) => ({
       key: l.key,

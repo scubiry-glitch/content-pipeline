@@ -100,8 +100,9 @@ export function patternTest(patterns: string[] = []) {
 }
 
 /** Check input and competing routes before running any text matcher for a subject. */
+export type MatchObserver = (node: RoutingCandidate, matched: ConfirmedRoute[], chosen: ConfirmedRoute[]) => void;
 export function planSubjectRoutes(
-  routes: ConfirmedRoute[], candidates: RoutingCandidate[], previous: ReadonlyMap<string, string> = new Map(),
+  routes: ConfirmedRoute[], candidates: RoutingCandidate[], previous: ReadonlyMap<string, string> = new Map(), observe?: MatchObserver,
 ): { changed: SubjectRoutes[]; skipped: string[] } {
   const active = routes.filter(r => !r.reserved).sort((a, b) => b.priority - a.priority || cmp(a.id, b.id));
   const unique = new Map<string, RoutingCandidate>();
@@ -145,6 +146,7 @@ export function planSubjectRoutes(
       }
       chosen = matched.filter(route => route.backbone || route.signal !== 'high' ||
         route === (route.continuous ? primaryBySubject.get(route.subjectId) : primary));
+      observe?.(input.node, matched, chosen);
       assignments.set(input.node, chosen);
     }
     return chosen;
@@ -180,7 +182,7 @@ export function planSubjectRoutes(
 
 export const routeKey = (id: string) => 'route:' + createHash('sha256').update(id).digest('hex');
 
-function routeEvidence(route: ConfirmedRoute, node: RoutingCandidate) {
+export function routeEvidence(route: ConfirmedRoute, node: RoutingCandidate) {
   const path = subjectPath(route,node);
   if (!path) return {};
   const text = [node.title,node.goal,node.summary].join('\n');

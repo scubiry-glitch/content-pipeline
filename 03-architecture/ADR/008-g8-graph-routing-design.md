@@ -1,5 +1,7 @@
 # ADR-008 · G8 延伸设计 · 图谱推荐视角与故事线动态页签
 
+> 2026-12-19 后续实现与本地验收见 [G11 图谱视角](008-g11-graph-angles.md)。下文保留当时的提案。
+
 2026-12-19 · 设计提案，未实施。沿用 [G8 统一归属与生长](008-g8-unified-growth.md)、[G9 索引与发现](008-g9-storyline-perspectives.md)及 [G13 证据边界](008-g13-memory-continuity.md)。详见[数据结构审查与接口草案](008-g8-angle-data-review.md)。
 
 ## 决策摘要

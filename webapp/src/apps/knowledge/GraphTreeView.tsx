@@ -30,6 +30,7 @@ export interface GraphTreeViewProps {
   filtered?: boolean;
   onRenameSubject: (subject: GraphTreeSubjectNode) => void;
   onMoveSubjectDomain: (subject: GraphTreeSubjectNode, currentDomainId: string) => void;
+  onIndex?:(line:GraphLineSummary,indexed:boolean)=>void;
   onMoveStoryline: (line: GraphLineSummary) => void;
   onMoveStorylineSubject?: (line: GraphLineSummary) => void;
   onOpenStoryline?: (lineKey: string) => void;
@@ -161,6 +162,7 @@ export function GraphTreeView({
   showEditActions = true,
   onRenameSubject,
   onMoveSubjectDomain,
+  onIndex,
   onMoveStoryline,
   onMoveStorylineSubject,
   onOpenStoryline,
@@ -217,6 +219,7 @@ export function GraphTreeView({
                         </div>
                         <div className="kb-graph-controls">
                           <span>{line.memberCount} 份证据</span>
+                          {graph.indexChoices?.[line.key]&&<span>{graph.indexChoices[line.key].indexed?'已入索引':'未入索引'} · {graph.indexChoices[line.key].reason}</span>}
                           {onToggleLineMembers && (
                             <button type="button" aria-expanded={!!expanded} onClick={() => onToggleLineMembers(line.key)}>
                               {expanded ? '收起证据' : '展开证据'}
@@ -224,6 +227,7 @@ export function GraphTreeView({
                           )}
                           {showEditActions && (
                             <div className="kb-graph-edit" role="group" aria-label={`编辑故事线 ${line.label}`}>
+                              {graph.canIndex&&onIndex&&graph.indexChoices?.[line.key]&&<button type="button" onClick={()=>onIndex(line,!graph.indexChoices![line.key].indexed)}>{graph.indexChoices[line.key].indexed?'退出索引':'加入索引'}</button>}
                               {onMoveStorylineSubject && graph.subjects.length > 0 && (
                                 <button type="button" onClick={() => onMoveStorylineSubject(line)}>移到主体</button>
                               )}

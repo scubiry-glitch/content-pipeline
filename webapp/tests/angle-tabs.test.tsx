@@ -1,0 +1,153 @@
+import { it, expect } from 'vitest';
+import { storylineSections, storylineView } from '../src/apps/knowledge/storylineNavigation';
+import { angleHref } from '../src/apps/knowledge/angleApi';
+it('切换视角保留范围，清理旧线，回目录不残留视角', () => {
+  const p = new URLSearchParams('scopeId=s&line=old&tab=execution&angle=x&q=q');
+  expect(angleHref('a', 's')).toBe('/kb/storylines?scopeId=s&angle=a');
+  expect(storylineView(p)).toBe('angle');
+  expect(storylineSections(p)[0].to).toBe('/kb/storylines?scopeId=s');
+});
+
+import { act, create } from 'react-test-renderer';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { vi } from 'vitest';
+import { GraphSuggestions, AngleTabs } from '../src/apps/knowledge/AngleTabs';
+import { RouteImpact } from '../src/apps/knowledge/RouteImpact';
+import { knowledgeRequest } from '../src/apps/knowledge/knowledgeApi';
+import { storiesApi } from '../src/apps/knowledge/storiesApi';
+vi.mock('../src/apps/knowledge/knowledgeApi', () => ({ knowledgeRequest: vi.fn() }));
+vi.mock('../src/contexts/AuthContext', () => ({
+  useOptionalAuth: () => ({ currentWorkspace: { id: 'w' }, user: { id: 'u' } }),
+}));
+const mock = vi.mocked(knowledgeRequest);
+const id = 'c'.repeat(64);
+const rec = {
+  id,
+  title: '跨会引用 · 试点验收',
+  count: 2,
+  version: 'd'.repeat(64),
+  anchor: { meetingId: 'a', turn: 4 },
+  examples: [
+    { key: 'train', label: '培训', citation: { meetingId: 'b', turn: 3 } },
+    { key: 'open', label: '开业', citation: { meetingId: 'c', turn: 2 } },
+  ],
+};
+it('图谱试读时不写入，固定仅写本人的查询引用，进入同范围的故事线页签', async () => {
+  let saved = false;
+  mock.mockReset().mockImplementation(async (path, method, _signal, body) => {
+    if (method === 'PATCH') {
+      expect(body).toEqual({ revision: 0, action: { action: 'pin', id } });
+      saved = true;
+      return { data: { revision: 1 } };
+    }
+    return {
+      data: {
+        pins: saved ? [rec] : [],
+        revision: saved ? 1 : 0,
+        current: saved ? rec : undefined,
+        suggestions: saved ? [] : [rec],
+        groups: [],
+      },
+    };
+  });
+  let tree!: ReturnType<typeof create>;
+  function Here() {
+    return <span>{useLocation().search}</span>;
+  }
+  await act(async () => {
+    tree = create(
+      <MemoryRouter initialEntries={['/kb/graph?scopeId=s']}>
+        <Routes>
+          <Route
+            path="/kb/graph"
+            element={<GraphSuggestions open ctx={{ workspaceId: 'w', scopeId: 's' }} />}
+          />
+          <Route
+            path="/kb/storylines"
+            element={
+              <>
+                <AngleTabs />
+                <Here />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+  });
+  expect(saved).toBe(false);
+  expect(tree.root.findAllByType('a').map((a) => a.props.href)).toContain(angleHref(id, 's'));
+  expect(tree.root.findAllByType('a').filter((a) => a.props.href.includes('turn='))).toHaveLength(3);
+  await act(async () => {
+    await tree.root
+      .findAllByType('button')
+      .find((b) => b.children[0] === '固定到故事线')!
+      .props.onClick();
+  });
+  expect(saved).toBe(true);
+  expect(tree.root.findByProps({ 'aria-current': 'page' }).props.title).toBe(rec.title);
+  expect(tree.root.findAllByType('span').some((n) => n.children[0] === '?scopeId=s&angle=' + id)).toBe(true);
+  expect(mock.mock.calls.every(([p]) => p.includes('workspaceId=w&scopeId=s'))).toBe(true);
+  act(() => tree.unmount());
+});
+it('搜索、指定来源和翻页不会退出视角，详情深链仍可单列', async () => {
+  mock.mockReset().mockResolvedValue({ data: {} });
+  const c = new AbortController();
+  await storiesApi.index(
+    { workspaceId: 'w', scopeId: 's', angle: id, source: 'meeting_signal' },
+    '验收',
+    'line',
+    30,
+    c.signal,
+  );
+  const url = new URL(mock.mock.calls[0][0], 'http://local');
+  expect(url.pathname).toEqual('/knowledge/storylines/angles/' + id);
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({
+    scopeId: 's',
+    source: 'meeting_signal',
+    q: '验收',
+    first: 'line',
+    offset: '30',
+  });
+  expect(mock.mock.calls[0][2]).toBe(c.signal);
+});
+it('规则预览只发 GET 请求，区分来源变更、索引与引用', async () => {
+  mock
+    .mockReset()
+    .mockImplementation(async (path) => ({
+      data: {
+        stats: [{ id: 'a', label: '回款', matched: 2, selected: 1, overlap: 1 }],
+        total: 0,
+        samples: [],
+        impact: path.includes('rule=a')
+          ? {
+              before: 4,
+              after: 3,
+              same: 1,
+              partial: 0,
+              moved: 1,
+              lost: 1,
+              gained: 0,
+              indexLost: 1,
+              indexAdded: 0,
+              krIds: ['KR1'],
+              affected: [{ key: 'a', label: '回款', current: true, indexChange: '退出' }],
+            }
+          : undefined,
+      },
+    }));
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <MemoryRouter>
+        <RouteImpact workspaceId="w" scopeId="s" />
+      </MemoryRouter>,
+    );
+  });
+  await act(async () => {
+    tree.root.findByType('button').props.onClick();
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain('KR1');
+  expect(mock.mock.calls.every(([p, m]) => m === 'GET' && p.includes('scopeId=s'))).toBe(true);
+  act(() => tree.unmount());
+});

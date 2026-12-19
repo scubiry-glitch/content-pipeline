@@ -2,7 +2,7 @@ import { lineId } from '../storylines/identity.js';
 import { readGraphDomains } from './domains.js';
 import { buildViewMeta, type ViewMetaRowLike } from '../../../kernel/contracts/index.js';
 import { sourceKey } from '../storylines/aggregation.js';
-import { readDiagnosedAggregation } from '../storylines/diagnosticRepository.js';
+import { readDiagnosedAggregation, type Inspection } from '../storylines/diagnosticRepository.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import { routeKey, type RoutingCandidate } from '../storylines/ruleRouting.js';
 import { isAssetKind } from '../storylines/signals.js';
@@ -60,6 +60,7 @@ export async function loadKnowledgeProjection(
   scope: string | null,
   source?: SourceKind,
   meetingOnly = false,
+  inspection?:Inspection,
 ) {
   const { inputs, view, catalog, diagnostics, byLine, aliases, excluded } = await readDiagnosedAggregation(
     db,
@@ -67,6 +68,7 @@ export async function loadKnowledgeProjection(
     scope,
     new Date(),
     meetingOnly ? ['meeting_question', 'meeting_signal'] : source ? [source] : undefined,
+    inspection,
   );
   const records = inputs.candidates;
   const details = await readSourceDetails(db, ws, records, 'nodes');

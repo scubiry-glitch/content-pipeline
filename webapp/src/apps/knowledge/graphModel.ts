@@ -72,6 +72,8 @@ export interface GraphLineSummary {
 }
 
 export interface KnowledgeGraphData {
+  indexChoices?:Record<string,{indexed:boolean;reason:string}>;
+  canIndex?:boolean;
   domains: GraphDomain[];
   subjects: GraphSubject[];
   topics: GraphTopic[];

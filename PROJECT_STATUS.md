@@ -1,6 +1,6 @@
 # 项目状态
 
-**更新**：2026-12-19（更新 ADR-008 G10-主体身份本地验收，其余沿用 12 月 9 日总览）
+**更新**：2026-12-19（更新 ADR-008 G11-图谱视角本地验收，其余沿用 12 月 9 日总览）
 > 目标：[WHY.md](WHY.md)（v2.0，已冻结）。本文件只做总览，细节以各线进度文件为准。
 
 ## 一句话
@@ -11,7 +11,7 @@
 
 | 线 | 计划 | 进度 | 当前 | 下一个 |
 |---|---|---|---|---|
-| 故事线 v2.1 | [ADR-008](03-architecture/ADR/008-execution-plan.md) | [进度](03-architecture/ADR/008-execution-progress.md) | [G10-主体身份与路由解耦本地验收完成，未发布](03-architecture/ADR/008-g10-subject-identity.md) | [S1.4 / S5.2 暂停，未上线](03-architecture/ADR/008-pilot-plan.md) |
+| 故事线 v2.1 | [ADR-008](03-architecture/ADR/008-execution-plan.md) | [进度](03-architecture/ADR/008-execution-progress.md) | [G11-图谱视角本地验收完成，未发布](03-architecture/ADR/008-g11-graph-angles.md) | [S1.4 / S5.2 暂停，未上线](03-architecture/ADR/008-pilot-plan.md) |
 | 产品主线 | [ADR-006](03-architecture/ADR/006-execution-plan.md) | [进度](03-architecture/ADR/006-execution-progress.md) | Phase 5 | 待用户：P1.9 L2 抽样、P3.4 规划页实际使用、P5.4 连续 3 天 QC 记录；P5.5 旧引擎退役待确认 |
 | 工程收口 | [ADR-007](03-architecture/ADR/007-execution-plan.md) | [进度](03-architecture/ADR/007-execution-progress.md) | ✅ 完成（§1.1 收窄范围） | 无；成本记账表与预算（C4/C5）用户决定暂缓，C6 未排期；改动已于 2026-12-09 22:16 随活 API 重启生效 |
 | 租户隔离 | [隔离线](03-architecture/ADR/006-tenancy-track.md) | 同 ADR-006 进度文件 | 未开始 | T1；**第二个真实用户 / 私有部署之前必须完成** |

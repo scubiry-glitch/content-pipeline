@@ -6,7 +6,14 @@ import { prepareAggregation } from './aggregationRepository.js';
 import { diagnoseGrowth, type DiagnosticLine, type DiagnosticRoute } from './diagnostics.js';
 import type { StorylineQueryClient } from './repository.js';
 import { loadRoutingInputs } from './routingInputs.js';
-import { planSubjectRoutes, routeKey, type RoutingCandidate } from './ruleRouting.js';
+import { planSubjectRoutes, routeKey, type RoutingCandidate, type MatchObserver } from './ruleRouting.js';
+
+export type Inspection = {
+  omitRule?: string;
+  reprioritize?: { id: string; priority: number };
+  observe?: MatchObserver;
+  reasons?: Map<string, string>;
+};
 
 async function includeMissingLines(
   db: StorylineQueryClient,
@@ -52,13 +59,16 @@ export async function readDiagnosedAggregation(
   scope: string | null,
   now = new Date(),
   sources?: readonly RoutingCandidate['kind'][],
+  inspection?:Inspection,
 ) {
   const decisions = await readDecisions(db, ws, scope);
-  const inputs = await loadRoutingInputs(db, ws, scope, sources);
-  const matched = planSubjectRoutes(inputs.rules, inputs.candidates).changed.flatMap(
+  const inputs = await loadRoutingInputs(db, ws, scope, sources, undefined, { omitRule: inspection?.omitRule });
+  const preview = inspection?.reprioritize;
+  if (preview) inputs.rules = inputs.rules.map(r => r.id === preview.id ? { ...r, priority: preview.priority } : r);
+  const matched = planSubjectRoutes(inputs.rules, inputs.candidates, undefined, inspection?.observe).changed.flatMap(
     (subject) => subject.lines,
   );
-  const { catalog, view, stored } = await prepareAggregation(db, ws, scope, inputs, matched, decisions);
+  const { catalog, view, stored } = await prepareAggregation(db, ws, scope, inputs, matched, decisions, inspection?.reasons);
   if (sources && decisions.length) await includeMissingLines(db, ws, scope, view, inputs.candidates, decisions);
   const usage = await db.query(
     `SELECT kr->>'id' AS kr_id, route_id FROM content_dashboard_config c
