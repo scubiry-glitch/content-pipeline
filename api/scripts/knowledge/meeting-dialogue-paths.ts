@@ -1,3 +1,4 @@
+import { completeStage3 } from '../../src/modules/meeting-notes/runs/staged/stageCompletion.js';
 import {
   evolutionFamilies,
   type EvolutionInput,
@@ -38,7 +39,7 @@ export async function readDialogue(db: SuggestDb, ws: string, ids: string[]): Pr
  to_char(finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
  FROM runs WHERE (first OR last) AND analysis#>>'{_generated,runId}'=run
  AND analysis#>>'{_generated,by}'='staged'
- AND staged#>>'{stage3,groups}'='4' AND staged#>>'{stage3,failedGroups}'='0'
+ AND ${completeStage3('staged')}
  AND staged#>>'{stage5,analysis}'='written'
  AND staged#>>'{stage3,error}' IS NULL AND staged#>>'{stage5,error}' IS NULL`,
     [ws, ids],

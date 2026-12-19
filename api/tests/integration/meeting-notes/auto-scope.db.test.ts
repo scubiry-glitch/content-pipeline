@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { ingestFacts } from '../../../src/modules/content-library/index.js';
 import { snapshotFactWork } from '../../../src/modules/meeting-notes/runs/staged/stageFactWork.js';
+import { captureOverflow } from '../../../src/modules/meeting-notes/runs/staged/actionOverflow.js';
 import { snapshotActions } from '../../../src/modules/meeting-notes/runs/staged/actionVersion.js';
 import { buildStage0 } from '../../../src/modules/meeting-notes/runs/staged/stage0.js';
 import {
@@ -829,6 +830,110 @@ it('双跑迁移、范围回标、跨工作区隔离、人工排除和来源撤�
       expect(await agencyLinks()).toBe(i===0?0:2);
     }
     expect((await reconcileTags(db,w)).changes).toBe(0);
+    {
+      await db.query('SAVEPOINT merged_stage');
+      for (const [okBranches, failedGroups, count] of [
+        [['people', 'meta', 'knowledge', 'tension'], 0, 2],
+        [['knowledge', 'tension'], 0, 0],
+        [['people', 'meta', 'knowledge', 'tension'], 1, 0],
+      ] as const) {
+        await db.query(
+          `UPDATE mn_runs SET metadata=jsonb_set(metadata,'{staged,stage3}',$3::jsonb)
+              WHERE workspace_id=$1 AND scope_id=$2`,
+          [w, jobs[0], JSON.stringify({ groups: 2, failedGroups, okBranches })],
+        );
+        await reconcileTags(db, w);
+        expect(await agencyLinks()).toBe(count);
+      }
+      await db.query('ROLLBACK TO SAVEPOINT merged_stage');
+      // Agency owns a commitment outside the summary. A full list alone
+      // cannot prove which actions were omitted by the renderer.
+      await db.query('SAVEPOINT unpublished_action');
+      const extra = (
+        await db.query(
+          `SELECT c.id,c.text,c.evidence_refs->0->>'quote' AS quote,r.id AS run
+             FROM mn_commitments c JOIN mn_runs r ON r.workspace_id=$1 AND r.scope_id=c.meeting_id
+             WHERE c.workspace_id=$1 AND c.meeting_id=$2`,
+          [w, jobs[0]],
+        )
+      ).rows[0];
+      const items = Array.from({ length: 12 }, (_, i) => ({
+        id: 'A' + (i + 1),
+        who: '甲',
+        what: '独立事项' + i,
+        due: null,
+      }));
+      const context = { workspace: w, meeting: jobs[0], runId: extra.run };
+      const omitted = {
+        localId: 'C13',
+        text: extra.text,
+        owner: { name: agency, personId: null },
+        quote: extra.quote,
+        anchorTurns: [1],
+      };
+      const overflowSkeleton = {
+        decisions: [],
+        commitments: [...items.map((x, i) => ({ ...omitted, localId: 'C' + (i + 1), text: x.what })), omitted],
+      } as unknown as Parameters<typeof snapshotActions>[1];
+      const nodeIds = { C13: { id: extra.id, type: 'mn.commitment' } };
+      const hashes = snapshotActions(context, overflowSkeleton, nodeIds);
+      const overflow = captureOverflow(context, overflowSkeleton.commitments, nodeIds, items);
+      const setList = async (list: unknown[]) =>
+        db.query(
+          "UPDATE assets SET metadata=jsonb_set(metadata,'{analysis,summary,actionItems}',$3::jsonb) WHERE workspace_id=$1 AND id=$2",
+          [w, jobs[0], JSON.stringify(list)],
+        );
+      await setList(items);
+      await reconcileTags(db, w);
+      expect(await agencyLinks()).toBe(0);
+      await db.query(
+        `UPDATE mn_runs SET metadata=jsonb_set(metadata,'{staged,stage5,overflow}',$3::jsonb)
+            ||jsonb_build_object('stageActionVersions',$4::jsonb) WHERE workspace_id=$1 AND id=$2`,
+        [w, extra.run, JSON.stringify(overflow), JSON.stringify(hashes)],
+      );
+      await reconcileTags(db, w);
+      expect(await agencyLinks()).toBe(2);
+      expect((await reconcileTags(db, w)).changes).toBe(0);
+      await setList(items.slice(1));
+      await reconcileTags(db, w);
+      expect(await agencyLinks()).toBe(0);
+      await setList(items);
+      await db.query("UPDATE mn_commitments SET text=text||'改期' WHERE workspace_id=$1 AND meeting_id=$2", [
+        w,
+        jobs[0],
+      ]);
+      await reconcileTags(db, w);
+      expect(await agencyLinks()).toBe(0);
+      await db.query('ROLLBACK TO SAVEPOINT unpublished_action');
+
+      await db.query('SAVEPOINT separate_owner');
+      const simple = '制作展板',
+        proof = agency + '负责' + simple + '。';
+      await db.query(
+        "UPDATE assets SET content=$3,metadata=jsonb_set(metadata,'{analysis,summary,actionItems}',$4::jsonb) WHERE workspace_id=$1 AND id=$2",
+        [w, jobs[0], proof, JSON.stringify([{ who: agency, what: simple }])],
+      );
+      await db.query(
+        `UPDATE mn_commitments SET text=$3,evidence_refs=$4::jsonb WHERE workspace_id=$1 AND meeting_id=$2`,
+        [w, jobs[0], simple, JSON.stringify([{ turn: 1, quote: proof }])],
+      );
+      await db.query(
+        `UPDATE content_facts SET predicate='负责',object='展板',context=jsonb_set(context,'{quote}',to_jsonb($3::text))
+            WHERE asset_id=$2 AND EXISTS(SELECT 1 FROM assets a WHERE a.id=$2 AND a.workspace_id=$1)`,
+        [w, jobs[0], proof],
+      );
+      await reconcileTags(db, w);
+      expect(await agencyLinks()).toBe(2);
+      await db.query('UPDATE mn_commitments SET person_id=$3 WHERE workspace_id=$1 AND meeting_id=$2', [
+        w,
+        jobs[0],
+        randomUUID(),
+      ]);
+      await reconcileTags(db, w);
+      expect(await agencyLinks()).toBe(0);
+      await db.query('ROLLBACK TO SAVEPOINT separate_owner');
+    }
+
     await db.query("UPDATE mn_commitments SET state='cancelled' WHERE workspace_id=$1 AND meeting_id=$2",[w,jobs[0]]);
     await reconcileTags(db,w);
     expect(await agencyLinks()).toBe(0);

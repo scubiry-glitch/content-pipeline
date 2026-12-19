@@ -1,3 +1,4 @@
+import { captureOverflow } from './actionOverflow.js';
 import { stagedOwnerFilter } from './runOwner.js';
 // runs/staged/stagedRunner.ts — staged 模式编排（ADR-005 §6）
 //
@@ -448,8 +449,14 @@ export async function runStagedMode(baseDeps: MeetingNotesDeps, ctx: StagedConte
         assetMetadata: asset.metadata, source: asset.content, workspaceId: asset.workspace_id,
       });
       stage5 = s5;
+      const overflow = s5.stats.analysis === 'written' && mandateCount !== null
+        ? captureOverflow(
+            { workspace: String(asset.workspace_id ?? ''), meeting: ctx.meetingId, runId: ctx.runId },
+            resolved.skeleton.commitments, persisted.ids, s5.analysis.summary.actionItems,
+          )
+        : undefined;
       await mergeStagedMetadata(deps, ctx.runId, {
-        stage5: { promptVersion: s5.promptVersion, ...s5.stats, errors: s5.errors.slice(0, 10) },
+        stage5: { promptVersion: s5.promptVersion, ...s5.stats, ...(overflow && { overflow }), errors: s5.errors.slice(0, 10) },
       });
       await ctx.writeStep(
         'render',

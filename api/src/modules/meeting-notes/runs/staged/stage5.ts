@@ -1,3 +1,4 @@
+import { summaryActionLimit } from './actionOverflow.js';
 import { promote } from './attendance.js';
 import { reviewedNames } from './attendanceWorker.js';
 // runs/staged/stage5.ts — Stage 5 渲染（ADR-005 §6 Stage 5 / §9.1 View A / §9.3 wiki / G4.2）
@@ -263,7 +264,7 @@ export function renderStagedAnalysis(args: RenderAnalysisArgs): AnalysisObject {
     ? titles.slice(0, 3).join('；')
     : narrativeText(base?.summary?.decision) || '（本次会议未抽取出明确决议）';
 
-  const actionItems = sk.commitments.slice(0, 12).map((c, i) => ({
+  const actionItems = sk.commitments.slice(0, summaryActionLimit).map((c, i) => ({
     id: `A${i + 1}`,
     who: people.idOf(c.owner),
     what: s(c.text),

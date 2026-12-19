@@ -126,7 +126,7 @@ describe('runStage1（mock LLM）', () => {
     const s0 = longStage0();
     expect(s0.segments.length).toBeGreaterThanOrEqual(3);
     let call = 0;
-    const completeWithSystem = vi.fn(async (_sys: string, user: string) => {
+    const completeWithSystem = vi.fn(async (_sys: string, user: string, _options?: { responseFormat?: string }) => {
       call += 1;
       if (user.includes('第 2/')) return call % 2 === 0 ? 'not json' : JSON.stringify({ decisions: [{ localId: 'D1', title: '第二段决策', anchorTurns: [s0.segments[1].fromTurn] }] });
       if (user.includes('第 3/')) return 'still not json';
@@ -142,8 +142,8 @@ describe('runStage1（mock LLM）', () => {
     expect(r.stats.calls).toBe(segs + 2); // 第 2、3 段各重试一次
     expect(r.skeleton.decisions.length).toBeGreaterThanOrEqual(segs - 1);
     expect(r.promptVersion).toBe(SKELETON_PROMPT_VERSION);
-    const opts = completeWithSystem.mock.calls[0][2] as any;
-    expect(opts.responseFormat).toBe('json');
+    const opts = completeWithSystem.mock.calls[0][2];
+    expect(opts?.responseFormat).toBe('json');
   });
 
   it('LLM 抛错也只重试一次', async () => {
@@ -155,4 +155,28 @@ describe('runStage1（mock LLM）', () => {
     expect(r.stats.callFailedSegments).toBe(1);
     expect(r.errors[0]).toMatch(/429/);
   });
+});
+
+it('preserves the relation for each numbered delivery and still merges a repeated extraction', () => {
+  const a = '山鹭工坊负责交付第1批展板',
+    b = '山鹭工坊负责交付第10批展板';
+  const stage = buildStage0({ content: a + '。' + b + '。' });
+  const part = parseSkeleton(
+    JSON.stringify({
+      commitments: [a, b].map((text, i) => ({
+        localId: 'C' + (i + 1),
+        text,
+        quote: text,
+        anchorTurns: [1],
+        owner: { name: '山鹭工坊' },
+      })),
+      decisions: [{ localId: 'D1', title: '制作展板', anchorTurns: [1] }],
+      relations: [{ src: 'C2', dst: 'D1', rel: 'implements', anchorTurns: [1] }],
+    }),
+    refs,
+  ).skeleton;
+  const merged = mergeSkeletons([part, part], stage);
+  expect(merged.commitments.map((c) => c.text)).toEqual([a, b]);
+  expect(merged.relations.map((r) => r.src)).toEqual(['C02']);
+  expect(mergeSkeletons([part], buildStage0({ content: a })).commitments).toHaveLength(1);
 });

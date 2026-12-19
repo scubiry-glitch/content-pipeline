@@ -465,3 +465,46 @@ it.each(['unrelated', 'failed', 'conflict', 'cleanup', 'knowledge'])(
     }
   },
 );
+
+it('keeps the 12-item summary while recording only the extra commitment version from the same run', async () => {
+  const owner = '山鹭工坊';
+  const commitments = Array.from({ length: 13 }, (_, i) => {
+    const text = owner + '负责交付第' + (i + 1) + '号展板';
+    return { localId: 'C' + (i + 1), text, quote: text, owner: { name: owner }, anchorTurns: [i + 1] };
+  });
+  const content = commitments.map((c) => c.text).join('\n\n');
+  let extra: { versions: string[]; published: string } | undefined;
+  let all: string[] = [];
+  const deps = baseDeps(async (sql: string, params: string[]) => {
+    if (sql.includes("'stageMandates'")) {
+      all = JSON.parse(params[4]);
+      return { rows: [{ id: 'many' }] };
+    }
+    if (/FROM assets/i.test(sql) && /content IS NOT NULL/.test(sql))
+      return { rows: [{ id: M, title: '制作展板', content, metadata: {}, workspace_id: 'ws-1' }] };
+    if (/UPDATE mn_runs/i.test(sql) && /staged/.test(sql))
+      extra = JSON.parse(params[1]).stage5?.overflow ?? extra;
+    return { rows: [], rowCount: 0 };
+  });
+  vi.spyOn(PersonRoster, 'build').mockRejectedValue(new Error('no roster'));
+  vi.stubEnv('MN_STAGED_STAGE2', '0');
+  vi.stubEnv('MN_STAGED_STAGE5', '1');
+  try {
+    deps.llm.completeWithSystem = vi
+      .fn()
+      .mockResolvedValueOnce(JSON.stringify({ commitments }))
+      .mockResolvedValue('{}');
+    const out = await stagedRunner.runStagedMode(deps, {
+      runId: 'many',
+      meetingId: M,
+      writeStep: async () => {},
+    });
+    expect(out.stage5?.analysis.summary.actionItems).toHaveLength(12);
+    expect(all).toHaveLength(13);
+    expect(extra?.versions).toHaveLength(1);
+    expect(all).toContain(extra?.versions[0]);
+    expect(JSON.stringify(extra)).not.toContain(owner);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

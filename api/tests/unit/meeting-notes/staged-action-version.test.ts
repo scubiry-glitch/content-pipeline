@@ -148,3 +148,58 @@ it('retains original question evidence across resolution, never borrowing a comm
     ),
   ).toEqual(actionVersions);
 });
+
+it('binds undisplayed commitment versions to the published list and the original run', async () => {
+  const { captureOverflow, matchesOverflow } = await import(
+    '../../../src/modules/meeting-notes/runs/staged/actionOverflow.js'
+  );
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    id: 'A' + (i + 1),
+    who: '甲',
+    what: '安排场次' + i,
+    due: null,
+  }));
+  const item = {
+    localId: 'C1',
+    text: action,
+    anchorTurns: [1],
+    quote: action,
+    owner: { name: '晨雀厂', personId: null },
+  };
+  const commitments = [
+    ...items.map((_, i) => ({ ...item, localId: 'x' + i })),
+    item,
+  ] as unknown as Parameters<typeof captureOverflow>[1];
+  const overflow = captureOverflow(identity, commitments, ids, items);
+  expect(overflow?.versions).toHaveLength(1);
+  expect(JSON.stringify(overflow)).not.toContain('晨雀厂');
+  expect(captureOverflow(identity, commitments.slice(0, 12), ids, items)).toBeUndefined();
+  expect(captureOverflow(identity, commitments, ids, items.slice(1))).toBeUndefined();
+  const live = {
+    ...identity,
+    created: '1',
+    key: 'mn.commitment:node',
+    statement: action,
+    quote: action,
+    turns: [1],
+    rawName: '晨雀厂',
+  };
+  const ctx = { ...identity, at: '2', actionVersions: overflow!.versions, overflow };
+  expect(matchesOverflow(ctx, live, items)).toBe(true);
+  for (const list of [null, items.slice(1), [...items].reverse(), items.map((x) => ({ ...x, who: '乙' }))])
+    expect(matchesOverflow(ctx, live, list)).toBe(false);
+  for (const patch of [
+    { runId: 'wrong' },
+    { actionVersions: [] },
+    { overflow: null },
+    { overflow: { ...overflow, versions: [] } },
+  ])
+    expect(matchesOverflow({ ...ctx, ...patch }, live, items)).toBe(false);
+  for (const patch of [
+    { rawName: '乙' },
+    { statement: '改派' },
+    { key: 'mn.commitment:other' },
+    { actor: 'person' },
+  ])
+    expect(matchesOverflow(ctx, { ...live, ...patch }, items)).toBe(false);
+});

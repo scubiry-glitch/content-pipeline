@@ -256,3 +256,61 @@ it('keeps a published institutional responsibility across a progress refresh onl
   expect(read({ ...a, source })).toHaveLength(1);
   expect(read({ ...a, source: { ...source, task: source.task + '新批次' } })).toEqual([]);
 });
+
+it('uses a separated owner field only when the same utterance explicitly assigns the fact object', () => {
+  const split = (x: typeof a) => ({
+    ...x,
+    source: { ...x.source, task: '交付' + x.fact.object },
+    fact: { ...x.fact, subjectEntityId: entity },
+  });
+  const one = split(a),
+    two = split(b);
+  expect(tags([one, two])).toMatchObject([{ kind: 'client', ownerEntity: entity, meetings: ['1', '2'] }]);
+  for (const patch of [
+    { task: '交付颜料' },
+    { task: '展板' },
+    { task: '取消交付展板' },
+    { text: one.m.text + '\n\n山鹭工坊退出合作。' },
+  ])
+    expect(read({ ...one, source: { ...one.source, ...patch } })).toEqual([]);
+  for (const patch of [
+    { subjectEntityId: 'other' },
+    { subjectEntityId: null },
+    { predicate: '协商' },
+    { object: '旧版' },
+  ])
+    expect(read({ ...one, fact: { ...one.fact, ...patch } })).toEqual([]);
+  for (const quote of [
+    name + '反馈价格，别家负责交付展板。',
+    '负责交付展板给' + name + '。',
+    name + '不再负责交付展板。',
+  ]) {
+    expect(
+      read({
+        ...one,
+        source: { ...one.source, text: '背景。\n\n' + quote, quote },
+        fact: { ...one.fact, quote },
+        end: { ...one.end, quote },
+      }),
+    ).toEqual([]);
+  }
+});
+it('rejects stale links and mismatched fact endpoints even when the action names the owner', () => {
+  expect(read({ ...a, fact: { ...a.fact, subjectEntityId: 'changed' } })).toEqual([]);
+  for (const patch of [{ turns: [1] }, { createdAt: '12' }])
+    expect(read({ ...a, end: { ...a.end, ...patch } })).toEqual([]);
+  expect(organizationActions(workspace, [a.source], [a.fact], [a.end, a.end])).toEqual([]);
+});
+
+it('does not count the same work twice when the second task omits its owner', () => {
+  const left = example('1', '展板');
+  left.source.task = name + '负责交付展板';
+  const right = example('2', '展板');
+  right.source.task = '交付展板';
+  right.fact.subjectEntityId = entity;
+  const quote = name + '下周负责交付展板。';
+  right.source.text = right.m.text = '另一次讨论。\n\n' + quote;
+  right.source.quote = right.fact.quote = right.end.quote = quote;
+  expect(read(right)).toHaveLength(1);
+  expect(tags([left, right])).toEqual([]);
+});

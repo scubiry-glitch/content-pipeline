@@ -1,3 +1,4 @@
+import { completeStage3 } from '../runs/staged/stageCompletion.js';
 import { readRegisteredDecisions } from './registeredDecisions.js';
 import { verifiedParticipant } from './pairedParticipants.js';
 import { visibleActivityTurns } from './activityTurns.js';
@@ -25,6 +26,9 @@ type Run = {
   last: boolean;
   snapshot: unknown;
   actionVersions?: unknown;
+  overflow?: unknown;
+  groups?: string;
+  commitments?: string;
   runId?: string;
   work?: unknown;
   persistedFacts?: string | null;
@@ -44,6 +48,9 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at,r.id)=1 AS first,
  row_number() OVER(PARTITION BY a.id ORDER BY r.finished_at DESC,r.id DESC)=1 AS last,
+ r.metadata#>'{staged,stage5,overflow}' AS overflow,
+ r.metadata#>>'{staged,stage3,groups}' AS groups,
+ r.metadata#>>'{staged,stage15,nodes,commitments}' AS commitments,
  r.metadata->'stageActionVersions' AS "actionVersions", r.metadata->'stageMandates' AS snapshot, r.id::text AS "runId",
  r.metadata#>>'{staged,stage3,persisted,items,facts}' AS "persistedFacts",
  r.metadata#>>'{staged,stage3,promptVersion}' AS "promptVersion",
@@ -51,7 +58,7 @@ export async function readCaptured(db: SuggestDb, ws: string, ids: string[]): Pr
  THEN r.metadata#>'{staged,stage3,factWork}' END AS work,
  (a.metadata#>>'{analysis,_generated,runId}'=r.id::text
  AND r.metadata#>>'{staged,stage5,analysis}'='written'
- AND r.metadata#>>'{staged,stage3,groups}'='4' AND r.metadata#>>'{staged,stage3,failedGroups}'='0'
+ AND ${completeStage3("(r.metadata->'staged')")}
  AND r.metadata#>>'{staged,stage3,error}' IS NULL AND r.metadata#>>'{staged,stage5,error}' IS NULL
  AND jsonb_typeof(a.metadata#>'{analysis,summary,actionItems}')='array') AS assigned
  FROM mn_runs r JOIN assets a ON r.scope_id::text=a.id AND a.workspace_id=$1

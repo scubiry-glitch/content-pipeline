@@ -1,3 +1,4 @@
+import { summaryActionLimit } from '../../src/modules/meeting-notes/runs/staged/actionOverflow.js';
 import { languageInduction } from './meeting-language-induction.js';
 import { compareClientReading } from './meeting-client-reading.js';
 import { agendaControl } from './meeting-agenda-control.js';
@@ -30,6 +31,10 @@ type Run = {
   last: boolean;
   at: string;
   runId?: string;
+  assigned?: boolean;
+  groups?: string;
+  commitments?: string;
+  overflow?: unknown;
   persistedFacts?: string | null;
 };
 export type GapEvidence = Partial<
@@ -153,6 +158,11 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
         : 'unproven';
   return {
     id: doc.id,
+    assignment: r.assigned ? {
+      merged: r.groups === '2',
+      beyond: Number(r.commitments) > summaryActionLimit,
+      saved: r.overflow != null,
+    } : undefined,
     runId: r.runId,
     when: doc.when,
     at: r.at,
@@ -217,6 +227,20 @@ function retrieve(
     example: describe(d, first, evidence, speech.get(d.id) ?? ''),
     projects: projects.filter((p) => !first || (p.createdAt && p.createdAt < d.when)),
   }));
+  // Count independent eligible runs before looking at feedback or classification.
+  const responsibility = { assigned: 0, merged: 0, beyond: 0, saved: 0, owners: 0, separate: 0 };
+  const index = first ? evidence.firstDelivery : evidence.backDelivery;
+  for (const { example } of rows) {
+    if (!example?.assignment) continue;
+    responsibility.assigned++;
+    for (const k of ['merged', 'beyond', 'saved'] as const)
+      if (example.assignment[k]) responsibility[k]++;
+    const owners = index?.get(example.id)?.owners?.filter(
+      (a) => a.workspace === workspace && a.meeting === example.id && a.at === example.at,
+    );
+    if (owners?.length) responsibility.owners++;
+    if (owners?.some((a) => !norm(a.task).includes(norm(a.name)))) responsibility.separate++;
+  }
   const completion = first ? rows.map((r) => ({ ...r })) : [];
   const spoken = kernel(docs.map((d) => speech.get(d.id) ?? ''));
   const stage = kernel(rows.map((r) => r.example?.claims ?? ''));
@@ -281,6 +305,7 @@ function retrieve(
   return {
     rows,
     completion,
+    responsibility,
     induction: languageInduction(workspace, rows, catalog, first, original, evidence.teams),
     reading: compareClientReading(workspace, docs, catalog, first, evidence, speech),
     agenda: agendaControl(workspace, rows, first, evidence),
@@ -501,6 +526,7 @@ export function prepareGaps(
     sources: Parameters<typeof earlyChoice>[3] = [],
     frozen = covered,
   ) => {
+    const responsibility = (initial ? first : back).responsibility;
     const induction = (initial ? first : back).induction(frozen, refs, deny);
     const reading = (initial ? first : back).reading(frozen, refs, deny);
     const agenda = (initial ? first : back).agenda(frozen, refs, deny);
@@ -522,6 +548,6 @@ export function prepareGaps(
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
     const quantities = (initial ? first : back).quantities(covered, refs, deny);
     const opportunity = (initial ? opportunities?.first : opportunities?.back)?.(covered, refs);
-    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda, reading, induction };
+    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda, reading, induction, responsibility };
   };
 }

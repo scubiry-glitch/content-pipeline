@@ -93,12 +93,25 @@ function anchorsOverlap(a?: number[] | null, b?: number[] | null): boolean {
   return b.some((x) => s.has(x));
 }
 
+// Highly similar commitments can refer to different numbered batches.
+// Keep full-width digits and leading zeroes equivalent, without coercing large IDs to numbers.
+export function numberedWork(text: string) {
+  const matches = [...text.normalize('NFKC').replace(/\s+/gu, '').matchAll(/第(\d+)(号|批|期)(?=\p{L})/gu)];
+  if (matches.length !== 1) return;
+  return { unit: matches[0][2], id: matches[0][1].replace(/^0+(?=\d)/, '') };
+}
+
 /** 在未使用的旧节点里挑最佳匹配；没有达标的返回 -1 */
-function pickBest(old: OldNode[], used: Set<number>, fresh: FreshNode): number {
+function pickBest(old: OldNode[], used: Set<number>, fresh: FreshNode, commitment = false): number {
+  const work = commitment && numberedWork(fresh.text);
   let best = -1;
   let bestScore = -Infinity;
   for (let i = 0; i < old.length; i++) {
     if (used.has(i)) continue;
+    if (work) {
+      const prior = numberedWork(old[i].text);
+      if (prior?.unit === work.unit && prior.id !== work.id) continue;
+    }
     const sim = textSimilarity(old[i].text, fresh.text);
     const overlap = anchorsOverlap(old[i].anchorTurns, fresh.anchorTurns);
     const ok = overlap ? sim >= MATCH_THRESHOLD_WITH_ANCHOR : sim >= MATCH_THRESHOLD_TEXT;
@@ -274,7 +287,7 @@ export class NodeIdentityWriter {
       await this.db.query(q.sql, q.params);
       return q.params[q.params.length - 1] as string;
     }
-    const i = pickBest(this.old, this.used, { text, anchorTurns });
+    const i = pickBest(this.old, this.used, { text, anchorTurns }, this.spec.nodeType === 'mn.commitment');
     const id = i >= 0 ? this.old[i].id : opts.assignId ? randomUUID() : null;
     if (i >= 0) this.used.add(i);
     const q = rewriteInsertWithIdentity(sql, params, {

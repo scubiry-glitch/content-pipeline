@@ -126,6 +126,7 @@ function makeDecisionDb(seed: Array<{ id: string; title: string; source: string 
 
 describe('persistClaudeAxes · 决策重跑保持 UUID', () => {
   const root = (titles: string[]) => ({
+    analysis: {},
     axes: { projects: { decisionChain: titles.map((t, i) => ({ id: `D${i + 1}`, title: t })) } },
   });
 
@@ -191,4 +192,31 @@ describe('读取路径过滤 retracted', () => {
     }
     expect(sqls.some((s) => /FROM mn_decisions/.test(s))).toBe(true);
   });
+});
+
+it('keeps the original commitment ID with its numbered work even when the turns are swapped', async () => {
+  const { NODE_SPECS, NodeIdentityWriter } = await import(
+    '../../../src/modules/meeting-notes/runs/nodeIdentity.js'
+  );
+  const db = {
+    query: vi
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          { id: 'one', text: '山鹭工坊负责交付第1号展板', anchor_turns: [1] },
+          { id: 'ten', text: '山鹭工坊负责交付第10号展板', anchor_turns: [10] },
+        ],
+      })
+      .mockResolvedValue({ rows: [] }),
+  };
+  const writer = await NodeIdentityWriter.load(db, NODE_SPECS.commitments, M1, ['staged']);
+  const put = (number: string, turn: number) => {
+    const text = '山鹭工坊负责交付第' + number + '号展板';
+    return writer.write('INSERT INTO mn_commitments (text) VALUES ($1)', [text], text, [turn], {
+      assignId: true,
+    });
+  };
+  expect(await put('11', 1)).not.toMatch(/^(one|ten)$/);
+  expect(await put('１０', 1)).toBe('ten');
+  expect(await put('01', 10)).toBe('one');
 });

@@ -1,3 +1,4 @@
+import { completeStage3 } from '../../src/modules/meeting-notes/runs/staged/stageCompletion.js';
 import type { StageRelation } from '../../src/modules/content-library/index.js';
 import { activityLocator, activityText } from '../../src/modules/meeting-notes/scope/activityTurns.js';
 import { meetingFamilies, eligibleSubject } from '../../src/modules/meeting-notes/scope/scopeDiscovery.js';
@@ -75,7 +76,7 @@ export async function readSnapshotWork(db: SuggestDb, ws: string, ids: string[])
  ) archive ON v.id IS NOT NULL
  WHERE (r.first OR r.last) AND (v.id IS NOT NULL OR (
    r.analysis#>>'{_generated,runId}'=r.id::text AND r.analysis#>>'{_generated,by}'='staged'
-   AND r.stage#>>'{stage3,groups}'='4' AND r.stage#>>'{stage3,failedGroups}'='0'
+   AND ${completeStage3('r.stage')}
    AND r.stage#>>'{stage5,analysis}'='written'
    AND r.stage#>>'{stage3,error}' IS NULL AND r.stage#>>'{stage5,error}' IS NULL))
  ORDER BY r.scope_id,r.id`,

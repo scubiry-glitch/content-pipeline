@@ -1,3 +1,4 @@
+import { responsibilityTask } from './organizationActions.js';
 import { pairedDecisions } from './registeredDecisions.js';
 import { classificationIdentity } from './classificationIdentity.js';
 import { pairedParticipants } from './pairedParticipants.js';
@@ -362,7 +363,7 @@ export function deliveryGrowth(
     !names.has(norm(name)) && ![...groups.values(), ...base].some(g => norm(g.name) === norm(name)) &&
     allowed(meeting, 'owner', name));
   for (const a of pairs) add(a.meeting, 'owner', a.name);
-  const eligibleOwners = owners.filter(permittedInstitution);
+  const eligibleOwners = owners.filter((a) => permittedInstitution(a) && responsibilityTask(a));
   for (const a of eligibleOwners) {
     if (
       eligibleOwners.some(
@@ -371,7 +372,7 @@ export function deliveryGrowth(
           norm(a.name) === norm(b.name) &&
           families.get(a.meeting) !== families.get(b.meeting) &&
           a.key !== b.key &&
-          compact(a.task) !== compact(b.task) &&
+          responsibilityTask(a) !== responsibilityTask(b) &&
           compact(a.quote) !== compact(b.quote),
       )
     ) {

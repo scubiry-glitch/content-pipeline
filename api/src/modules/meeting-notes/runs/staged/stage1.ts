@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import type { MeetingNotesDeps } from '../../types.js';
 import { safeJsonParse } from '../../axes/_shared.js';
-import { extractAnchorTurns, textSimilarity } from '../nodeIdentity.js';
+import { extractAnchorTurns, numberedWork, textSimilarity } from '../nodeIdentity.js';
 import { mandateSchema, separateOrders, takeMandates } from './stageMandates.js';
 import type { Stage0Result } from './stage0.js';
 import {
@@ -259,6 +259,20 @@ function overlaps(a: number[], b: number[]): boolean {
   return b.some((x) => s.has(x));
 }
 
+// Only an identifier present in the commitment, its quote and an original
+// anchored turn can prevent deduplication of two otherwise similar tasks.
+function distinctDeliveries(stage: Stage0Result, a: SkCommitment, b: SkCommitment) {
+  const grounded = (c: SkCommitment) => {
+    const item = numberedWork(c.text);
+    if (!item || !c.quote) return;
+    const quoted = numberedWork(c.quote);
+    if (quoted?.unit !== item.unit || quoted.id !== item.id) return;
+    if (c.anchorTurns.some((n) => stage.turns[n - 1]?.text.includes(c.quote!))) return item;
+  };
+  const x = grounded(a), y = grounded(b);
+  return x && y && x.unit === y.unit && x.id !== y.id;
+}
+
 export function mergeSkeletons(parts: Skeleton[], stage?: Stage0Result): MergedSkeleton {
   const out: MergedSkeleton = { ...emptySkeleton(), droppedRelations: 0 };
   // (segIdx, localId) → globalId
@@ -297,7 +311,9 @@ export function mergeSkeletons(parts: Skeleton[], stage?: Stage0Result): MergedS
         const hit = merged.find((m) => {
           const sim = textSimilarity(textOf(k.key, m), t);
           const threshold = overlaps(m.anchorTurns, n.anchorTurns) ? 0.3 : 0.85;
-          return sim >= threshold && (!stage || !separateOrders(stage, m, n));
+          if (sim < threshold) return false;
+          if (stage && k.key === 'commitments' && distinctDeliveries(stage, m, n)) return false;
+          return !stage || !separateOrders(stage, m, n);
         });
         if (hit) {
           hit.anchorTurns = Array.from(new Set([...hit.anchorTurns, ...n.anchorTurns])).sort((a, b) => a - b);

@@ -984,3 +984,38 @@ it('checks the original statement and the quote when no person can be resolved',
   action.statement = '授权联络';
   expect((await run()).first.gaps?.reading?.action.hit).toBe(0);
 });
+
+it('distinguishes a full action list from actual overflow and a verified institutional owner', async () => {
+  const { x, evidence, refs } = gapInput();
+  const runs = evidence.runs.map((r) => ({
+    ...r,
+    assigned: true,
+    groups: '2',
+    commitments: r.meeting === 'now' ? '13' : '12',
+  }));
+  const owner = {
+    workspace: 'w',
+    meeting: 'now',
+    at: '41',
+    key: 'k',
+    entity: 'e',
+    name: '青禾集团',
+    task: '制作展板',
+    quote: '青禾集团负责制作展板。',
+  };
+  const firstDelivery = new Map([['now', { clients: [], projects: [], owners: [owner] }]]);
+  const report = await feedbackFreeReport(x, async () => ({ refs, deny: new Set() }), {
+    ...evidence,
+    runs,
+    firstDelivery,
+  });
+  expect(report.first.gaps?.responsibility).toEqual({
+    assigned: 3,
+    merged: 3,
+    beyond: 1,
+    saved: 0,
+    owners: 1,
+    separate: 1,
+  });
+  expect(report.back.gaps?.responsibility.owners).toBe(0);
+});
