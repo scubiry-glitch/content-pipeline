@@ -67,7 +67,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
   const narrow = useIsMobile(860);
   const { page, loading, error, more, retry } = useStorylineIndex(context, query, selectedKey);
   const cards = page?.cards;
-  const aggregated=!!page?.workbench && page.angle?.kind==='business';
+  const aggregated=page?.angle?.kind==='bundle'||(!!page?.workbench && page.angle?.kind==='business');
   useEffect(() => {
     if (selectedKey && selectedKey === page?.first && page.resolvedKey && page.resolvedKey !== selectedKey) {
       const next = new URLSearchParams(params);
@@ -249,8 +249,8 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
           )}
           <StorylineReader key={card.key+(aggregated?page.snapshot:'')} card={card} context={context} onSelect={selectLine}
             angleNote={page.angle && <>
-              <AngleEvidence angle={page.angle} card={card} scopeId={context.scopeId}/>
-              {aggregated&&!context.source&&<AngleActions ctx={context} view={page.workbench!} angle={page.angle} refresh={retry}/>}
+              {page.angle.kind==='bundle'?<p className="kb-story-goal">组合视角 · 按来源动态更新，重复证据只计一次</p>:<AngleEvidence angle={page.angle} card={card} scopeId={context.scopeId}/>}
+              {page.workbench&&!context.source&&<AngleActions ctx={context} view={page.workbench!} angle={page.angle} refresh={retry}/>}
             </>} />
         </div>
       )}

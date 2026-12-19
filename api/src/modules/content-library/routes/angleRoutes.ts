@@ -1,3 +1,4 @@
+import { registerIndexPlans } from './indexPlans.js';
 import { registerAngleStoryActions } from './angleStoryActions.js';
 import { registerAngleReview } from './angleReview.js';
 import type { LLMAdapter } from '../types.js';
@@ -22,6 +23,7 @@ const query = z.object({ workspaceId: z.string().uuid(), scopeId: z.string().uui
 export function registerAngleRoutes(app: FastifyInstance, provider?: LLMAdapter) {
   registerAngleReview(app, provider);
   registerAngleStoryActions(app, provider);
+  registerIndexPlans(app, provider);
   app.get('/storylines/angles', (req, reply) =>
     inKnowledgeWorkspace(req, reply, async (db, ws) => {
       const actor = req.auth?.user?.id;
@@ -90,7 +92,7 @@ export function registerAngleRoutes(app: FastifyInstance, provider?: LLMAdapter)
       const current = await loadTabs(db, ws, scope, actor);
       if (current.revision !== revision) return reply.code(409).send({ message: '页签已变化，请刷新' });
       const p = await loadBaseProjection(db, ws, scope);
-      if (action.action !== 'close') {
+      if (action.action !== 'close' && !current.prefs.bundles?.[action.id]) {
         const { angles } = await angleModel(
           db,
           ws,

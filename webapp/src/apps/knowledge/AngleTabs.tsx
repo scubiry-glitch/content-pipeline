@@ -128,7 +128,15 @@ function useAngles(ctx: GraphContext, current: string, enabled = true, nav = fal
   return { ctx, data, busy, error, apply, retry: () => refresh((n) => n + 1) };
 }
 type Controls = ReturnType<typeof useAngles>;
-function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
+function Picker({
+  model,
+  scopeId,
+  onCombine,
+}: {
+  model: Controls;
+  scopeId?: string;
+  onCombine?: (id: string) => void;
+}) {
   const { data, apply, error, busy, retry } = model;
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState<AngleSort>('original');
@@ -183,6 +191,9 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
               )}
             </div>
             <footer>
+              {onCombine && a.kind === 'business' && (
+                <button onClick={() => onCombine(a.id)}>加入合并</button>
+              )}
               <Link className="kb-angle-read" to={href}>
                 试读
               </Link>
@@ -286,7 +297,15 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
     </div>
   );
 }
-export function GraphSuggestions({ ctx, open }: { ctx: GraphContext; open: boolean }) {
+export function GraphSuggestions({
+  ctx,
+  open,
+  onCombine,
+}: {
+  ctx: GraphContext;
+  open: boolean;
+  onCombine?: (id: string) => void;
+}) {
   const [expanded, expand] = useState(open);
   const model = useAngles(ctx, '', expanded);
   return (
@@ -297,7 +316,7 @@ export function GraphSuggestions({ ctx, open }: { ctx: GraphContext; open: boole
           ? '· ' + model.data.suggestions.length + (model.data.reviewed ? ' 条建议' : ' 个话题')
           : ' '}
       </summary>
-      {expanded && <Picker model={model} scopeId={ctx.scopeId} />}
+      {expanded && <Picker onCombine={onCombine} model={model} scopeId={ctx.scopeId} />}
     </details>
   );
 }

@@ -9,7 +9,7 @@ import { RespondentPicker, type AskRespondentData } from './RespondentPicker';
 import { respondentLabel, type AskMessage } from './useAskStream';
 
 export interface MeetingAskDrawerProps {
-  interview?: { tools:React.ReactNode; hint:string; onPreview:()=>void; canPreview:boolean;limit:boolean };
+  interview?: { tools:React.ReactNode; hint:string; onPreview:()=>void; canPreview:boolean;limit:boolean;previewLabel?:string };
   open: boolean;
   onClose: () => void;
   meetingId: string;
@@ -100,7 +100,7 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
           <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontWeight: 600, fontSize: 20 }}>{p.interview?'AI 访谈':'问'}</div>
           <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--ink-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.meetingTitle}</div>
           {!p.interview && hasAnswers && <button type="button" onClick={() => void save()} style={btn} title="整段对话存入知识库（模拟回答会标注）">存入知识库</button>}
-          {p.messages.length > 0 && <button type="button" onClick={() => { p.onClear(); setSaveState(null); }} style={btn}>清空</button>}
+          {p.messages.length > 0 && !p.interview?.previewLabel && <button type="button" onClick={() => { p.onClear(); setSaveState(null); }} style={btn}>清空</button>}
           <button type="button" onClick={p.onClose} aria-label="关闭" style={{ ...btn, padding: '4px 9px' }}>✕</button>
         </header>
 
@@ -170,7 +170,7 @@ export function MeetingAskDrawer(p: MeetingAskDrawerProps) {
             <span style={{ flex: 1, fontSize: 11, color: 'var(--ink-4)' }}>
               {p.respondents.length > 1 ? `将依次问 ${p.respondents.length} 位` : isMobile ? '' : '⌘/Ctrl + Enter 发送'}
             </span>
-            {p.interview && <button type="button" style={btn} disabled={!p.interview.canPreview||p.loading||!!input.trim()} onClick={p.interview.onPreview}>生成修改预览</button>}
+            {p.interview && <button type="button" style={btn} disabled={!p.interview.canPreview||p.loading||!!input.trim()} onClick={p.interview.onPreview}>{p.interview.previewLabel??'生成修改预览'}</button>}
             {p.loading
               ? <button type="button" onClick={p.onStop} style={btn}>停止</button>
               : <button type="button" onClick={send} disabled={p.interview?.limit || !input.trim() || p.respondents.length === 0} style={{

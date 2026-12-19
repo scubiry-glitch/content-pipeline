@@ -1,3 +1,4 @@
+import {bundleProjection,bundlePage} from '../views/bundle.js';
 import { angleStory,storyPage } from '../views/angleStory.js';
 import {loadBaseProjection} from '../views/projection.js';
 import { readFocus } from '../views/storylineFocus.js';
@@ -88,9 +89,10 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
         if(virtual){
           const actor=req.auth?.user?.id;
           if(!actor||req.auth?.via==='api-key')return;
-          const story=await angleStory(db,ws,scopeId??null,projection,ref.slice(6),actor,opts.llm);
-          if(!story)return;
-          projection=story.projection;
+          const bundle=await bundleProjection(db,ws,scopeId??null,projection,ref.slice(6),actor);
+          const result=bundle??(await angleStory(db,ws,scopeId??null,projection,ref.slice(6),actor,opts.llm))?.projection;
+          if(!result)return;
+          projection=result;
         }
         return read(projection, query, req, db, ws);
       });
@@ -113,6 +115,8 @@ export async function knowledgeViewRoutes(app: FastifyInstance, opts: { llm?: LL
       if(q.aggregate){
         const actor=req.auth?.user?.id;
         if(!actor||req.auth?.via==='api-key')return;
+        const composite=await bundlePage(db,ws,q.scopeId??null,p,id,actor,q);
+        if(composite)return composite;
         const page=await storyPage(db,ws,p,id,q,actor,['owner','admin'].includes(req.auth?.workspace?.role??''),opts.llm);
         if(page)return page;
       }

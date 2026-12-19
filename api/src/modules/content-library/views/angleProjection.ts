@@ -1,3 +1,4 @@
+import type { PlanSource, Subscription } from '../storylines/indexPlan.js';
 import type { KnowledgeLine, KnowledgeNode, KnowledgeProjection } from './projection.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { lineId } from '../storylines/identity.js';
@@ -6,7 +7,7 @@ import { readDecisions } from '../storylines/editorial.js';
 import type { StorylineQueryClient } from '../storylines/repository.js';
 import type { Angle } from '../storylines/angles.js';
 import { lastingAngles } from '../storylines/lastingAngles.js';
-import { refine, type AngleEdit } from '../storylines/angleFeedback.js';
+import { refine } from '../storylines/angleFeedback.js';
 import { trackEvidence } from './storylinePerspectives.js';
 
 export const virtualKey = (id: string) => 'angle:' + id;
@@ -75,11 +76,21 @@ function compose(
 }
 
 export function virtualProjection(ws: string, p: KnowledgeProjection, a: Angle): KnowledgeProjection {
-  const line = compose(ws, p, virtualKey(a.id), a.title, angleMembers(p, a));
+  return projectMembers(ws, p, a.id, a.title, angleMembers(p, a), a.question);
+}
+export function projectMembers(
+  ws: string,
+  p: KnowledgeProjection,
+  id: string,
+  title: string,
+  members: KnowledgeLine['members'],
+  question?: string,
+) {
+  const line = compose(ws, p, virtualKey(id), title, members);
   const keys = new Set(line.members.map(sourceKey));
   const nodes = p.nodes.filter((n) => keys.has(sourceKey(n))).map((n) => ({ ...n, lineKeys: [line.key] }));
   const routeGoals = new Map<string, string>();
-  if (a.question) routeGoals.set(line.key, a.question);
+  if (question) routeGoals.set(line.key, question);
   return { ...p, routeGoals, lines: [line], nodes, nodeByKey: new Map(nodes.map((n) => [sourceKey(n), n])) };
 }
 
@@ -94,7 +105,7 @@ export async function bindings(db: StorylineQueryClient, ws: string, scope: stri
     ORDER BY create_line DESC,target_key,angle_id`,
       [ws, scope],
     )
-  ).rows as { id: string; key: string; create: boolean; definition: AngleEdit }[];
+  ).rows as { id: string; key: string; create: boolean; definition: Subscription }[];
 }
 export async function withIndexedAngles(
   db: StorylineQueryClient,
@@ -102,27 +113,42 @@ export async function withIndexedAngles(
   scope: string | null,
   p: KnowledgeProjection,
   installed?: Awaited<ReturnType<typeof bindings>>,
+  cached?: Map<string, Angle>,
 ) {
   const links = installed ?? (await bindings(db, ws, scope));
   if (!links?.length) return p;
-  const { tracks } = await trackEvidence(db, ws, scope, p);
-  const angles = new Map(
-    lastingAngles(ws, scope, tracks, new Set(links.map((r) => r.id))).map((a) => [a.id, a]),
+  const requested = new Set(
+    links.flatMap((r) => (r.definition.sources ? sourceAngles(r.definition.sources) : [r.id])),
   );
+  const angles =
+    cached ??
+    (requested.size
+      ? new Map(
+          lastingAngles(ws, scope, (await trackEvidence(db, ws, scope, p)).tracks, requested).map((a) => [
+            a.id,
+            a,
+          ]),
+        )
+      : new Map<string, Angle>());
+  const roots = new Map(links.filter((l) => l.create).map((l) => [l.key, l.definition]));
   const lines = new Map(p.lines.map((l) => [l.key, l]));
   const routeGoals = new Map(p.routeGoals);
+  const routeGroups = new Map(p.routeGroups);
   const decisions = await readDecisions(db, ws, scope);
   const extras = new Map<string, Set<string>>();
   for (const entry of links) {
     const raw = angles.get(entry.id);
     const existing = lines.get(entry.key);
-    if (!raw || (!entry.create && (!existing || existing.status === 'archived'))) continue;
-    const a = refine(raw, entry.definition);
+    const root = roots.get(entry.key);
+    if ((!existing && !root) || existing?.status === 'archived') continue;
+    const a = entry.definition;
+    const incoming = a.sources ? gather(p, angles, a.sources) : raw ? angleMembers(p, refine(raw, a)) : [];
     const excluded = new Set(decisions.filter((d) => d.key === entry.key && !d.included).map(sourceKey));
-    const members = angleMembers(p, a).filter((m) => !excluded.has(sourceKey(m)));
+    const members = incoming.filter((m) => !excluded.has(sourceKey(m)));
     if (!members.length) continue;
-    const line = compose(ws, p, entry.key, a.title, members, existing);
-    if (entry.create && a.question) routeGoals.set(entry.key, a.question);
+    const line = compose(ws, p, entry.key, root?.title ?? a.title, members, existing);
+    if (root?.question) routeGoals.set(entry.key, root.question);
+    if (root?.group) routeGroups.set(entry.key, root.group);
     lines.set(entry.key, line);
     for (const m of members) {
       const k = sourceKey(m),
@@ -137,9 +163,38 @@ export async function withIndexedAngles(
   }));
   return {
     ...p,
+    routeGroups,
     routeGoals,
     lines: [...lines.values()],
     nodes,
     nodeByKey: new Map(nodes.map((n) => [sourceKey(n), n])),
   };
+}
+
+export function gather(p: KnowledgeProjection, angles: Map<string, Angle>, sources: PlanSource[]) {
+  const members = new Map<string, KnowledgeLine['members'][number]>();
+  for (const src of sources) {
+    const a = angles.get(src.key);
+    const raw =
+      src.kind === 'line'
+        ? p.lines.find((l) => l.key === src.key && l.status !== 'archived')?.members
+        : a
+          ? angleMembers(p, { ...a, matches: a.matches.filter((m) => !src.excluded?.includes(m.from!)) })
+          : undefined;
+    for (const m of raw ?? []) {
+      const k = sourceKey(m),
+        n = p.nodeByKey.get(k);
+      if (
+        !n ||
+        src.blocked?.includes(k) ||
+        src.filters?.some((group) => !group.some((t) => n.title.includes(t)))
+      )
+        continue;
+      members.set(k, { kind: m.kind, id: m.id, origins: [], memberIds: [] });
+    }
+  }
+  return [...members.values()];
+}
+export function sourceAngles(sources: PlanSource[]) {
+  return sources.flatMap((s) => (s.kind === 'angle' ? [s.key] : []));
 }

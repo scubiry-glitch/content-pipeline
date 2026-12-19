@@ -1,3 +1,4 @@
+import type { Bundle, Subscription } from './indexPlan.js';
 import type { AngleEdit } from './angleFeedback.js';
 import { z } from 'zod';
 import type { StorylineQueryClient } from './repository.js';
@@ -8,6 +9,7 @@ export const tabAction = z.discriminatedUnion('action', [
   z.object({ action: z.literal('ignore'), id: angleId, version: angleId }).strict(),
 ]);
 type Tabs = {
+  bundles?: Record<string, Bundle>;
   edits?: Record<string, AngleEdit>;
   pins: { id: string; name?: string }[];
   ignored: { id: string; version: string }[];
@@ -89,7 +91,7 @@ export async function subscribeIndex(
   id: string,
   key: string,
   create: boolean,
-  definition: AngleEdit,
+  definition: Subscription,
   actor: string,
 ) {
   await db.query(

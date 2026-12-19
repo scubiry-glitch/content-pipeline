@@ -1,3 +1,4 @@
+import {IndexPlanner} from './IndexPlanner';
 import { withKnowledgeReturn } from '../../shared/knowledgeReturn';
 // webapp/src/apps/knowledge/GraphTreePage.tsx
 // App 2 · 知识图谱树 + 生长诊断 + 人工操作（改主体 / 移领域 / 移线）（ADR-006 A3.3）
@@ -73,6 +74,7 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision(value => value + 1);
   const [action, setAction] = useState<ActionModal | null>(null);
+  const [seed,seedPlan]=useState<{id:string}>();
   const [saving, setSaving] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -187,7 +189,8 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
         </div>
       </div>
 
-      {graph&&<GraphSuggestions key={revision} ctx={graphCtx} open={params.has('angles')}/>}
+      {graph&&<GraphSuggestions onCombine={id=>seedPlan({id})} key={revision} ctx={graphCtx} open={params.has('angles')}/>}
+      <IndexPlanner ctx={graphCtx} seed={seed} refresh={()=>{viewCache?.invalidate('kb:');reload()}}/>
       <div className="kb-graph-tools">
         {tree&&<span>{tree.totalLines} 条线 · {tree.domains.reduce((n,d)=>n+d.subjects.reduce((v,s)=>v+s.lines.length,0),0)} 处挂载</span>}
         <input

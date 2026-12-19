@@ -205,7 +205,7 @@ export function lineSummary({ members, ...summary }: KnowledgeLine) {
 // Discovery always reads the base. Shared subscriptions are applied once, after visibility and ownership.
 export async function loadKnowledgeProjection(...args: Parameters<typeof loadBaseProjection>): Promise<KnowledgeProjection> {
   const p=await loadBaseProjection(...args);
-  if(!p.growth || !p.lines.length)return p;
+  if(!p.lines.length)return p;
   const {withIndexedAngles}=await import('./angleProjection.js');
   return withIndexedAngles(args[0],args[1],args[2],p);
 }

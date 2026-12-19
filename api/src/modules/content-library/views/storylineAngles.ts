@@ -1,3 +1,4 @@
+import { gather, sourceAngles } from './angleProjection.js';
 import { refine, type AngleEdit } from '../storylines/angleFeedback.js';
 import { scoreAngle } from '../storylines/angleScores.js';
 import { exchangeTarget } from '../../../config/meetingExchange.js';
@@ -103,16 +104,35 @@ export async function angleCatalog(
 ) {
   const { prefs, revision } = state;
   const keys = new Set(prefs.pins.map((x) => x.id));
-  const { angles, review, reviewed } = await angleModel(
+  const requested = new Set(keys);
+  if (current) requested.add(current);
+  for (const k of [...requested])
+    for (const id of sourceAngles(prefs.bundles?.[k]?.sources ?? [])) requested.add(id);
+  const { originals, angles, review, reviewed } = await angleModel(
     db,
     ws,
     scope,
     p,
-    current ? new Set([...keys, current]) : keys,
+    requested,
     provider,
     prefs.edits,
   );
   const byId = new Map(angles.map((a) => [a.id, a]));
+  for (const id of requested) {
+    const def = prefs.bundles?.[id];
+    if (!def) continue;
+    const members = gather(p, originals, def.sources);
+    if (members.length)
+      byId.set(id, {
+        id,
+        kind: 'business',
+        title: def.title,
+        version: id,
+        matches: [],
+        count: def.sources.length,
+        recommended: false,
+      });
+  }
   const pins = prefs.pins.map((pin) => {
     const a = byId.get(pin.id);
     return a

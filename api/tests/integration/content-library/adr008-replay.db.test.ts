@@ -27,6 +27,7 @@ vi.mock('../../../src/db/repos/withWorkspace.js', async (original) => ({
     table === 'assets' &&
     !!(await fixture.pool.query('SELECT 1 FROM assets WHERE id=$1 AND workspace_id=$2', [id, ws])).rowCount,
 }));
+const planWs = randomUUID();
 const angleStoryWs = randomUUID();
 const anglesWs = randomUUID(), lenses = randomUUID();
 const mixed = randomUUID();
@@ -55,7 +56,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
     const db = await fixture.pool.connect();
     try {
       await db.query('BEGIN');
-      if (!new Set<string>([angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
+      if (!new Set<string>([planWs, angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]).has(ws))
         throw Error('Unexpected workspace');
       await db.query(`SET LOCAL app.workspace_id='${ws}'`);
       const result = await fn(db);
@@ -70,7 +71,7 @@ vi.mock('../../../src/kernel/workspace/index.js', async (original) => ({
   },
 }));
 beforeAll(async () => {
-  fixture = await routingTestDatabase([angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
+  fixture = await routingTestDatabase([planWs, angleStoryWs, anglesWs, mapWs, lenses, mixed, focusWs, cold, warm, natural, conflict, pilot, shadow, independent, evolving, branching, semantic, business, reasoning]);
   await installReplaySchema(fixture.pool);
   await fixture.pool.query(`CREATE TABLE mn_runs(id uuid default gen_random_uuid(),workspace_id uuid,scope_id uuid,scope_kind text default 'meeting',trigger_meeting_id uuid,module text,state text,metadata jsonb,created_at timestamptz default now(),started_at timestamptz,finished_at timestamptz);
   ALTER TABLE mn_people ADD aliases text[], ADD metadata jsonb;
@@ -1696,6 +1697,182 @@ it('G13 · 试读只聚合命中事实，个人修改可预览，固定与共享
     expect(
       (await db.query('SELECT decision FROM kernel_egress_audit WHERE workspace_id=$1', [ws])).rows,
     ).toEqual(Array(3).fill({ decision: 'confirmed_allowed' }));
+  } finally {
+    ask.mockRestore();
+  }
+});
+
+it('G14 · 混合来源去重，先试读再确认，动态页签与共享目录分别生长，AI 仅建议', async () => {
+  selected = planWs;
+  const { db, ws, scope, ids } = await seedAngleStory();
+  await db.query(readFileSync('src/modules/content-library/migrations/049-angle-index.sql', 'utf8'));
+  const url = '/api/v1/knowledge/storylines/index-plans';
+  const read = async (actor = 'replay', role = 'owner') => {
+    const r = await app.inject({ url, headers: { 'x-test-actor': actor, 'x-test-role': role } });
+    expect(r.statusCode, r.body.slice(0, 150)).toBe(200);
+    return r.json().data;
+  };
+  const post = async (action: string, payload: any, role = 'owner') =>
+    app.inject({
+      method: 'POST',
+      url: url + '/' + action + '?workspaceId=' + ws,
+      headers: { 'x-test-role': role },
+      payload,
+    });
+  const listing = await read();
+  const { revision, items } = listing;
+  const angle = items.find((x: any) => x.kind === 'angle');
+  const lines = items.filter((x: any) => x.kind === 'line' && x.indexed);
+  expect(lines.length).toBeGreaterThanOrEqual(3);
+  expect(angle.sharedWith).toContainEqual({ id: lines[0].id, count: 1 });
+  const sources = [angle.id, lines[0].id];
+  const edit = { mode: 'pin', sources, title: '现场交付' };
+  const preview = async (operations: any[], rev = revision, role = 'owner') => {
+    const res = await post('preview', { revision: rev, operations }, role);
+    expect(res.statusCode, res.body.slice(0, 160)).toBe(200);
+    return res.json().data;
+  };
+  const trial = await preview([edit]);
+  expect(trial.rows[0]).toMatchObject({ total: 3, duplicates: 1, card: { memberCount: 3 } });
+  expect((await read()).revision).toBe(revision);
+  const detail = async (key: string, actor = 'replay', sc = '') =>
+    app.inject({
+      url: '/api/v1/knowledge/storylines/' + encodeURIComponent(key) + '/detail' + sc,
+      headers: { 'x-test-actor': actor },
+    });
+  const key = trial.rows[0].card.key;
+  expect((await detail(key)).json().data.members).toHaveLength(3);
+  expect((await detail(key, 'other')).statusCode).toBe(404);
+  expect((await detail(key, 'replay', '?scopeId=' + scope)).statusCode).toBe(404);
+  expect((await post('preview', { revision, operations: [{ ...edit, sources: [99999] }] })).statusCode).toBe(
+    400,
+  );
+  const cli = await import('../../../src/modules/meeting-notes/ask/askCli.js');
+  const ask = vi.spyOn(cli, 'runAskCli').mockImplementation(async (opts) => {
+    const response = JSON.stringify({
+      question: '是否要单列尾款？',
+      operations: [{ ...edit, mode: 'create', group: '设备交付', reason: '同一业务的交付决定' }],
+    });
+    opts.onLine(
+      JSON.stringify({
+        type: 'stream_event',
+        event: { type: 'content_block_delta', delta: { type: 'text_delta', text: response } },
+      }),
+    );
+    return { code: 0, stderr: '', spawnError: null };
+  });
+  try {
+    const body = { revision, selected: sources, feedback: '现场独立', previous: [] };
+    expect((await post('suggest', body)).statusCode).toBe(400);
+    expect(ask).not.toHaveBeenCalled();
+    const ai = await post('suggest', { ...body, confirmed: true });
+    expect(ai.statusCode, ai.body.slice(0, 180)).toBe(200);
+    const proposal = ai.json().data;
+    expect(proposal.rows[0].total).toBe(3);
+    expect(ask.mock.calls[0][0].stdin).toContain('现场独立');
+    const sent = JSON.parse(ask.mock.calls[0][0].stdin);
+    expect(sent.details.find((i: any) => i.id === angle.id).sharedWith).toHaveLength(3);
+    expect(sent.details.some((i: any) => i.key)).toBe(false);
+    const follow = await post('suggest', {
+      ...body,
+      feedback: '只跟踪设备',
+      previous: proposal.operations,
+      confirmed: true,
+    });
+    expect(follow.statusCode).toBe(200);
+    expect(ask.mock.calls[1][0].stdin).toContain('现场交付');
+    expect((await read()).revision).toBe(revision);
+    const apply = (p: any, role = 'owner') =>
+      post(
+        'apply',
+        { revision: p.revision, operations: p.operations, check: p.check, confirmed: true },
+        role,
+      );
+    expect((await apply(proposal, 'member')).statusCode).toBe(403);
+    expect((await apply({ ...proposal, check: 'a'.repeat(64) })).statusCode).toBe(409);
+    const plan = await preview([edit, ...proposal.operations]);
+    const applied = await apply(plan);
+    expect(applied.statusCode, applied.body.slice(0, 160)).toBe(200);
+    expect((await apply(plan)).statusCode).toBe(409);
+    const [pin, created] = applied.json().data.results;
+    const base = '/api/v1/knowledge/storylines/angles';
+    expect((await app.inject(base)).json().data.pins[0].title).toBe(edit.title);
+    const pinned = () => app.inject(base + '/' + pin.id + '?aggregate=1');
+    expect((await pinned()).json().data.items[0].memberCount).toBe(3);
+    expect((await detail(created.key, 'other')).json().data.members).toHaveLength(3);
+    const directory = (
+      await app.inject(
+        '/api/v1/knowledge/storylines/perspectives?lens=index&first=' + encodeURIComponent(created.key),
+      )
+    ).json().data;
+    expect(directory.items[0]).toMatchObject({ key: created.key, conceptGroup: '设备交付' });
+    const current = await read();
+    expect(current.items.find((i: any) => i.key === pin.id)?.count).toBe(3);
+    const splitOp = {
+      mode: 'split',
+      title: '尾款跟踪',
+      group: '业务分支',
+      sources: [current.items.find((i: any) => i.key === created.key).id],
+      terms: ['尾款'],
+    };
+    const split = await preview([splitOp], current.revision);
+    expect(split.rows[0]).toMatchObject({ total: 1, filtered: 2 });
+    expect(
+      (
+        await post('preview', {
+          revision: current.revision,
+          operations: [{ ...splitOp, terms: ['没有相关证据'] }],
+        })
+      ).statusCode,
+    ).toBe(400);
+    const inputs = current.items.filter((i: any) => i.kind === 'line' && i.key !== created.key);
+    const merge = await preview(
+      [{ mode: 'merge', sources: inputs.slice(1, 3).map((i: any) => i.id), target: inputs[0].id }],
+      current.revision,
+    );
+    expect(merge.rows[0].added).toBe(2);
+    expect((await apply(merge)).statusCode).toBe(200);
+    expect((await detail(inputs[0].key)).json().data.members).toHaveLength(3);
+    expect((await apply(split)).statusCode).toBe(409);
+    const afterMerge = await read();
+    const branch = await preview(
+      [{ ...splitOp, sources: [afterMerge.items.find((i: any) => i.key === created.key).id] }],
+      afterMerge.revision,
+    );
+    const splitResult = await apply(branch);
+    expect(splitResult.statusCode).toBe(200);
+    expect((await detail(splitResult.json().data.results[0].key)).json().data.members).toHaveLength(1);
+    const m = await meeting(
+      '蓝湖扩建',
+      '2026-11-14',
+      '蓝湖扩建设备验收标准涉及现场抽样补充约定',
+      false,
+      'decision',
+    );
+    await db.query('INSERT INTO mn_scope_members(workspace_id,scope_id,meeting_id) VALUES ($1,$2,$3)', [
+      ws,
+      scope,
+      m.id,
+    ]);
+    const agenda = randomUUID();
+    await db.query('INSERT INTO mn_agenda_items(workspace_id,meeting_id,id,title) VALUES ($1,$2,$3,$4)', [
+      ws,
+      m.id,
+      agenda,
+      '设备验收标准',
+    ]);
+    await db.query("INSERT INTO mn_agenda_members VALUES ($1,'decision',$2)", [agenda, m.question]);
+    expect((await pinned()).json().data.items[0].memberCount).toBe(4);
+    expect((await detail(created.key)).json().data.members).toHaveLength(4);
+    await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [ws, ids[0]]);
+    expect((await pinned()).json().data.items[0].memberCount).toBe(3);
+    expect((await detail(created.key)).json().data.members).toHaveLength(3);
+    const fresh = await read();
+    const id = fresh.items.find((i: any) => i.key === created.key).id;
+    const retire = await preview([{ mode: 'archive', sources: [id] }], fresh.revision);
+    expect((await apply(retire)).statusCode).toBe(200);
+    expect((await read()).items.find((i: any) => i.key === created.key).indexed).toBe(false);
+    expect((await detail(created.key)).json().data.members).toHaveLength(3);
   } finally {
     ask.mockRestore();
   }
