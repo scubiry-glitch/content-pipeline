@@ -1,3 +1,4 @@
+import { languageInduction } from './meeting-language-induction.js';
 import { compareClientReading } from './meeting-client-reading.js';
 import { agendaControl } from './meeting-agenda-control.js';
 import { prepareContinuity, type SubjectAnchor, spokenParties } from './meeting-spoken-parties.js';
@@ -70,6 +71,7 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
   );
   const locate = activityLocator(x.texts.get(doc.id)?.text ?? '');
   const entities = new Set<string>();
+  const work: { turn: number; object: string; quote: string }[] = [];
   const embedded: { object: string; quote: string }[] = [];
   const anchors: SubjectAnchor[] = [];
   const targets: { name: string; entity: string; quote: string }[] = [];
@@ -86,6 +88,7 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
     const quote = norm(f.quote);
     quotes.push(quote);
     const item = norm(f.object);
+    work.push({ turn: hit.turn, object: item, quote });
     if (quote.includes(norm(f.subject)) && quote.includes(norm(f.predicate)))
       embedded.push({ object: item, quote });
     if (item.length >= 2 && /\p{L}/u.test(item) && quote.includes(item) && item !== norm(f.subject)) {
@@ -167,6 +170,7 @@ function describe(doc: Doc, first: boolean, x: GapEvidence, speech: string) {
     speech,
     entities,
     subjects: parties,
+    work,
     anchors,
     embedded,
     targets,
@@ -277,6 +281,7 @@ function retrieve(
   return {
     rows,
     completion,
+    induction: languageInduction(workspace, rows, catalog, first, original, evidence.teams),
     reading: compareClientReading(workspace, docs, catalog, first, evidence, speech),
     agenda: agendaControl(workspace, rows, first, evidence),
     targets: projectTargets(workspace, rows, topics, first, evidence),
@@ -496,6 +501,7 @@ export function prepareGaps(
     sources: Parameters<typeof earlyChoice>[3] = [],
     frozen = covered,
   ) => {
+    const induction = (initial ? first : back).induction(frozen, refs, deny);
     const reading = (initial ? first : back).reading(frozen, refs, deny);
     const agenda = (initial ? first : back).agenda(frozen, refs, deny);
     const targets = (initial ? first : back).targets(frozen, refs, deny);
@@ -516,6 +522,6 @@ export function prepareGaps(
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
     const quantities = (initial ? first : back).quantities(covered, refs, deny);
     const opportunity = (initial ? opportunities?.first : opportunities?.back)?.(covered, refs);
-    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda, reading };
+    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda, reading, induction };
   };
 }
