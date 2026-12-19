@@ -12,7 +12,7 @@ function study() {
     workspace: 'w',
     id: String(i),
     name,
-    kind: 'project' as const,
+    kind: 'project' as 'project' | 'client',
     status: 'active',
     createdAt: '1',
   }));
@@ -160,3 +160,53 @@ it('separates the absence of teaching examples from a ranking failure after free
   catalog[0].createdAt = '7';
   expect(await first()).toMatchObject({ reference: 1, available: 0 });
 });
+
+function laterStudy() {
+  const x = study();
+  x.docs[5].when = '10';
+  x.runs[5].at = '11';
+  x.facts[5].createdAt = '10';
+  x.catalog[0].createdAt = '15';
+  return x;
+}
+it('audits a later name separately from the original prediction and keeps vetoes visible', async () => {
+  const { replay, refs, catalog } = laterStudy();
+  const r = await replay();
+  expect(r.first.gaps?.laterNaming.project).toMatchObject({
+    createdLater: { reference: 1, named: 1, available: 1, both: 1, raw: 1, work: 1, corroborated: 1 },
+    consensus: { hit: 1 },
+    repeated: { hit: 1 },
+  });
+  expect(r.first.gaps?.induction.project.agree.hit).toBe(0);
+  expect(r.back.earliest.covered).toBe(5);
+  expect((await replay(['q:0'])).back.gaps?.laterNaming.project.consensus.veto).toBe(1);
+  // A client name leaves the project target intact and masks just the work.
+  const masked = laterStudy();
+  masked.catalog.push({ ...catalog[1], id: '2', name: '舞台灯光', kind: 'client' });
+  const stats = async () => (await masked.replay()).first.gaps?.laterNaming.project.createdLater;
+  expect(await stats()).toMatchObject({ both: 1, raw: 1, work: 0 });
+  masked.facts.length = 0;
+  expect(await stats()).toMatchObject({ available: 1, both: 0, raw: 0, work: 0 });
+  catalog[0].createdAt = '01';
+  refs[0].scopeId = '1';
+  const other = (await replay()).back.gaps?.laterNaming.project;
+  expect(other?.existing).toMatchObject({ reference: 1, available: 1, work: 0 });
+  expect(other?.consensus.different).toBe(1);
+  refs.length = 0;
+  expect((await replay()).back.gaps?.laterNaming.project.consensus.unknown).toBe(1);
+});
+it.each(['tie', 'not yet listed', 'other family copy', 'same turn', 'competing name'] as const)(
+  'rejects unsupported forward corroboration from %s',
+  async (why) => {
+    const { replay, docs, runs, texts, catalog } = laterStudy();
+    if (why === 'tie') runs[5].at = '3';
+    if (why === 'not yet listed') catalog[0].createdAt = '3';
+    if (why === 'other family copy') docs[0].family = docs[1].family = 'q';
+    if (why === 'same turn') texts.get('q')!.text = '本次讨论\n\n青禾剧社核对舞台灯光。\n\n舞台灯光';
+    if (why === 'competing name') texts.get('b')!.text = texts.get('b')!.text.replace('白鹭', '青松');
+    const p = (await replay()).back.gaps?.laterNaming.project;
+    expect(p?.consensus.hit).toBe(0);
+    if (why === 'not yet listed') expect(p?.createdLater).toMatchObject({ named: 1, available: 0 });
+    if (why === 'competing name') expect(p?.conflicts).toBe(1);
+  },
+);

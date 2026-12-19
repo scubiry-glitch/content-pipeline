@@ -527,7 +527,8 @@ export function prepareGaps(
     frozen = covered,
   ) => {
     const responsibility = (initial ? first : back).responsibility;
-    const induction = (initial ? first : back).induction(frozen, refs, deny);
+    const induction = (initial ? first : back).induction.score(frozen, refs, deny);
+    const laterNaming = first.induction.laterNaming!(frozen, refs, deny);
     const reading = (initial ? first : back).reading(frozen, refs, deny);
     const agenda = (initial ? first : back).agenda(frozen, refs, deny);
     const targets = (initial ? first : back).targets(frozen, refs, deny);
@@ -548,6 +549,6 @@ export function prepareGaps(
     const transfer = (initial ? first : back).transfer(covered, refs, deny);
     const quantities = (initial ? first : back).quantities(covered, refs, deny);
     const opportunity = (initial ? opportunities?.first : opportunities?.back)?.(covered, refs);
-    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda, reading, induction, responsibility };
+    return { ...result, completion, voices, transfer, quantities, opportunity, choice, continuity, targets, agenda, reading, induction, laterNaming, responsibility };
   };
 }

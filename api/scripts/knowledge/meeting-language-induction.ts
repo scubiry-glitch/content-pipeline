@@ -178,7 +178,7 @@ export function languageInduction(
     }
     return { meeting: q.id, project: fit('project'), client: fit('client') };
   });
-  return (frozen: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => {
+  const score = (frozen: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => {
     const pool = () => ({
       reference: 0,
       available: 0,
@@ -229,4 +229,112 @@ export function languageInduction(
     }
     return out;
   };
+  return { score, laterNaming: first ? prepareLaterNaming(samples, entries) : undefined };
+}
+
+// Retrospective only. Reuse the first-run evidence for BOTH blank cohorts.
+// Do not let today's directory, a later reanalysis or a reference become
+// a signal in the arrival classifier.
+function prepareLaterNaming(
+  samples: (Example & { stage: Terms; other: Terms; positive: Terms })[],
+  entries: (Input['catalog'][number] & { key: string })[],
+) {
+  const names = entries.map((e) => e.key).filter((n) => n.length >= 2);
+  const masked = new Map<string, boolean>();
+  const keep = (word: string) => {
+    if (!masked.has(word))
+      masked.set(
+        word,
+        names.some((n) => n.includes(word) || word.includes(n)),
+      );
+    return !masked.get(word);
+  };
+  const features = samples.map((q) => ({
+    ...q,
+    work: [...q.stage],
+    context: [...q.other].filter((w) => !q.stage.has(w) && keep(w)),
+  }));
+  const reach = () => ({ reference: 0, named: 0, available: 0, both: 0, raw: 0, work: 0, corroborated: 0 });
+  function prepare(kind: Kind) {
+    const menu = entries.filter((e) => e.kind === kind);
+    const directory = new Map(menu.map((e) => [e.id, e]));
+    const sources = features.flatMap((s) => {
+      const marked = menu.filter((e) => s.positive.has(e.id));
+      if (marked.length !== 1 || marked[0].status !== 'active') return [];
+      return [{ s, entry: marked[0] }];
+    });
+    const queries = features
+      .filter((q) => !menu.some((e) => e.key && q.speech.includes(e.key)))
+      .map((q) => {
+        const named = new Set<string>(),
+          available = new Set<string>(),
+          both = new Set<string>(),
+          raw = new Set<string>(),
+          work = new Set<string>();
+        const linked = new Map<string, number>();
+        for (const { s, entry } of sources) {
+          if (s.when <= q.at) continue;
+          const id = entry.id;
+          named.add(id);
+          if (!entry.createdAt || entry.createdAt >= s.when) continue;
+          available.add(id);
+          if (!q.stage.size || !s.stage.size) continue;
+          both.add(id);
+          const shared = q.work.filter((t) => s.stage.has(t));
+          if (!shared.length) continue;
+          raw.add(id);
+          if (!shared.some(keep)) continue;
+          work.add(id);
+          if (!q.context.some((t) => s.other.has(t) && !s.stage.has(t))) continue;
+          linked.set(id, (linked.get(id) ?? 0) + 1);
+        }
+        const choice = linked.size === 1 ? [...linked][0] : undefined;
+        return { id: q.id, when: q.when, at: q.at, named, available, both, raw, work, linked, choice };
+      });
+    return (frozen: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => {
+      const out = {
+        blank: 0,
+        conflicts: 0,
+        existing: reach(),
+        createdLater: reach(),
+        uncertain: reach(),
+        consensus: grade(),
+        repeated: grade(),
+      };
+      for (const q of queries) {
+        if (frozen.has(q.id)) continue;
+        out.blank++;
+        const truth = new Set(
+          refs.filter((r) => r.meetingId === q.id && r.kind === kind).map((r) => r.scopeId),
+        );
+        for (const id of truth) {
+          const at = directory.get(id)?.createdAt;
+          const r = at && at < q.when ? out.existing : at && at > q.at ? out.createdLater : out.uncertain;
+          r.reference++;
+          for (const key of ['named', 'available', 'both', 'raw', 'work'] as const)
+            if (q[key].has(id)) r[key]++;
+          if (q.linked.has(id)) r.corroborated++;
+        }
+        if (q.linked.size > 1) out.conflicts++;
+        if (!q.choice) continue;
+        const [id, count] = q.choice;
+        const key = deny.has(q.id + ':' + id)
+          ? 'veto'
+          : !truth.size
+            ? 'unknown'
+            : truth.has(id)
+              ? 'hit'
+              : 'different';
+        out.consensus[key]++;
+        if (count > 1) out.repeated[key]++;
+      }
+      return out;
+    };
+  }
+  const project = prepare('project'),
+    client = prepare('client');
+  return (frozen: ReadonlyMap<string, unknown>, refs: Input['refs'], deny: Input['deny']) => ({
+    project: project(frozen, refs, deny),
+    client: client(frozen, refs, deny),
+  });
 }
