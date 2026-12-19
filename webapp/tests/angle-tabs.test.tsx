@@ -172,11 +172,9 @@ it('长期视角只展示命中事实，旧决定折叠为线索，模型只在�
       packet: [{ topic: '设备验收', facts: [{ id: 1, text: '设备验收材料', meeting: 1, line: 1 }] }],
     },
   };
-  mock
-    .mockReset()
-    .mockImplementation(async (_path, method) => ({
-      data: method === 'POST' ? { status: 'generated' } : catalog,
-    }));
+  mock.mockReset().mockImplementation(async (_path, method) => ({
+    data: method === 'POST' ? { status: 'generated' } : catalog,
+  }));
   let tree!: ReturnType<typeof create>;
   await act(async () => {
     tree = create(
@@ -216,11 +214,9 @@ it('试读展示具体证据和逐字稿入口，历史与线索不占跨会候�
     question: '尾款如何验收？',
   };
   const item = { ...rec.examples[0], text: '交付设备并验收' };
-  mock
-    .mockReset()
-    .mockResolvedValue({
-      data: { suggestions: [], groups: [], clues: [rec], history: [focus], pins: [], revision: 1 },
-    });
+  mock.mockReset().mockResolvedValue({
+    data: { suggestions: [], groups: [], clues: [rec], history: [focus], pins: [], revision: 1 },
+  });
   let tree!: ReturnType<typeof create>;
   await act(async () => {
     tree = create(
@@ -236,5 +232,55 @@ it('试读展示具体证据和逐字稿入口，历史与线索不占跨会候�
   expect(text).toContain('交付设备并验收');
   expect(text).toContain('尾款如何验收？');
   expect(tree.root.findAllByType('a').filter((a) => a.props.href.includes('turn=3'))).toHaveLength(1);
+  act(() => tree.unmount());
+});
+
+it('发现视角可按加速和反直觉独立排序，缺少依据排最后且切换排序不写偏好', async () => {
+  const build = (title: string, contrast: number | null, acceleration: number | null) => ({
+    ...rec,
+    id: title,
+    kind: 'business',
+    title,
+    scores: {
+      contrast,
+      acceleration,
+      total: 50,
+      persistence: 60,
+      evidence: 80,
+      previous: 1,
+      current: 2,
+      through: '2026-01-28',
+    },
+  });
+  mock
+    .mockReset()
+    .mockResolvedValue({
+      data: {
+        suggestions: [build('未知', null, null), build('提速', 25, 20), build('逆转', 65, -10)],
+        groups: [],
+        pins: [],
+        revision: 1,
+      },
+    });
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <MemoryRouter>
+        <GraphSuggestions open ctx={{ workspaceId: 'w' }} />
+      </MemoryRouter>,
+    );
+  });
+  const order = () => tree.root.findAllByType('article').map((n) => n.findAllByType('a')[0].children[0]);
+  const select = async (value: string) =>
+    act(async () => {
+      tree.root.findByProps({ 'aria-label': '视角排序' }).props.onChange({ target: { value } });
+    });
+  await select('contrast');
+  expect(order()).toEqual(['逆转', '提速', '未知']);
+  await select('acceleration');
+  expect(order()).toEqual(['提速', '逆转', '未知']);
+  await select('original');
+  expect(order()).toEqual(['未知', '提速', '逆转']);
+  expect(mock).toHaveBeenCalledTimes(1);
   act(() => tree.unmount());
 });

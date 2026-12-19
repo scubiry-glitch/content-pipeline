@@ -142,6 +142,7 @@ export function lastingAngles(
       const angle: Angle = {
         id,
         kind: 'business',
+        asOf: latest,
         title,
         count,
         meetings,

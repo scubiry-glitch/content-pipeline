@@ -1,3 +1,4 @@
+import { scoreAngle } from '../storylines/angleScores.js';
 import { exchangeTarget } from '../../../config/meetingExchange.js';
 import { prepareReview, applyReview } from '../storylines/angleReview.js';
 import { lastingAngles } from '../storylines/lastingAngles.js';
@@ -46,6 +47,8 @@ export async function angleModel(
   ];
   const angles = buildAngles(ws, scope, tracks, edges, families, groups, requested);
   const business = lastingAngles(ws, scope, tracks, requested);
+  const scored = (business: Angle[]) =>
+    business.map((a) => ({ ...a, scores: scoreAngle(a, edges, a.asOf ?? 0) }));
   const review = prepareReview(ws, scope, business);
   const cached = review && (await readContentModelJobOutput(db, review.input, provider));
   if (review && cached !== undefined) {
@@ -55,14 +58,14 @@ export async function angleModel(
       const rest = business
         .filter((a) => !chosen.has(a.id))
         .map((a) => ({ ...a, setAside: a.recommended, recommended: false }));
-      return { angles: [...selected, ...rest, ...angles], cards, review, reviewed: true };
+      return { angles: [...scored([...selected, ...rest]), ...angles], cards, review, reviewed: true };
     } catch {
       // A malformed or outdated review cannot hide current evidence.
     }
   }
-  return { angles: [...business, ...angles], cards, review, reviewed: false };
+  return { angles: [...scored(business), ...angles], cards, review, reviewed: false };
 }
-function summary({ matches, ...a }: Angle) {
+function summary({ matches, asOf, contrastPair, ...a }: Angle & { scores?: ReturnType<typeof scoreAngle> }) {
   const seen = new Set<string>();
   const examples = matches.filter((m) => !seen.has(m.key) && seen.add(m.key)).slice(0, 2);
   if (a.kind === 'business' && examples[0]) {

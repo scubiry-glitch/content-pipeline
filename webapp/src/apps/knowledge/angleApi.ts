@@ -2,7 +2,27 @@ import type { GraphContext } from './graphApi';
 import { knowledgeRequest } from './knowledgeApi';
 export type Citation = { meetingId: string; turn: number };
 export type AngleMatch = { text?: string; key: string; label: string; citation?: Citation; at?: string };
+export type AngleScores = {
+  total: number;
+  evidence: number;
+  persistence: number;
+  contrast: number | null;
+  acceleration: number | null;
+  through?: string;
+  previous: number;
+  current: number;
+  sessions: number;
+  weeks: number;
+  quotes: number;
+  lines: number;
+  reason?: string;
+  basis?: Citation;
+  prior?: Citation;
+  expectation?: string;
+  result?: string;
+};
 export type Angle = {
+  scores?: AngleScores;
   id: string;
   title: string;
   count: number;

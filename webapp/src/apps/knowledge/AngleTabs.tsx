@@ -1,3 +1,4 @@
+import { AngleScores, ScoreOrder, sortAngles, type AngleSort } from './AngleScores';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ReviewAngles } from './ReviewAngles';
@@ -27,6 +28,7 @@ export function AngleEvidence({ angle, card }: { angle: Angle; card: Card }) {
           {angle.kind === 'business' ? (
             <>
               <span>{angle.question ? '模型建议关注 · ' + angle.question : '当前证据未经模型复核。'}</span>
+              <AngleScores angle={angle} />
               <div className="kb-angle-label">{card.label} · 仅展示本线命中事实</div>
               <ol className="kb-angle-facts">
                 {card.angleMatches.map((m, i) => (
@@ -129,6 +131,7 @@ type Controls = ReturnType<typeof useAngles>;
 function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
   const { data, apply, error, busy, retry } = model;
   const [query, setQuery] = useState('');
+  const [order, setOrder] = useState<AngleSort>('original');
   const navigate = useNavigate();
   if (error)
     return (
@@ -149,7 +152,10 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
             : '跨会候选 · 同一项目的多场会议反复涉及，尚未经过模型复核'}
         </small>
       )}
-      {data.suggestions.map((a) => (
+      {[...data.suggestions, ...(data.history ?? []), ...(data.setAside ?? [])].some((a) => a.scores) && (
+        <ScoreOrder value={order} change={setOrder} />
+      )}
+      {sortAngles(data.suggestions, order).map((a) => (
         <article key={a.id}>
           <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
           <div>
@@ -165,6 +171,7 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
             )}{' '}
             {a.anchor && <Original at={a.anchor}>原决定</Original>}
           </div>
+          <AngleScores angle={a} order={order} />
           {a.examples.map((m) => (
             <div key={m.key}>
               {m.text ?? m.label} {m.citation && <Original at={m.citation}>原话</Original>}
@@ -190,9 +197,10 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
       {!!data.setAside?.length && (
         <details>
           <summary>本次复核未入选 · {data.setAside.length}</summary>
-          {data.setAside.map((a) => (
+          {sortAngles(data.setAside, order).map((a) => (
             <article key={a.id}>
               <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
+              <AngleScores angle={a} order={order} />
             </article>
           ))}
         </details>
@@ -204,12 +212,13 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
         <details>
           <summary>历史议题 · {data.history.length}</summary>
           <p>距本范围最近一条有效项目事实已超过 30 天，仍可试读或固定。</p>
-          {data.history.map((a) => (
+          {sortAngles(data.history, order).map((a) => (
             <article key={a.id}>
               <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
               <div>
                 {a.meetings} 场独立会议 · {a.count} 条线 · {a.examples[0]?.at?.slice(0, 10)}
               </div>
+              <AngleScores angle={a} order={order} />
             </article>
           ))}
         </details>

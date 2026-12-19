@@ -27,6 +27,8 @@ export type Angle = {
   id: string;
   kind: Kind | 'subject' | 'topic' | 'business';
   meetings?: number;
+  asOf?: number;
+  contrastPair?: { prior: Citation; later: Citation; expectation: string; result: string };
   historical?: boolean;
   setAside?: boolean;
   question?: string;

@@ -1477,6 +1477,9 @@ it('G12 · 项目下独立跨会议题，模型预览校验、缓存、固定与
     const first = await catalog();
     expect(first.suggestions).toMatchObject([{ meetings: 3, count: 3 }]);
     const id = first.suggestions[0].id;
+    expect(first.suggestions[0].scores).toMatchObject({
+      sessions: 3, lines: 3, quotes: 3, evidence: 66, current: 3, previous: 0, acceleration: null,
+    });
     expect((await app.inject(base + '/' + id)).json().data.total).toBe(3);
     expect((await app.inject(base + '/' + id + '?scopeId=' + scope)).statusCode).toBe(404);
     const review = (revision: string, confirmed = true) =>
@@ -1500,7 +1503,9 @@ it('G12 · 项目下独立跨会议题，模型预览校验、缓存、固定与
     const approved = await review(first.review.revision);
     expect(approved.statusCode, approved.body).toBe(200);
     expect(approved.json().data.status).toBe('generated');
-    expect((await catalog()).suggestions[0]).toMatchObject({ id, title: '设备验收进展' });
+    expect((await catalog()).suggestions[0]).toMatchObject({
+      id, title: '设备验收进展', scores: first.suggestions[0].scores,
+    });
     expect(
       (await db.query('SELECT decision FROM kernel_egress_audit WHERE workspace_id=$1', [ws])).rows,
     ).toEqual([{ decision: 'confirmed_allowed' }]);
@@ -1515,6 +1520,8 @@ it('G12 · 项目下独立跨会议题，模型预览校验、缓存、固定与
     await db.query('UPDATE assets SET is_hidden=true WHERE workspace_id=$1 AND id=$2', [ws, ids[0]]);
     const reduced = await catalog();
     expect(reduced.pins).toMatchObject([{ id, count: 2 }]);
+    const reducedPage = (await app.inject(base + '/' + id)).json().data;
+    expect(reducedPage.angle.scores).toMatchObject({ sessions: 2, lines: 2, quotes: 2, evidence: 44 });
     expect(JSON.stringify(reduced)).not.toContain('设备验收进展');
     expect((await review(first.review.revision)).statusCode).toBe(409);
     expect(ask).toHaveBeenCalledOnce();

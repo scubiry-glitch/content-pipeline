@@ -200,3 +200,59 @@
   color: var(--kb-ink);
   font-weight: 600;
 }
+.kb-score-order {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.kb-score-order select {
+  color: var(--kb-ink);
+  border: 1px solid var(--kb-line);
+  background: var(--kb-surface);
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.kb-angle-score {
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: 12px;
+  margin: 6px 0;
+}
+.kb-angle-score > summary {
+  display: flex;
+  gap: 3px 13px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.kb-angle-score > summary::-webkit-details-marker {
+  display: none;
+}
+.kb-angle-score summary span {
+  font-weight: 400;
+  color: var(--kb-ink-2);
+}
+.kb-angle-score summary [data-active='true'],
+.kb-angle-score summary strong,
+.kb-angle-score summary span:last-child {
+  color: var(--kb-accent-dark);
+  font-weight: 600;
+}
+.kb-angle-score summary span:last-child::after {
+  content: ' ⌄';
+}
+.kb-angle-score[open] summary span:last-child::after {
+  content: ' ⌃';
+}
+.kb-angle-score > div {
+  padding: 3px 12px;
+  margin: 6px 0;
+  border-left: 2px solid var(--kb-line);
+}
+.kb-angle-score p {
+  line-height: 1.65;
+  margin: 4px 0;
+}
