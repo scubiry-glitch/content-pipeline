@@ -1,3 +1,4 @@
+import { ownerIds, uniqueOwners } from './subjectRouting.js';
 import { createHash } from 'node:crypto';
 import { topicKey } from './engine.js';
 import type { RoutingCandidate } from './ruleRouting.js';
@@ -114,12 +115,12 @@ export function deriveIssueLines(
   const fixedKeys = new Set(anchors.filter((l) => l.fixed).map((l) => l.key));
   const occupied = new Set(anchors.flatMap((l) => l.members.map((m) => sourceKey(m.node))));
   const match = issueMatcher(catalog);
-  const subjects = new Map(catalog.subjects.map((s) => [s.name, s.id]));
+  const subjects = uniqueOwners(catalog.subjects);
   const review: ReviewRef[] = [];
   const lines: AggregateLine[] = [];
   for (const node of nodes) {
     if (occupied.has(sourceKey(node))) continue;
-    const owners = unique(node.subjects.flatMap((s) => subjects.get(s) ?? []));
+    const owners = unique(ownerIds(node, subjects));
     const issues = owners.length && !node.projectConflict ? match(node).filter(issue => !blocked?.(node, issue.id)) : [];
     let selected = false;
     for (const owner of owners)

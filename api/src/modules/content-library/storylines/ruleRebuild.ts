@@ -42,7 +42,8 @@ async function rebuildTransaction(db: PoolClient, workspaceId: string, scopeId: 
     'SELECT subject_id,input_hash FROM content_storyline_subject_hashes WHERE workspace_id=$1 AND scope_id IS NOT DISTINCT FROM $2::uuid',
     [workspaceId, scopeId]);
   const previous = new Map(stored.rows.map(row => [row.subject_id, full ? '' : row.input_hash]));
-  const { rules, candidates, gate } = await loadRoutingInputs(db, workspaceId, scopeId);
+  const inputs = await loadRoutingInputs(db, workspaceId, scopeId);
+  const { rules, candidates, gate } = inputs;
   const { changed, skipped } = planSubjectRoutes(rules, candidates, previous);
   const totals = { changedSubjects: changed.length, skippedSubjects: skipped.length, linesWritten: 0, membersWritten: 0, hashesWritten: 0 };
   for (const subject of changed) {
@@ -55,7 +56,7 @@ async function rebuildTransaction(db: PoolClient, workspaceId: string, scopeId: 
     [workspaceId, scopeId, subject.subjectId, subject.hash]);
     totals.hashesWritten += hash.rowCount ?? 0;
   }
-  const prepared = await prepareAggregation(db, workspaceId, scopeId, { rules, candidates }, []);
+  const prepared = await prepareAggregation(db, workspaceId, scopeId, { rules, candidates, profiles: inputs.profiles, subjectOrigins: inputs.subjectOrigins }, []);
   const aggregation = await writeAggregationEvidence(db, workspaceId, scopeId, prepared);
   return { ...totals, aggregation, gate: { enabled: gate.enabled, kept: gate.kept, excluded: gate.excluded.length } };
 }

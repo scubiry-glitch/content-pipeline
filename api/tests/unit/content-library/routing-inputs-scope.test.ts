@@ -14,7 +14,7 @@ function fakeDb(questions: unknown[], aliases: Array<{ alias: string; name: stri
   return {
     query: async (sql: string) => {
       if (sql.includes('FROM content_dashboard_config')) return { rows: [configRow] };
-      if (sql.includes('kernel_registry_aliases')) return { rows: aliases };
+      if (sql.includes('kernel_registry_aliases')) return { rows: [{id:'s1',name:'保租房',alias:'保租房'},...aliases.map(a=>({...a,id:a.name==='保租房'?'s1':'s2'}))] };
       if (sql.includes('FROM workspaces')) return { rows: [{ enabled: false }] };
       if (sql.includes('FROM v_question_ledger')) return { rows: questions };
       throw new Error('unexpected query: ' + sql);

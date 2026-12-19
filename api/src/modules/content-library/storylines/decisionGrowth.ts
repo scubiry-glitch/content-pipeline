@@ -1,3 +1,4 @@
+import { ownerIds } from './subjectRouting.js';
 import { createHash } from 'node:crypto';
 import { sourceKey, type AggregateLine, type Evidence } from './aggregation.js';
 
@@ -68,7 +69,7 @@ export function attachDecisionPaths(
       line.members.push({ node, origins: [line.key] });
       assigned.add(sourceKey(node));
     }
-    const ids = nodes.flatMap((n) => n.subjects.flatMap((s) => subjects.get(s) ?? []));
+    const ids = nodes.flatMap((n) => ownerIds(n, subjects));
     line.subjects = [...new Set([...line.subjects, ...ids])].sort();
   }
 }

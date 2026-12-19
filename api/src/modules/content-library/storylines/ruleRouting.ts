@@ -1,3 +1,5 @@
+import type { Recognition } from '../../../kernel/registry/identity.js';
+import { subjectPath, type Binding } from './subjectRouting.js';
 import { phraseMatch } from './continuation.js';
 import { createHash } from 'node:crypto';
 import type { MemberSourceKind, TopicLineageInput } from './engine.js';
@@ -15,6 +17,8 @@ interface CandidateBase {
   agendaId?: string;
   id: string;
   subjects: string[];
+  identity?: Recognition;
+  routeHints?: string[];
   title: string;
   goal?: string;
   summary?: string;
@@ -44,6 +48,8 @@ export interface ConfirmedRoute {
   /** 看板二级目录（如「消费贷」「O1 房+人」）：故事线索引按它分组；不参与路由与指纹 */
   conceptGroup?: string;
   subjectsAny: string[];
+  bindings?: Binding[];
+  subjectName?: string;
   matchAny: string[];
   excludeAny?: string[];
   backbone?: boolean;
@@ -69,12 +75,14 @@ const sorted = (values: string[] = []) => [...new Set(values)].sort(cmp);
 function routeRecord(route: ConfirmedRoute) {
   return [route.id, route.subjectId, route.topicId, route.label, route.priority, sorted(route.subjectsAny),
     sorted(route.matchAny), sorted(route.excludeAny), !!route.backbone, sorted(route.backboneMatchAny), route.signal,
+    ...(route.bindings ? ['identity-v2', sorted(route.bindings.map(b => JSON.stringify(b)))] : []),
     ...(route.continuous ? ['continuous-v1', sorted(route.aliases)] : [])];
 }
 
 function nodeRecord(node: RoutingCandidate) {
   // A signal's subtype belongs to its identity for the rebuild fingerprint; existing records keep their shape.
   return [node.kind, node.id, sorted(node.subjects), node.title, node.goal ?? '', node.summary ?? '', node.at,
+    ...(node.identity ? [node.identity.refs.map(r => [r.origin,r.id]), sorted(node.routeHints)] : []),
     ...(node.kind === 'meeting_signal' ? [node.signalType] : [])];
 }
 
@@ -96,15 +104,6 @@ export function planSubjectRoutes(
   routes: ConfirmedRoute[], candidates: RoutingCandidate[], previous: ReadonlyMap<string, string> = new Map(),
 ): { changed: SubjectRoutes[]; skipped: string[] } {
   const active = routes.filter(r => !r.reserved).sort((a, b) => b.priority - a.priority || cmp(a.id, b.id));
-  const routeByName = new Map<string, ConfirmedRoute[]>();
-  for (const route of active) {
-    for (const name of sorted(route.subjectsAny)) {
-      const list = routeByName.get(name) ?? [];
-      list.push(route);
-      routeByName.set(name, list);
-    }
-  }
-
   const unique = new Map<string, RoutingCandidate>();
   for (const candidate of candidates) {
     if (candidate.projectConflict) continue;
@@ -117,8 +116,8 @@ export function planSubjectRoutes(
   }
   const nodes = [...unique.values()].sort((a, b) => cmp(a.kind, b.kind) || cmp(a.id, b.id));
   const inputs = nodes.map(node => {
-    const eligible = new Set(node.subjects.flatMap(subject => routeByName.get(subject) ?? []));
-    return { node, routes: active.filter(r => eligible.has(r)), owners: new Set([...eligible].map(r => r.subjectId)) };
+    const eligible = active.filter(r => r.bindings ? subjectPath(r,node) : r.subjectsAny.some(s => node.subjects.includes(s)));
+    return { node, routes: eligible, owners: new Set(eligible.map(r => r.subjectId)) };
   });
 
   const checks = new Map<ConfirmedRoute, (text: string) => boolean>();
@@ -181,12 +180,20 @@ export function planSubjectRoutes(
 
 export const routeKey = (id: string) => 'route:' + createHash('sha256').update(id).digest('hex');
 
+function routeEvidence(route: ConfirmedRoute, node: RoutingCandidate) {
+  const path = subjectPath(route,node);
+  if (!path) return {};
+  const text = [node.title,node.goal,node.summary].join('\n');
+  const match = route.backbone ? 'backbone' : patternTest(route.matchAny)(text) ? 'pattern' : 'topic';
+  return { routing: {version:2, ...path, match} };
+}
+
 /** The existing story writer owns merge order, manual names and pinned members. Store references only. */
 export function routeLineInput({ route, nodes }: RoutedLine): TopicLineageInput {
   const extraMembers = nodes.map(node => ({
     sourceKind: node.kind, sourceId: node.id, role: node.kind === 'meeting_question' ? 'question' : 'evidence',
     at: node.at && Number.isFinite(Date.parse(node.at)) ? new Date(node.at).toISOString() : null,
-    event: { routeId: route.id, signal: route.signal, sourceKind: node.kind, sourceId: node.id,
+    event: { routeId: route.id, ...routeEvidence(route,node), signal: route.signal, sourceKind: node.kind, sourceId: node.id,
       // 信号成员在事件里留标题快照：因果证据视图只读成员表，不经候选。
       ...(node.kind === 'meeting_signal' ? { signalType: node.signalType, title: node.title } : {}) },
     pinned: false, decisionId: null,

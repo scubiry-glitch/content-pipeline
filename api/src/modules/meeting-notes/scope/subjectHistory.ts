@@ -1,3 +1,4 @@
+import { sourceProjection } from '../../../kernel/registry/identity.js';
 import type { SuggestDb } from './suggestRepository.js';
 import { effectiveDecisions, latestNotes, ledgerSql, orgsSql } from './followFacts.js';
 import { visibleAsset } from './visibility.js';
@@ -80,7 +81,8 @@ export async function history(db: SuggestDb, ws: string, id: string, kind: keyof
             : 'confirmed',
       roles: kind === 'person' ? roles.map((label: string) => ({ label, state: 'inferred' })) : [],
     }));
-  return { ...subject, kind, asOf, events };
+  const project = await sourceProjection(db, ws);
+  return { ...subject, identity:project(kind,id,subject.name,subject.aliases ?? []), kind, asOf, events };
 }
 
 export async function subjectDirectory(
@@ -97,5 +99,9 @@ export async function subjectDirectory(
  SELECT count(*)::int AS total, ARRAY(SELECT to_jsonb(m) FROM matches m ORDER BY name,id LIMIT $3 OFFSET $4) AS items FROM matches`,
     [ws, q, limit, offset],
   );
-  return { ...result.rows[0], kind, limit, offset };
+  const {total,items} = result.rows[0];
+  const project = await sourceProjection(db, ws);
+  return { total, items: items.map((item:{id:string;name:string;aliases:string[]}) => ({
+    ...item, identity:project(kind,item.id,item.name,item.aliases),
+  })), kind, limit, offset };
 }

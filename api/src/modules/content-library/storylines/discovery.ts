@@ -1,3 +1,4 @@
+import { boundaryNames, ownerIds } from './subjectRouting.js';
 import { attachDecisionPaths } from './decisionGrowth.js';
 import { agendaContexts, contextObject } from './agendaContext.js';
 import { createHash } from 'node:crypto';
@@ -140,7 +141,7 @@ function extendLines(
     )
       continue;
     if (!phraseCache.has(node)) phraseCache.set(node, phrases(node));
-    const boundary = node.project || [...node.subjects].sort().join('|');
+    const boundary = node.project || [...boundaryNames(node,subjects)].sort().join('|');
     const alias = aliases.get(node)?.label;
     for (let label of [
       ...phraseCache.get(node)!,
@@ -179,7 +180,8 @@ function extendLines(
   for (const { label, members } of project ? [] : bins.values()) {
     for (const node of members.values()) {
       if (node.subjects.length < 2 || label.length < 4) continue;
-      const targets = node.subjects.filter((subject) => {
+      const keys = boundaryNames(node, subjects);
+      const targets = keys.filter((subject) => {
         const anchor = bins.get(JSON.stringify([subject, label]));
         return (
           anchor &&
@@ -188,7 +190,7 @@ function extendLines(
           )
         );
       });
-      if (targets.length !== 1 || node.subjects.some((s) => s !== targets[0] && node.title.includes(s)))
+      if (targets.length !== 1 || keys.some((key,i) => key !== targets[0] && node.title.includes(node.identity?.refs[i].name ?? node.subjects[i])))
         continue;
       additions.push([bins.get(JSON.stringify([targets[0], label]))!, node]);
     }
@@ -230,7 +232,7 @@ function extendLines(
     });
     if (!items.length) continue;
     const key = 'auto:' + createHash('sha256').update(k).digest('hex');
-    const ids = [...new Set(items.flatMap((n) => n.subjects.flatMap((s) => subjects.get(s) ?? [])))].sort();
+    const ids = [...new Set(items.flatMap((n) => ownerIds(n, subjects)))].sort();
     const line = existing.get(key);
     if (line) {
       line.members.push(...items.map((node) => ({ node, origins: [key] })));
@@ -267,7 +269,7 @@ function attachReferences(
     const line = lines[0];
     line.members.push({ node, origins: [line.key] });
     line.subjects = [
-      ...new Set([...line.subjects, ...node.subjects.flatMap((s) => subjects.get(s) ?? [])]),
+      ...new Set([...line.subjects, ...ownerIds(node, subjects)]),
     ].sort();
     assigned.add(sourceKey(node));
   }

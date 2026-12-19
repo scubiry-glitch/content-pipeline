@@ -137,7 +137,13 @@ function pickHealth(existing: StorylineState, incoming: TopicLineageInput): Heal
 
 export function mergeStoryline(existing: StorylineState | null, incoming: TopicLineageInput): StorylineState {
   const incomingMembers = unionMembers(chainToMembers(incoming.chain), incoming.extraMembers ?? []);
-  const members = unionMembers(existing?.members ?? [], incomingMembers);
+  // The first routing decision belongs to the original event. A replay cannot reconstruct it.
+  const originals = new Map(existing?.members.filter(m => m.event.routeId).map(m => [memberKey(m),m]));
+  const members = unionMembers(existing?.members ?? [], incomingMembers.map(m => {
+    const prior = originals.get(memberKey(m));
+    return prior && m.event.routing && m.event.routeId === prior.event.routeId
+      ? { ...m, event: prior.event } : m;
+  }));
   const meetings = new Set(members.filter((m) => m.sourceKind === 'meeting').map((m) => m.sourceId));
   const births = members.filter((m) => m.sourceKind === 'meeting' && m.role === 'birth');
   const rawLabel = String(incoming.topic ?? '').trim().slice(0, 200);

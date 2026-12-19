@@ -1,3 +1,4 @@
+import { resolvedRegistry, subjectKey as norm } from '../../../kernel/registry/identity.js';
 import { visibleExtractionNames, visibleFields } from './visibility.js';
 import { storylineEvidence } from './storylineEvidence.js';
 import { createHash } from 'node:crypto';
@@ -13,7 +14,6 @@ export type MeetingClue = {
   names: Name[];
 };
 type Registered = { id: string; name: string; aliases: string[]; state: string };
-const norm = (v: string) => v.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const valid = (v: string) =>
   v.length >= 2 &&
   v.length <= 80 &&
@@ -146,7 +146,9 @@ export function developSubjects(ws: string, meetings: MeetingClue[], registered:
   const evidence = new Map(sources.map((m) => [m.id, mentions(m.text, owners)]));
   const profiles = [];
   for (const [key, name] of names) {
-    const existing = registered.find((r) => norm(r.name) === key);
+    const matches = registered.filter((r) => norm(r.name) === key);
+    if (new Set(matches.map(r => r.id)).size > 1) continue;
+    const existing = matches[0];
     if (existing && existing.state !== 'confirmed') continue;
     const labels = [...aliases.get(key)!].filter((a) => owners.get(norm(a))?.size === 1);
     const history = sources.flatMap((m) => {
@@ -212,9 +214,15 @@ export async function readGrowthInputs(
         : [],
     }));
   const registry = await db.query(
-    `SELECT e.id,e.name,e.state,
-  ARRAY(SELECT a.alias FROM kernel_registry_aliases a WHERE a.workspace_id=$1 AND a.entry_id=e.id ORDER BY a.alias) AS aliases
-  FROM kernel_registry_entries e WHERE e.workspace_id=$1 AND e.kind='entity' AND e.role='subject' ORDER BY e.id`,
+    resolvedRegistry + `
+    SELECT e.id,e.name,e.state, ARRAY(
+      SELECT old.name FROM resolved r JOIN kernel_registry_entries old ON old.workspace_id=$1 AND old.id=r.origin
+        WHERE r.id=e.id AND old.id<>e.id
+      UNION SELECT a.alias FROM resolved r JOIN kernel_registry_aliases a ON a.entry_id=r.origin
+        WHERE r.id=e.id AND a.workspace_id=$1 ORDER BY 1
+    ) AS aliases
+    FROM kernel_registry_entries e WHERE e.workspace_id=$1 AND e.kind='entity' AND e.role='subject'
+      AND e.state<>'merged' ORDER BY e.id`,
     [ws],
   );
   // 同一工作区的可见证据决定身份。范围只限制返回的历史，避免首次定义简称的会议在另一项目时改名。

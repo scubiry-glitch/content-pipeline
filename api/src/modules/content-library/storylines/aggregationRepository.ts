@@ -1,3 +1,4 @@
+import { ownerIds, uniqueOwners } from './subjectRouting.js';
 import { extendAnchors } from './extendAnchors.js';
 import { discoverLines } from './discovery.js';
 import { arrivalPositions, growthDelta, readGrowthState } from './growthJournal.js';
@@ -74,6 +75,7 @@ async function readStored(db: StorylineQueryClient, ws: string, scope: string | 
 
 type Inputs = Pick<Awaited<ReturnType<typeof loadRoutingInputs>>, 'rules' | 'candidates'> & {
   growth?: boolean;
+  subjectOrigins?: ReadonlyMap<string,string>;
   profiles?: { id: string; name: string }[];
 };
 function routeAnchor(line: RoutedLine): AggregateLine {
@@ -98,7 +100,7 @@ export async function prepareAggregation(
 ) {
   const catalog = await loadCatalog(db, ws);
   for (const {id, name} of inputs.profiles ?? []) {
-    if (!catalog.subjects.some(s => s.id === id || s.name === name)) catalog.subjects.push({id, name});
+    if (!catalog.subjects.some(s => s.id === id)) catalog.subjects.push({id, name});
   }
   const rows = await readStored(db, ws, scope);
   const stored = new Map(rows.map((row) => [row.topic_key, row]));
@@ -124,7 +126,7 @@ export async function prepareAggregation(
   ];
   const base: AggregateLine[] = [];
   const previousEvidence = new Set<string>();
-  const currentSubjects = new Map(catalog.subjects.map((s) => [s.name, s.id]));
+  const currentSubjects = uniqueOwners(catalog.subjects);
   const issues = new Map(
     catalog.issues.flatMap((issue) => (issue.origins ?? [issue.id]).map((origin) => [origin, issue] as const)),
   );
@@ -149,12 +151,12 @@ export async function prepareAggregation(
     if (!members.length) continue;
     const subjects = [
       ...new Set(
-        row.members.flatMap((m) => (m.subject ? [m.subject] : m.route ? (routeSubjects.get(m.route) ?? []) : [])),
+        row.members.flatMap((m) => (m.subject ? [inputs.subjectOrigins?.get(m.subject) ?? m.subject] : m.route ? (routeSubjects.get(m.route) ?? []) : [])),
       ),
     ].sort();
     if (!subjects.length) {
       for (const subject of new Set(
-        members.flatMap((m) => m.node.subjects.flatMap((s) => currentSubjects.get(s) ?? [])),
+        members.flatMap((m) => ownerIds(m.node, currentSubjects)),
       ))
         subjects.push(subject);
       subjects.sort();

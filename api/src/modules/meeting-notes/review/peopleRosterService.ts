@@ -1,7 +1,9 @@
+import { sourceProjection, type SourceProjection } from '../../../kernel/registry/identity.js';
 // 人物花名册：列 mn_people（session 用户限当前工作区 + is_shared 共享库；api-key 全局视图），供花名册页。只读。
 type Db = { query(sql: string, params?: any[]): Promise<{ rows: any[] }> };
 
 export interface PeopleRosterRow {
+  identity?: SourceProjection;
   id: string;
   canonicalName: string;
   aliases: string[];
@@ -72,7 +74,12 @@ export async function listPeopleRoster(
     db.query(`SELECT count(*)::int AS total FROM mn_people WHERE ${buildWhere('$1', countKindP, includeJunk, countWsP)}`, countParams),
   ]);
 
+  // Shared rows keep their existing visibility but cannot borrow the selected workspace's identities.
+  const project = workspaceId && listRes.rows.some(r => r.workspace_id === workspaceId)
+    ? await sourceProjection(db,workspaceId) : undefined;
   const items = (listRes.rows ?? []).map((r: any) => ({
+    ...(project && r.workspace_id === workspaceId && (r.person_kind ?? 'person') === 'person' && !includeJunk
+      ? {identity:project('person',r.id,r.canonical_name,r.aliases ?? [])} : {}),
     id: String(r.id),
     canonicalName: String(r.canonical_name),
     aliases: Array.isArray(r.aliases) ? r.aliases : [],

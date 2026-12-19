@@ -2,7 +2,8 @@ import type { StorylineQueryClient } from './repository.js';
 import type { RoutingCandidate } from './ruleRouting.js';
 import { SIGNAL_SOURCE, type SignalType } from './signals.js';
 
-type Resolve = (explicit: string[], text: string) => string[];
+type Resolve = (explicit:string[], text:string, project?:string) =>
+  Pick<RoutingCandidate, 'subjects' | 'identity' | 'routeHints'>;
 
 // 旧库各表的节点字段不齐。列名固定，不能将数据库返回的标识符拼入 SQL。
 export function nodeVisibility(columns: readonly string[] = []) {
@@ -81,7 +82,7 @@ export async function loadSignalCandidates(
       kind: 'meeting_signal', signalType, id: row.id,
       ...(row.meeting_id ? {meetingId:row.meeting_id, ...(row.project_conflict ? {projectConflict:true} : {}), project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}), title, summary, at: row.at, pinned: row.pinned === true,
       scopeIds: strings(row.scope_ids),
-      subjects: resolve([], [title, summary, typeof row.meeting === 'string' ? row.meeting : '', ...strings(row.scopes)].join('\n')),
+      ...resolve([], [title, summary, typeof row.meeting === 'string' ? row.meeting : '', ...strings(row.scopes)].join('\n'), row.project_conflict ? undefined : row.project),
     });
   }
   return out;

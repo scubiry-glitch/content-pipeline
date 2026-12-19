@@ -53,6 +53,12 @@ export function contextualAliases(nodes: Evidence[]) {
   const eligible = nodes.filter(
     (n) => !n.projectConflict && n.meetingId && n.project === nodes[0].project && !negative.test(n.title),
   );
+  function sharesSubject(a: Evidence,b: Evidence,c: Evidence) {
+    if (a.identity || b.identity || c.identity)
+      return a.identity?.refs.some(r => r.name !== b.projectName && [b,c].every(node =>
+        node.identity?.refs.some(x => x.origin === r.origin && x.id === r.id)));
+    return a.subjects.some(s => s !== b.projectName && b.subjects.includes(s) && c.subjects.includes(s));
+  }
   for (const rule of contextualTerms) {
     const direct = eligible.filter((n) => n.title.includes(rule.canonical) && !n.decision);
     if (!direct.length) continue;
@@ -64,9 +70,7 @@ export function contextualAliases(nodes: Evidence[]) {
       const anchors = direct.filter(
         (x) =>
           x.meetingId !== n.meetingId &&
-          x.subjects.some(
-            (s) => s !== n.projectName && n.subjects.includes(s) && witnesses.some((w) => w.subjects.includes(s)),
-          ),
+          witnesses.some(w => sharesSubject(x,n,w)),
       );
       if (anchors.length) aliases.set(n, { label: rule.canonical, anchors });
     }

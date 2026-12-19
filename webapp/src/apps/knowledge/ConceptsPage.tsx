@@ -1,3 +1,4 @@
+import { describeRouteTerms, type RouteTerms } from './routeTerms';
 import { useState } from 'react';
 import { WorkspaceBoard, boardUrl, useBoard, useChanges, type BoardContext } from './OperationsControls';
 import { knowledgeRequest } from './knowledgeApi';
@@ -17,6 +18,7 @@ type Rule = {
   label: string;
   priority: number;
   subjectsAny: string[];
+  bindings?: RouteTerms['bindings'];
   matchAny: string[];
   excludeAny?: string[];
   goal?: string;
@@ -215,7 +217,7 @@ function Concepts(ctx: BoardContext) {
                   <li key={r.id}>
                     <details>
                       <summary>
-                        {r.label} · {r.subjectsAny.join('、')}
+                        {r.label} · {describeRouteTerms(r)}
                       </summary>
                       <p>
                         优先级 {r.priority} · 匹配 {(r.matchAny ?? []).join('、') || '无'}

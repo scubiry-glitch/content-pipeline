@@ -1,3 +1,4 @@
+import { ownerIds, uniqueOwners } from '../storylines/subjectRouting.js';
 import type { AggregateLine, Catalog, Evidence, Issue } from '../storylines/aggregation.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import type { StorylineQueryClient as Db } from '../storylines/repository.js';
@@ -23,7 +24,7 @@ export async function scopedQuestionLines(
   ) {
     const issues = new Map<string, Issue>();
     for (const issue of catalog.issues) for (const id of issue.origins ?? [issue.id]) issues.set(id, issue);
-    const subjects = new Map(catalog.subjects.map((s) => [s.name, s.id]));
+    const subjects = uniqueOwners(catalog.subjects);
     const { rows } = await db.query(
       'SELECT question_id,topic_id,state FROM content_question_topics WHERE workspace_id=$1 AND scope_id=$2 ORDER BY question_id,topic_id',
       [ws, scope],
@@ -53,7 +54,7 @@ export async function scopedQuestionLines(
         const member = { node, origins: [key], memberIds: [] as string[] };
         line.members.push(member);
         line.subjects = [
-          ...new Set([...line.subjects, ...node.subjects.flatMap((s) => subjects.get(s) ?? [])]),
+          ...new Set([...line.subjects, ...ownerIds(node, subjects)]),
         ].sort();
         assigned.set(node.id, [...(assigned.get(node.id) ?? []), member]);
       }

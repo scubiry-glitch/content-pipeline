@@ -32,7 +32,7 @@ const decisionRow = {
   id: 'd1', t1: '通过保租房定价方案', t2: '按南京口径执行', meeting: '保租房周会', at: '2026-02-01T00:00:00.000Z',
   pinned: true, scope_ids: ['s2', 's1'], scopes: ['南京城市更新', '保租房'],
 };
-const aliases = [{ alias: '保租房', name: '保租房' }];
+const aliases = [{ id:'s1', alias: '保租房', name: '保租房' }];
 
 describe('开关：contentLibraryQuality.storylineSignals', () => {
   it('未设置 = 不加载；true = 全部六类；对象 = 只开值为 true 的已知类型', () => {
@@ -84,7 +84,10 @@ describe('写入路径：信号候选加载', () => {
     expect(candidates).toEqual([{
       kind: 'meeting_signal', signalType: 'decision', id: 'd1',
       title: '通过保租房定价方案', summary: '按南京口径执行', at: '2026-02-01T00:00:00.000Z', pinned: true,
-      subjects: ['保租房'], scopeIds: ['s2', 's1'],
+      subjects: ['保租房'], scopeIds: ['s2', 's1'], routeHints:[],
+      identity:{conflicts:0,refs:[{id:'s1',name:'保租房',workspaceId:'ws',kind:'subject',
+        origin:'registry',resolution:'confirmed',evidenceRefs:['registry:s1']}]},
+
     }]);
   });
 

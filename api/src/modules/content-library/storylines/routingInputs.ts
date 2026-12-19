@@ -4,9 +4,10 @@ import { planSubjectRoutes, type ConfirmedRoute, type RoutingCandidate } from '.
 import { loadSignalCandidates, nodeVisibility } from './signalCandidates.js';
 import { SIGNAL_SOURCE, signalTypesEnabled, type SignalType } from './signals.js';
 
-const normalize = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+import { registeredSubjects, resolvedRegistry, subjectIndex, subjectKey as normalize, type SubjectEntry } from '../../../kernel/registry/identity.js';
+import { bindSubjects, candidateResolver } from './subjectRouting.js';
 
-/** Explicit subjects merge with title matches. Ambiguous aliases stay unresolved for the review queue. */
+// Read compatibility only. No registration or alias writes, including in rollback mode.
 export function routingSubjects(names: string[], aliases: Array<[string, string]>) {
   const dictionary = new Map<string, Set<string>>();
   for (const [alias, canonical] of [...names.map(name => [name, name]), ...aliases]) {
@@ -27,41 +28,41 @@ export function routingSubjects(names: string[], aliases: Array<[string, string]
   };
 }
 
-// The imported configuration keeps its original UUIDs. Resolve both ends of later registry merges in the same workspace.
-const resolvedEntries = `WITH RECURSIVE resolved(origin, id, state, name, kind, merged_into) AS (
-  SELECT id, id, state, name, kind, merged_into FROM kernel_registry_entries WHERE workspace_id=$1 AND (kind='topic' OR (kind='entity' AND role='subject'))
-  UNION ALL
-  SELECT r.origin, e.id, e.state, e.name, e.kind, e.merged_into FROM resolved r
-    JOIN kernel_registry_entries e ON e.workspace_id=$1 AND e.id=r.merged_into AND e.kind=r.kind WHERE r.state='merged'
-)`;
+function legacyResolver(rules: ConfirmedRoute[], entries: SubjectEntry[], profiles: {name:string;aliases:string[]}[]) {
+  const registered = routingSubjects(
+    rules.flatMap(rule => rule.subjectsAny),
+    entries.flatMap(e => [e.name,...e.aliases].map(a => [a,e.name] as [string,string])),
+  );
+  const inferred = routingSubjects(profiles.map(p => p.name),
+    profiles.flatMap(p => p.aliases.map(a => [a,p.name] as [string,string])));
+  return (names:string[], text:string) => ({
+    subjects:[...new Set([...registered(names,text), ...inferred(names,text)])].sort(),
+  });
+}
 
 export async function loadRoutingRules(db: StorylineQueryClient, workspaceId: string) {
-  const config = await db.query(resolvedEntries + `
+  const config = await db.query(resolvedRegistry + `
     SELECT c.external_id, c.data, topic.id AS topic_id, topic.name AS label, s.id AS subject_id, s.name AS subject
     FROM content_dashboard_config c
     JOIN resolved topic ON topic.origin=c.entry_id AND topic.kind='topic' AND topic.state='confirmed'
     JOIN resolved s ON s.origin=c.subject_id AND s.kind='entity' AND s.state='confirmed'
     WHERE c.workspace_id=$1 AND c.kind='route' ORDER BY c.external_id`, [workspaceId]);
-  const aliasRows = await db.query(resolvedEntries + `
-    SELECT a.alias, r.name FROM kernel_registry_aliases a JOIN resolved r ON r.origin=a.entry_id
-    WHERE a.workspace_id=$1 AND r.kind='entity' AND r.state='confirmed'
-    UNION SELECT old.name, r.name FROM resolved r JOIN kernel_registry_entries old ON old.id=r.origin AND old.workspace_id=$1
-    WHERE r.kind='entity' AND r.state='confirmed'`, [workspaceId]);
-  const aliases: Array<[string, string]> = aliasRows.rows.map(r => [r.alias, r.name]);
-  const normalizeRegistered = routingSubjects([], aliases);
+  const {entries, subjectOrigins} = await registeredSubjects(db,workspaceId);
+  const index = subjectIndex(workspaceId,entries);
+  const byId = new Map(entries.map(e => [e.id,e.name]));
   const rules: ConfirmedRoute[] = config.rows.map(r => {
     const raw: string[] = r.data.subjectsAny ?? [];
-    const names = raw.length ? raw : [r.subject];
+    const bindings = bindSubjects(index, r.subject_id, raw.length ? raw : [r.subject]);
+    const names = bindings.map(b => 'subjectId' in b ? byId.get(b.subjectId) ?? b.term : b.term);
     return {
       id: r.external_id, subjectId: r.subject_id, topicId: r.topic_id, label: r.label, priority: r.data.priority, goal: r.data.goal, dimension: r.data.dimension,
       conceptGroup: typeof r.data.conceptGroup === 'string' ? r.data.conceptGroup : undefined,
-      subjectsAny: [...new Set(names.map(name => normalizeRegistered([name], '')[0] ?? name))].sort(),
+      subjectName: r.subject, subjectsAny: [...new Set(names)].sort(), bindings,
       matchAny: r.data.matchAny, excludeAny: r.data.excludeAny, backbone: r.data.isBackbone,
       backboneMatchAny: r.data.backboneMatchAny, reserved: r.data.isReserved, signal: r.data.signal,
     };
   });
-  const resolve = routingSubjects(rules.flatMap(rule => rule.subjectsAny), aliases);
-  return { rules, resolve };
+  return { rules, entries, subjectOrigins };
 }
 
 type SourceKind = RoutingCandidate['kind'];
@@ -75,8 +76,9 @@ export async function loadRoutingInputs(
   db: StorylineQueryClient, workspaceId: string, scopeId: string | null, kinds: readonly SourceKind[] = ['document', 'meeting_question', 'discussion', 'meeting_signal'],
   discussionId?: string, options: RoutingInputOptions = {},
 ) {
-  const { rules, resolve: registered } = await loadRoutingRules(db, workspaceId);
+  const { rules: configuredRules, entries, subjectOrigins } = await loadRoutingRules(db, workspaceId);
   const policy = await db.query(`SELECT settings->'contentLibraryQuality'->'dropLowSignal' AS enabled,
+      settings->'contentLibraryQuality'->>'storylineSubjectMode'='legacy' AS legacy_subjects,
       to_regclass('cl_storyline_growth_events') IS NOT NULL AS installed,
       coalesce(settings,'{}'::jsonb) ? 'storylineAutomation' AS has_policy,
       coalesce(settings->'contentLibraryQuality','{}'::jsonb) ? 'storylineSignals' AS has_signals,
@@ -95,6 +97,8 @@ export async function loadRoutingInputs(
          AND attname IN ('id','workspace_id','name','kind')) AS has_scopes
     FROM workspaces WHERE id=$1`, [workspaceId]);
   const settings = policy.rows[0];
+  const legacy = settings?.legacy_subjects === true;
+  const rules: ConfirmedRoute[] = legacy ? configuredRules.map(({bindings, ...rule}) => rule) : configuredRules;
   // Missing settings inherit only storyline growth. Scope automation stays independently opt-in.
   const defaults = settings?.installed === true && settings.has_policy === false &&
     settings.automation == null && (!settings.has_signals || signalTypesEnabled(settings.signals).length > 0);
@@ -115,8 +119,13 @@ export async function loadRoutingInputs(
     && kinds.some(k => k === 'meeting_question' || k === 'meeting_signal')
     ? await (await import('../../meeting-notes/index.js')).readStorylineContext(db, workspaceId, scopeId, options.meetingIds) : undefined;
   const profiles = automation?.subjects === true ? context?.profiles ?? [] : [];
-  const inferred = routingSubjects(profiles.map(p => p.name), profiles.flatMap(p => p.aliases.map(a => [a, p.name] as [string,string])));
-  const resolve = (names: string[], text: string) => [...new Set([...registered(names,text), ...inferred(names,text)])].sort();
+  const resolve = legacy ? legacyResolver(rules,entries,profiles) : candidateResolver(workspaceId, [
+    ...entries,
+    // A newly inferred nickname on a known profile has not been approved as a registry alias.
+    ...profiles.filter(p => p.origin === 'inferred').map(p => ({
+      workspaceId, id:p.id, name:p.name, aliases:p.aliases, origin:'inferred' as const,
+    })),
+  ], rules);
   const enabled = policy.rows[0]?.enabled === true;
   // 显式关闭和子类型白名单优先。隐式生长只在未配置时启用全部信号。
   const configured = options.signalTypes ?? signalTypesEnabled((config?.paused || outsidePilot) && config.initializedSignals ? false : settings?.signals ?? (defaults || !!automation?.pilotScopeId));
@@ -142,7 +151,7 @@ export async function loadRoutingInputs(
       const summary = typeof context.what === 'string' ? context.what : '';
       const who = typeof context.who === 'string' ? context.who : '';
       candidates.push({ kind: 'document', id: row.id, title: row.title, goal, summary, at: row.at,
-        facets: row.facets, score5: typeof row.score === 'number' ? row.score : undefined, signalTier: row.signal_tier ?? undefined, pinned: row.pinned, subjects: resolve(row.subjects, row.title + '\n' + who) });
+        facets: row.facets, score5: typeof row.score === 'number' ? row.score : undefined, signalTier: row.signal_tier ?? undefined, pinned: row.pinned, ...resolve(row.subjects, row.title + '\n' + who) });
     }
   }
   if (kinds.includes('meeting_question')) {
@@ -168,8 +177,9 @@ export async function loadRoutingInputs(
     for (const row of questions.rows) {
       const scopes = Array.isArray(row.scopes) ? row.scopes.filter((s: unknown) => typeof s === 'string') : [];
       candidates.push({ kind: 'meeting_question', id: row.id, title: row.title, at: row.at,
-        ...(automation?.growth === true ? {meetingId:row.meeting_id, ...(row.project_conflict ? {projectConflict:true} : {}), project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}),
-        subjects: resolve([], [row.title, row.meeting, ...scopes].join('\n')) });
+        ...(row.project_conflict ? {projectConflict:true} : {}),
+        ...(automation?.growth === true ? {meetingId:row.meeting_id, project:row.project ?? undefined, projectName:row.project_name ?? undefined} : {}),
+        ...resolve([], [row.title, row.meeting, ...scopes].join('\n'), row.project_conflict ? undefined : row.project) });
     }
   }
   if (kinds.includes('discussion')) {
@@ -200,7 +210,7 @@ export async function loadRoutingInputs(
       // A queued re-split re-evaluates source text against confirmed names and aliases.
       const explicit = !row.resplit && Array.isArray(data.subjects) ? data.subjects.filter((s: unknown) => typeof s === 'string') : [];
       candidates.push({ kind: 'discussion', id: row.id, title: row.title, summary, score5,
-        signalTier: row.signal_tier ?? undefined, pinned: row.pinned, at: typeof data.date === 'string' ? data.date : null, subjects: resolve(explicit, [row.title, summary].join('\n')) });
+        signalTier: row.signal_tier ?? undefined, pinned: row.pinned, at: typeof data.date === 'string' ? data.date : null, ...resolve(explicit, [row.title, summary].join('\n')) });
     }
   }
   for (const signalType of signalTypes) candidates.push(...await loadSignalCandidates(db, workspaceId, scopeId, signalType, resolve, columns[SIGNAL_SOURCE[signalType].table]));
@@ -221,7 +231,7 @@ export async function loadRoutingInputs(
     return true;
   });
   const { kept, excluded } = gateSignals(visible, enabled);
-  return { rules, profiles, availability, growth: automation?.growth === true, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
+  return { rules, profiles, subjectOrigins, availability, growth: automation?.growth === true, candidates: kept, gate: { enabled, kept: kept.length, excluded, signalTypes } };
 }
 
 export function previewRouting(rules: ConfirmedRoute[], candidates: RoutingCandidate[], changed = planSubjectRoutes(rules, candidates).changed) {

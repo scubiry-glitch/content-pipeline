@@ -1,3 +1,4 @@
+import type { SubjectIdentity } from './subjectIdentity';
 import type { FollowData, Impact, Clarification, History, SubjectKind } from './scopeFollow';
 import type { MeetingArchiveStatus } from '../prototype/meeting/ArchiveOverview';
 import { SseStreamReader } from '../components/expert-chat/sseParser';
@@ -364,7 +365,7 @@ type Inbox = {
 };
 export const meetingNotesApi = {
   subjects: (kind: SubjectKind, q: string, offset: number, signal: AbortSignal) =>
-    jget<ResponseView<{total:number;items:(Summary & {aliases:string[]})[]}>>(
+    jget<ResponseView<{total:number;items:(Summary & {aliases:string[];identity?:SubjectIdentity})[]}>>(
       '/subjects?' + new URLSearchParams({kind, q, offset:String(offset)}), signal),
   scopeRecommendations: (id: string, signal: AbortSignal) =>
     jget<ResponseView<{reviewVersion:string; sourceTitles?:Record<string,string>; state:'ok'|'paused'|'empty'; items:{
@@ -1575,6 +1576,7 @@ export interface ParticipantReview {
 }
 
 export interface PersonRosterRow {
+  identity?: SubjectIdentity;
   id: string;
   canonicalName: string;
   aliases: string[];

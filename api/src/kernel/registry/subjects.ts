@@ -1,3 +1,4 @@
+import { subjectKey as normalized } from './identity.js';
 // A read projection over already resolved identities. Scope membership and business roles are independent.
 export type SubjectKind = 'person' | 'company' | 'organization' | 'project';
 export type Subject = {
@@ -7,7 +8,6 @@ export type Subject = {
   name: string;
   aliases: readonly string[];
 };
-const normalized = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 export function subjectDirectory(workspaceId: string, entries: readonly Subject[]) {
   const byKind = new Map<SubjectKind, Map<string, Subject>>();
   const names = new Map<string, Map<string, Subject>>();

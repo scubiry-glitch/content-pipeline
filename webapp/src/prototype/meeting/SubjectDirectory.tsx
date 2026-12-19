@@ -1,3 +1,4 @@
+import { graphStatus } from '../../api/subjectIdentity';
 import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { meetingNotesApi as api } from '../../api/meetingNotes';
@@ -88,6 +89,7 @@ function Directory() {
                     {o.name}
                     <small>
                       {o.aliases.slice(0, 2).join(' · ')} · {o.id.slice(0, 8)}
+                      {o.identity?.graph && ' · ' + graphStatus(o.identity)}
                     </small>
                   </button>
                 ))}

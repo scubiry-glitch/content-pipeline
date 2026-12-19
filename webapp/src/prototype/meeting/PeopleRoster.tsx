@@ -1,3 +1,4 @@
+import { graphStatus } from '../../api/subjectIdentity';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import './people-review.css';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -198,6 +199,7 @@ export function PeopleRoster() {
         <div className="mn-row">
           <span className="mn-quiet">标准姓名</span>
           <b>{p.canonicalName}</b>
+          {p.identity?.graph && <span className="mn-quiet">{graphStatus(p.identity)}</span>}
           <button onClick={() => doRename(p)}>改名</button>
           <button className="mn-danger" onClick={() => deletePerson(p)}>删除人物</button>
         </div>
@@ -284,7 +286,7 @@ export function PeopleRoster() {
               <div onClick={() => toggle(p)}>
                 <div className="mn-row">
                   {checkbox(p)}{expand(p)}
-                  <span className="mn-quiet">{KIND_LABEL[p.personKind || ''] || '待定'} · {p.bridged ? '已关联' : '未关联'}</span>
+                  <span className="mn-quiet">{KIND_LABEL[p.personKind || ''] || '待定'} · {p.bridged ? '已关联知识实体' : '未关联知识实体'}</span>
                   {dossier(p)}
                 </div>
                 <div className="mn-quiet">{[p.role, p.org, '别名 ' + p.aliases.length].filter(Boolean).join(' · ')}</div>
@@ -305,7 +307,7 @@ export function PeopleRoster() {
                         <td>{p.role || '—'}</td>
                         <td>{p.org || '—'}</td>
                         <td>{p.aliases.length}</td>
-                        <td>{p.bridged ? '已关联' : '未关联'}</td>
+                        <td>{p.bridged ? '已关联知识实体' : '未关联知识实体'}</td>
                       </tr>
                       {expandedId === p.id && <tr><td colSpan={7}>{detailsBody(p)}</td></tr>}
                     </Fragment>

@@ -110,7 +110,7 @@ async function knowledge(input: Fact[], existing: boolean, opts: Options, now: D
         ? [{ key: routeKey('pay'), kind: 'meeting_question', id: opts.exclude, included: false }]
         : [];
     if (sql.includes('SELECT c.external_id')) return existing ? [config] : [];
-    if (sql.includes('SELECT a.alias, r.name')) return existing ? [{ alias: '青社', name: agency }] : [];
+    if (sql.includes('SELECT a.alias, r.name')) return existing ? [{ id: 'a', alias: '青社', name: agency }] : [];
     if (sql.includes('AS signals')) return [{ signals: existing }];
     if (sql.includes('SELECT id,name FROM kernel_registry_entries'))
       return existing ? [{ id: 'a', name: agency }] : [];

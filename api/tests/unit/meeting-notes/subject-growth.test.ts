@@ -66,3 +66,8 @@ it('同一名称跨行不作证，长名称中的短名称不能继承角色', (
   const rows = developSubjects('w', [doc], registry);
   expect(rows.map((p) => [p.name, p.history[0].role])).toEqual([['新青屿社', '乙方']]);
 });
+
+it('规范化后同名但 ID 不同的注册记录不会按第一条认领画像', () => {
+  const registered = ['x','y'].map(id=>({id,name:'青屿社',state:'confirmed',aliases:['青社']}));
+  expect(developSubjects('w',[first,next],registered)).toEqual([]);
+});

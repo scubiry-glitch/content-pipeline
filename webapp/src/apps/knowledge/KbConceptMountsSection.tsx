@@ -1,3 +1,4 @@
+import { describeRouteTerms, type RouteTerms } from './routeTerms';
 // webapp/src/apps/knowledge/KbConceptMountsSection.tsx
 // /kb 概念与路由增强：三轴父子概念管理、议题 ↔ 三轴挂载、已确认路由规则浏览
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -26,6 +27,8 @@ export interface ConfirmedRoutingRule {
   label: string;
   priority: number;
   subjectsAny: string[];
+  subjectName?: string;
+  bindings?: RouteTerms['bindings'];
   matchAny: string[];
   excludeAny?: string[];
   goal?: string;
@@ -468,6 +471,8 @@ export function KbConfirmedRoutingRulesPanel({
     return rules.filter(
       (r) =>
         r.label.toLowerCase().includes(q) ||
+        r.subjectName?.toLowerCase().includes(q) ||
+        r.bindings?.some(b => b.term.toLowerCase().includes(q)) ||
         r.subjectsAny.some((s) => s.toLowerCase().includes(q)) ||
         (r.matchAny ?? []).some((m) => m.toLowerCase().includes(q)),
     );
@@ -513,7 +518,7 @@ export function KbConfirmedRoutingRulesPanel({
                 {r.label}
                 {r.subjectsAny.length > 0 && (
                   <span style={{ marginLeft: 8, fontWeight: 400, fontSize: 12, color: 'var(--kb-ink-2, #4b5563)' }}>
-                    · {r.subjectsAny.join('、')}
+                    · {r.subjectName ?? r.subjectsAny.join('、')}
                   </span>
                 )}
                 <span
@@ -531,6 +536,7 @@ export function KbConfirmedRoutingRulesPanel({
                 </span>
               </summary>
               <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--kb-ink-2, #4b5563)' }}>
+                {r.bindings && <div>{describeRouteTerms(r)}</div>}
                 <div>
                   <strong>匹配词：</strong>
                   {(r.matchAny ?? []).length > 0 ? r.matchAny.join('、') : '无'}

@@ -251,3 +251,38 @@ it('指纹约束阻止跨区主体、重复全域键和无效摘要，普通角�
     db.release();
   }
 });
+
+it('G10 仅工作区显式回退使用旧词典，合并和撤销会改变目标 ID，规则提示词不会登记成别名', async () => {
+  const db = await fixture.pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query("SELECT set_config('app.workspace_id',$1,true)",[ws]);
+    const source = await createEntry(db,ws,{name:'信远集团',kind:'entity',role:'subject',state:'confirmed'});
+    const target = await createEntry(db,ws,{name:'青禾集团',kind:'entity',role:'subject',state:'confirmed'});
+    const topic = await createEntry(db,ws,{name:'交付',kind:'topic',role:'issue',state:'confirmed'});
+    await addAlias(db,ws,source.id,'信远');
+    await db.query("INSERT INTO content_dashboard_config VALUES ($1,'route','g10',$2,$3,$4)",[ws,{
+      subjectsAny:['信远','试点渠道'],priority:20,matchAny:['交付'],signal:'high',
+    },topic.id,source.id]);
+    await db.query(`INSERT INTO assets(workspace_id,id,title,metadata,confidentiality,source_kind)
+      VALUES ($1,'g10','试点渠道交付','{}','public','discussion')`,[ws]);
+    const snapshot = () => loadRoutingInputs(db,ws,null,['discussion'],'g10');
+    const first = await snapshot();
+    expect(first.candidates[0].subjects).toEqual([]);
+    expect(previewRouting(first.rules,first.candidates)).toMatchObject({matched:1,withSubject:0});
+    const merge = await mergeEntries(db,ws,source.id,target.id);
+    const next = await snapshot();
+    expect(next.subjectOrigins.get(source.id)).toBe(target.id);
+    expect(next.rules[0].bindings?.[0]).toMatchObject({kind:'owner',subjectId:target.id});
+    await undoMerge(db,ws,merge.id);
+    expect((await snapshot()).rules[0].subjectId).toBe(source.id);
+    await db.query(`UPDATE workspaces SET settings='{"contentLibraryQuality":{"storylineSubjectMode":"legacy"}}' WHERE id=$1`,[ws]);
+    expect((await snapshot()).candidates[0].subjects).toEqual(['试点渠道']);
+    await db.query("UPDATE workspaces SET settings='{}' WHERE id=$1",[ws]);
+    expect((await snapshot()).candidates).toEqual(first.candidates);
+    expect((await db.query("SELECT entry_id FROM kernel_registry_aliases WHERE workspace_id=$1 AND alias='试点渠道'",[ws])).rows).toEqual([]);
+  } finally {
+    await db.query('ROLLBACK');
+    db.release();
+  }
+});

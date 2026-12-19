@@ -1,3 +1,4 @@
+import { subjectIndex } from '../../../kernel/registry/identity.js';
 import { registryGraphCatalog, type RegistryTx } from '../../../kernel/registry/index.js';
 
 /** Imported names remain a fallback for pre-registry configurations. Explicit UUID assignments take precedence. */
@@ -22,16 +23,11 @@ export async function readGraphDomains(db: RegistryTx, ws: string, used: Set<str
     if (!domains.some((d) => d.registryId === r.id)) {
       domains.push({ id: r.id, name: r.name, registryId: r.id, names: [] });
     }
-  const byName = new Map<string, Set<string>>();
-  for (const s of subjects)
-    for (const name of s.names) {
-      const ids = byName.get(name) ?? new Set<string>();
-      ids.add(s.id);
-      byName.set(name, ids);
-    }
+  const index = subjectIndex(ws, subjects.map(s => ({
+    workspaceId:ws,origin:'registry',id:s.id,name:s.name,aliases:s.names,
+  })));
   function owns(name: string, id: string) {
-    const ids = byName.get(name);
-    return ids?.size === 1 && ids.has(id);
+    return index.scan([name], '').refs[0]?.id === id;
   }
   const tree = domains
     .map((d) => ({

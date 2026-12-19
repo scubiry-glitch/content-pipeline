@@ -85,6 +85,7 @@ it('归档预演不写回执，正式导入校验失败整批回滚，重试提�
    CREATE TABLE assets(id text,workspace_id uuid,document_sha256 text,is_deleted boolean,confidentiality text,signal_tier text,metadata jsonb,PRIMARY KEY(workspace_id,id));
    CREATE TABLE archive_raw_records(id uuid DEFAULT gen_random_uuid(),sha256 text,text_sha256 text,title text,original_filename text,extracted_text text,source_domain text,source_channel text,source_path text,document_id text,document_date date,signal_score numeric,signal_tier text,confidential boolean,confidentiality_reasons text[],document_enrichment jsonb,updated_at timestamptz DEFAULT now(),extraction_status text)`);
   await db.query(readFileSync('src/modules/content-library/migrations/018-archive-imports.sql', 'utf8'));
+  await db.query(readFileSync('src/modules/content-library/migrations/035-archive-settings.sql', 'utf8'));
   await db.query(readFileSync('src/modules/content-library/migrations/028-content-pipeline-runs.sql', 'utf8'));
   await db.query("UPDATE workspaces SET slug='default' WHERE id=$1", [ws]);
   await db.query("INSERT INTO assets VALUES('existing',$1,$2,false,'public','high','{}')", [ws, sha]);
@@ -133,7 +134,7 @@ it('归档预演不写回执，正式导入校验失败整批回滚，重试提�
     limit: 1,
     offset: 0,
   });
-  expect(history.runs[0].counts).toEqual({ created: 0, duplicates: 1, held: 0, refreshed: 0 });
+  expect(history.runs[0].counts).toEqual({ created: 0, duplicates: 1, held: 0, refreshed: 0, belowTier: 0, failed: 0 });
 });
 it('任务筛选和分页独立于每日结果与文档回执，忽略外区及错误消费者', async () => {
   const db = fixture.pool;
