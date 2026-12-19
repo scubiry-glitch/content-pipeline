@@ -75,6 +75,10 @@ function GraphWorkspace({ graphCtx }: { graphCtx: GraphContext }) {
   const reload = () => setRevision(value => value + 1);
   const [action, setAction] = useState<ActionModal | null>(null);
   const [seed,seedPlan]=useState<{id:string}>();
+  const thread = params.get('planThread');
+  useEffect(() => {
+    if (thread && /^line:[a-f0-9]{64}$/.test(thread)) seedPlan({id:thread});
+  }, [thread]);
   const [saving, setSaving] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);

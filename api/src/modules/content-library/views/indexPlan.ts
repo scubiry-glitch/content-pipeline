@@ -1,3 +1,4 @@
+import { prioritize, assess } from './planQuality.js';
 import type { LLMAdapter } from '../types.js';
 import { sourceKey } from '../storylines/aggregation.js';
 import { digest } from '../storylines/issues.js';
@@ -30,7 +31,11 @@ export async function planCatalog(db: StorylineQueryClient, ctx: PlanContext, pr
     ...state.prefs.pins.flatMap((x) => [x.id, ...sourceAngles(state.prefs.bundles?.[x.id]?.sources ?? [])]),
     ...(links ?? []).flatMap((l) => (l.definition.sources ? sourceAngles(l.definition.sources) : [l.id])),
   ]);
-  const { angles, originals } = await angleModel(db, ws, scope, p, requested, provider, state.prefs.edits);
+  const {
+    angles,
+    originals,
+    evidence: trackData,
+  } = await angleModel(db, ws, scope, p, requested, provider, state.prefs.edits);
   const directory = await withIndexedAngles(db, ws, scope, p, links, originals);
   const indexes = await indexState(db, ws, scope, directory);
   const entries: { info: PlanItem; sources: PlanSource[]; keys: string[] }[] = [];
@@ -121,14 +126,27 @@ export async function planCatalog(db: StorylineQueryClient, ctx: PlanContext, pr
         .sort((a, b) => b.count - a.count || a.id - b.id)
         .slice(0, 5);
   }
+  const projects = prioritize(entries, trackData);
   const evidence = p.nodes
     .map((n) => [sourceKey(n), n.title, n.at, n.meetingId])
     .sort((a, b) => a[0]!.localeCompare(b[0]!));
-  const revision = digest([ws, scope, actor, admin, state.revision, entries, links, decisions, evidence]);
+  const revision = digest([
+    ws,
+    scope,
+    actor,
+    admin,
+    state.revision,
+    entries,
+    links,
+    decisions,
+    evidence,
+    [...projects],
+  ]);
   return {
     ctx,
     p,
     originals,
+    projects,
     entries,
     items: entries.map((e) => e.info),
     revision,
@@ -143,6 +161,11 @@ export function previewPlan(c: Catalog, ops: Operation[], selected: number[] = [
   const { ctx, entries, items, revision, links, p, originals } = c;
   if (!checkPlan(items, ops, selected)) return;
   const { ws, scope, actor } = ctx;
+  const basis = (e: Catalog['entries'][number]) => ({
+    keys: e.keys,
+    projects: c.projects.get(e.info.id) ?? [],
+  });
+  const indexed = entries.filter((e) => e.info.indexed).map(basis);
   const rows = [];
   const used = new Set<string>();
   const pins = new Set(c.state.prefs.pins.map((i) => i.id));
@@ -215,6 +238,7 @@ export function previewPlan(c: Catalog, ops: Operation[], selected: number[] = [
       total: all.length,
       before,
       added: all.length - before,
+      warnings: assess(op.mode, inputs.map(basis), target && basis(target), all.length - before, indexed),
       duplicates:
         inputs.reduce((n, i) => n + i.keys.length, 0) - unique.size + retained.length - (all.length - before),
       blocked: candidates.length - retained.length,

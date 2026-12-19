@@ -1,7 +1,17 @@
+import { Link } from 'react-router-dom';
+import { angleHref, sourceStoryHref } from './angleApi';
 import { useState } from 'react';
 import { StorylineReader } from './StorylineReader';
 import type { GraphContext } from './graphApi';
-import { describe, type Operation, type Proposal, type PlanItem } from './indexPlanApi';
+import {
+  strategies,
+  type Strategy,
+  describe,
+  type Operation,
+  type Proposal,
+  type Result,
+  type PlanItem,
+} from './indexPlanApi';
 import { MeetingAskDrawer } from '../meeting/ask/MeetingAskDrawer';
 import type { AskMessage } from '../meeting/ask/useAskStream';
 import './storyline-workspace.css';
@@ -15,6 +25,10 @@ export function IndexPlanReview({
   consent,
   previous,
   revise,
+  repeat,
+  swap,
+  remember,
+  study,
   preview,
   apply,
   stop,
@@ -26,6 +40,10 @@ export function IndexPlanReview({
   busy: boolean;
   consent: boolean;
   previous: Operation[];
+  repeat?: () => void;
+  swap?: () => void;
+  remember?: (pref: Strategy) => void;
+  study: (ids: number[]) => void;
   revise: (q: string) => Promise<void>;
   preview: (ops: Operation[]) => Promise<void>;
   apply: () => Promise<void>;
@@ -34,7 +52,14 @@ export function IndexPlanReview({
 }) {
   const [row, focus] = useState(0);
   const [open, show] = useState(false);
-  const [chosen, choose] = useState(plan.operations.map((_, i) => i));
+  const [chosen, choose] = useState(() =>
+    plan.rows.flatMap((r, i) =>
+      r.warnings?.length || r.missing?.length || (plan.comparison && plan.comparison[i] !== 'same')
+        ? []
+        : [i],
+    ),
+  );
+  const status = { same: '两轮一致', different: '存在分歧', single: '仅本轮提出' };
   const names = (ids: number[]) => ids.map((id) => items[id - 1]?.title).join('、');
   const message = plan.operations
     .map((op, i) => `${i + 1}. ${describe(op, items)}\n${op.reason ?? names(op.sources)}`)
@@ -62,6 +87,21 @@ export function IndexPlanReview({
             </ol>
           </details>
         )}
+        {repeat && (
+          <button disabled={busy} onClick={repeat} title="向 Claude 再发送一次相同材料，不附上本次答案">
+            独立复核一次
+          </button>
+        )}
+        {swap && (
+          <button disabled={busy} onClick={swap}>
+            切换到另一轮方案
+          </button>
+        )}
+        {plan.preference && remember && (
+          <button disabled={busy} onClick={() => remember(plan.preference!)}>
+            在本机记住「{strategies[plan.preference]}」
+          </button>
+        )}
         {plan.question && <span>{plan.question}</span>}
         {consent && (
           <button disabled={busy} onClick={() => show(true)}>
@@ -69,6 +109,21 @@ export function IndexPlanReview({
           </button>
         )}
       </div>
+      {repeat && <small>独立复核将再次发送同一份材料，不带入刚才的答案。</small>}
+      {!!plan.investigate?.length && (
+        <p>
+          AI 希望补读「{names(plan.investigate)}」。
+          <button disabled={busy} onClick={() => study(plan.investigate!)}>
+            先核对补读材料
+          </button>
+        </p>
+      )}
+      {plan.comparison && (
+        <p>
+          两轮一致 {plan.comparison.filter((x) => x === 'same').length}{' '}
+          项。仅默认勾选两轮操作、来源和归属一致且没有风险提示的建议。切换轮次会重置勾选。
+        </p>
+      )}
       {plan.operations.map((op, i) => {
         const r = plan.rows[i];
         return (
@@ -78,10 +133,11 @@ export function IndexPlanReview({
                 type="checkbox"
                 aria-label={'采纳第' + (i + 1) + '项'}
                 checked={chosen.includes(i)}
-                disabled={busy}
+                disabled={busy || !!r.missing?.length}
                 onChange={(e) => choose(e.target.checked ? [...chosen, i] : chosen.filter((x) => x !== i))}
               />
               <strong>{describe(op, items)}</strong>
+              {plan.comparison && <small className="kb-plan-status">{status[plan.comparison[i]]}</small>}
             </label>
             <button disabled={busy} onClick={() => focus(i)} aria-pressed={i === row}>
               {i === row ? '正在试读' : '试读'}
@@ -91,6 +147,19 @@ export function IndexPlanReview({
               {op.terms && ' · 命中任一词组「' + op.terms.join('」「') + '」'}
             </p>
             {op.reason && <p>{op.reason}</p>}
+            {!!r.missing?.length && (
+              <p className="kb-plan-caution">
+                仅有标题，补读后才能采纳。
+                <button disabled={busy} onClick={() => study(r.missing!.slice(0, 12))}>
+                  核对补读材料
+                </button>
+              </p>
+            )}
+            {r.warnings?.map((w) => (
+              <p className="kb-plan-caution" key={w}>
+                需确认 · {w}
+              </p>
+            ))}
             <small>
               {op.mode === 'archive'
                 ? '只移出目录，原线继续生长'
@@ -130,7 +199,9 @@ export function IndexPlanReview({
             open
             interview={{
               tools: null,
-              hint: '发送后按这次回答和上一版方案重新规划，确认前不会生效。',
+              hint: swap
+                ? '发送本轮回答和两份对照方案，确认前不会生效。'
+                : '发送本轮回答和上一版方案，确认前不会生效。',
               onPreview: () => show(false),
               canPreview: true,
               limit: false,
@@ -170,5 +241,33 @@ export function IndexPlanReview({
         />
       </div>
     </section>
+  );
+}
+
+export function PlanOutcome({
+  ctx,
+  plan,
+  results,
+  load,
+}: {
+  ctx: GraphContext;
+  plan: Proposal;
+  results: Result[];
+  load: () => void;
+}) {
+  return (
+    <div className="kb-plan-head" role="status">
+      <strong>方案已应用</strong>
+      {results.map((r, i) =>
+        r.key || r.id ? (
+          <Link key={i} to={r.key ? sourceStoryHref(r.key, ctx.scopeId) : angleHref(r.id!, ctx.scopeId)}>
+            {plan.rows[i].card.label} ↗
+          </Link>
+        ) : r.archived ? (
+          <span key={i}>已移出 {r.archived} 条索引</span>
+        ) : null,
+      )}
+      <button onClick={load}>继续整理</button>
+    </div>
   );
 }

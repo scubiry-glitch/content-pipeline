@@ -5,6 +5,7 @@ import { knowledgeRequest } from './knowledgeApi';
 export type PlanItem = {
   id: number;
   key: string;
+  lineId?: string;
   kind: 'angle' | 'line';
   indexed: boolean;
   title: string;
@@ -15,6 +16,10 @@ export type PlanItem = {
   earlier?: string;
   sharedWith?: { id: number; count: number }[];
   last?: string;
+  meetings?: number;
+  focus?: 'change' | 'ongoing' | 'discussion';
+  change?: string;
+  focusEvidence?: string;
 };
 export type Catalog = {
   items: PlanItem[];
@@ -22,6 +27,7 @@ export type Catalog = {
   revision: string;
   admin: boolean;
   enabled: boolean;
+  profile?: { indexed: number; groups: number; grouped: number; medianNodes: number };
 };
 export const modes = {
   pin: '固定为个人页签',
@@ -41,7 +47,20 @@ export type Operation = {
   terms?: string[];
   reason?: string;
 };
+export const strategies = {
+  directory: '沿用现有目录',
+  compact: '优先归入已有索引',
+  branches: '按独立交付拆分支',
+};
+export type Strategy = keyof typeof strategies;
+export type Study = { check: string; rows: { id: number; evidence: [string, string][] }[] };
+type Comparison = 'same' | 'different' | 'single';
 export type Proposal = {
+  comparison?: Comparison[];
+  priorComparison?: Comparison[];
+  inputHash?: string;
+  investigate?: number[];
+  preference?: Strategy;
   revision: string;
   check: string;
   operations: Operation[];
@@ -54,6 +73,8 @@ export type Proposal = {
     duplicates: number;
     blocked: number;
     filtered: number;
+    warnings?: string[];
+    missing?: number[];
   }[];
 };
 export type Result = { id?: string; key?: string; archived?: number; kept?: boolean };
@@ -71,3 +92,6 @@ export function describe(op: Operation, items: PlanItem[]) {
     (op.target ? items[op.target - 1].title : op.sources.map((id) => items[id - 1].title).join('、'));
   return [modes[op.mode], op.group, title].filter(Boolean).join(' · ');
 }
+
+export const focusName = (item: PlanItem) =>
+  item.focus === 'change' ? '跨会变化' : item.focus === 'ongoing' ? '持续事项' : undefined;

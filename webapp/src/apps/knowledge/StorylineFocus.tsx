@@ -1,3 +1,4 @@
+import { labels } from './focusLabels';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Search } from 'lucide-react';
@@ -31,18 +32,6 @@ const kinds: Record<string, string> = {
   assumption: '假设',
   risk: '风险',
 };
-const labels: Record<string, string> = {
-  completes: '已完成',
-  progresses: '汇报进展',
-  cancels: '已取消',
-  confirms: '已证实',
-  falsifies: '已证伪',
-  resolves: '已解决',
-  re_raises: '再次提出',
-  supersedes: '决定已更新',
-  based_on: '沿用依据',
-  reaffirms: '重申决定',
-};
 const states: Record<string, string> = {
   current: '现行',
   superseded: '已替代',
@@ -56,7 +45,17 @@ const states: Record<string, string> = {
   open: '待解决',
 };
 const target = (i: Item, e: Change) => i.facts.find((f) => f.kind + ':' + f.id === e.to);
-function Thread({ item, expanded, toggle }: { item: Item; expanded: boolean; toggle: () => void }) {
+function Thread({
+  item,
+  expanded,
+  toggle,
+  planner,
+}: {
+  item: Item;
+  expanded: boolean;
+  toggle: () => void;
+  planner?: string;
+}) {
   const change = item.events[0];
   const headline =
     (change && target(item, change)) ??
@@ -82,6 +81,11 @@ function Thread({ item, expanded, toggle }: { item: Item; expanded: boolean; tog
         {headline && headline.text !== item.label && <span className="sf-preview">{headline.text}</span>}
         <ChevronDown aria-hidden size={19} />
       </button>
+      {expanded && planner && (
+        <Link className="sf-plan" to={planner}>
+          加入索引规划 ↗
+        </Link>
+      )}
       {expanded && (
         <ol aria-label="跨会依据">
           {history.map((h, i) => (
@@ -101,7 +105,7 @@ function Thread({ item, expanded, toggle }: { item: Item; expanded: boolean; tog
   );
 }
 
-function Result({ items }: { items: Item[] }) {
+function Result({ items, view, scopeId }: View & { items: Item[] }) {
   const [params, setParams] = useSearchParams();
   const selected = params.get('thread');
   const [all, showAll] = useState(() => items.some((i) => !i.primary && i.id === selected));
@@ -164,6 +168,11 @@ function Result({ items }: { items: Item[] }) {
           key={item.id}
           item={item}
           expanded={selected === item.id}
+          planner={
+            view === 'knowledge' && item.id.startsWith('line:')
+              ? '/kb/graph?' + new URLSearchParams({ planThread: item.id, ...(scopeId ? { scopeId } : {}) })
+              : undefined
+          }
           toggle={() => {
             const next = new URLSearchParams(params);
             if (item.id === selected) next.delete('thread');
@@ -219,7 +228,10 @@ export function StorylineFocus({ scopeId, view, fallback }: View) {
               >
                 知识库故事线
               </Link>{' '}
-              · <Link to={'/kb/storylines?' + new URLSearchParams({ lens: 'discovery', scopeId: scopeId! })}>范围内发现</Link>{' '}
+              ·{' '}
+              <Link to={'/kb/storylines?' + new URLSearchParams({ lens: 'discovery', scopeId: scopeId! })}>
+                范围内发现
+              </Link>{' '}
               · <Link to={scopeTopicsLink(scopeId) + '&view=raw'}>全部原始议题</Link>
             </>
           ) : (
@@ -229,9 +241,11 @@ export function StorylineFocus({ scopeId, view, fallback }: View) {
           )}
         </span>
       </header>
-      <p className="sf-intro">只看会议证据，含未归线事项。优先展示有跨会进展，或至少三场独立会议持续讨论且仍有决议、承诺或问题的事项。</p>
+      <p className="sf-intro">
+        只看会议证据，含未归线事项。优先展示有跨会进展，或至少三场独立会议持续讨论且仍有决议、承诺或问题的事项。
+      </p>
       {entries ? (
-        <Result key={request} items={entries} />
+        <Result key={request} items={entries} scopeId={scopeId} view={view} />
       ) : read?.error ? (
         <p role="alert">
           跨会内容暂不可用。 <button onClick={() => refresh(retry + 1)}>重试</button>

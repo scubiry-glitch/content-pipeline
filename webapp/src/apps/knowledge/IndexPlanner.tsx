@@ -1,13 +1,12 @@
+import { PlanAdvice, usePlanPreferences } from './PlanAdvice';
 import { PlanSources } from './PlanSources';
 import { useState, useRef, useEffect } from 'react';
-import { useOptionalAuth } from '../../contexts/AuthContext';
-import { Link } from 'react-router-dom';
 import type { GraphContext } from './graphApi';
-import { angleHref, sourceStoryHref } from './angleApi';
-import { IndexPlanReview } from './IndexPlanReview';
+import { IndexPlanReview, PlanOutcome } from './IndexPlanReview';
 import {
   planRequest,
-  category,
+  type Strategy,
+  type Study,
   modes,
   type Mode,
   type Catalog,
@@ -26,16 +25,10 @@ export function IndexPlanner({
   refresh: () => void;
   seed?: { id: string };
 }) {
-  const actor = useOptionalAuth()?.user?.id;
-  const reviewKey = actor && JSON.stringify(['kb-index-review', actor, ctx.workspaceId, ctx.scopeId]);
-  const [due, remind] = useState(() => {
-    try {
-      const last = reviewKey && localStorage.getItem(reviewKey);
-      return !!last && Date.now() - Number(last) >= 7 * 86400000;
-    } catch {
-      return false;
-    }
-  });
+  const { strategy, saveStrategy, canRemember, due, reviewed } = usePlanPreferences(ctx);
+  const [study, setStudy] = useState<Study>();
+  const [alternate, setAlternate] = useState<Proposal>();
+  const [prompt, setPrompt] = useState<object>();
   const [applying, setApplying] = useState(false);
   const [open, expand] = useState(false);
   const [data, setData] = useState<Catalog>();
@@ -62,6 +55,9 @@ export function IndexPlanner({
   };
   useEffect(() => () => request.current?.abort(), []);
   function clear() {
+    setStudy(undefined);
+    setAlternate(undefined);
+    setPrompt(undefined);
     setPlan(undefined);
     compare([]);
     finish(undefined);
@@ -98,7 +94,13 @@ export function IndexPlanner({
       const next = await planRequest<Catalog>(ctx, signal);
       if (signal.aborted) return;
       setData(next);
-      const item = next.items.find((i) => i.kind === 'angle' && i.key === pending.current);
+      const wanted = pending.current;
+      const item =
+        wanted && next.items.find((i) => i.lineId === wanted || (i.kind === 'angle' && i.key === wanted));
+      if (wanted && !item) {
+        setData(undefined);
+        report('当前范围无法规划这条线索，请返回跨会重点重新选择。');
+      }
       if (item) select([item.id]);
       pending.current = undefined;
     });
@@ -114,8 +116,14 @@ export function IndexPlanner({
       void load();
       return;
     }
-    const item = data.items.find((i) => i.kind === 'angle' && i.key === seed.id);
-    if (item && !selected.includes(item.id) && selected.length < 40) change([...selected, item.id]);
+    const item = data.items.find((i) => i.lineId === seed.id || (i.kind === 'angle' && i.key === seed.id));
+    if (!item) {
+      clear();
+      setData(undefined);
+      report('当前范围无法规划这条线索');
+      return;
+    }
+    if (!selected.includes(item.id) && selected.length < 40) change([...selected, item.id]);
   }, [seed]);
   const toggle = () => {
     expand(!open);
@@ -123,25 +131,59 @@ export function IndexPlanner({
   };
   const items = data?.items ?? [];
   const included = items.filter((i) => selected.includes(i.id));
-  const packet = selected.length
-    ? items.filter((i) => i.indexed || selected.includes(i.id))
-    : (data?.material?.details ?? items);
-  const titles = selected.length ? [] : (data?.material?.titles ?? []);
+  function chooseStrategy(value: Strategy) {
+    saveStrategy(value);
+    confirm(false);
+    setPrompt(undefined);
+  }
+  function inspect(ids: number[]) {
+    if (!ids.length) {
+      setStudy(undefined);
+      confirm(false);
+      setPrompt(undefined);
+      return;
+    }
+    return run(async (signal) => {
+      const next = await planRequest<Study>(ctx, signal, 'study', {
+        revision: data!.revision,
+        selected,
+        study: ids,
+      });
+      if (signal.aborted) return;
+      setStudy(next);
+      confirm(false);
+      setPrompt(undefined);
+      root.current?.scrollIntoView?.({ block: 'start' });
+    });
+  }
   const preview = (ops: Operation[]) => generate('preview', { operations: ops });
   const suggest = (feedback = '') =>
-    generate('suggest', { selected, confirmed: consent, feedback, previous: plan?.operations ?? [] });
-  function generate(action: string, body: object) {
+    generate('suggest', {
+      selected,
+      confirmed: consent,
+      strategy,
+      feedback,
+      alternative: feedback ? alternate?.operations : undefined,
+      previous: feedback ? (plan?.operations ?? []) : [],
+      study: study?.rows.map((r) => r.id) ?? [],
+      studyCheck: study?.check,
+    });
+  const repeat = () =>
+    generate('suggest', { ...prompt, reference: plan!.operations, inputHash: plan!.inputHash }, true);
+  function swap() {
+    if (!alternate || !plan) return;
+    compare(plan.operations);
+    setAlternate(plan);
+    setPlan(alternate);
+    bump((v) => v + 1);
+  }
+  function generate(action: string, body: object, independent = false) {
     return run(async (signal) => {
       const result = await planRequest<Proposal>(ctx, signal, action, { revision: data!.revision, ...body });
       if (signal.aborted) return;
-      if (action === 'suggest' && reviewKey) {
-        remind(false);
-        try {
-          localStorage.setItem(reviewKey, String(Date.now()));
-        } catch {
-          /* Storage is optional. */
-        }
-      }
+      if (action === 'suggest') reviewed();
+      setPrompt(action === 'suggest' && !independent ? body : undefined);
+      setAlternate(independent && plan ? { ...plan, comparison: result.priorComparison } : undefined);
       compare(plan?.operations ?? []);
       setPlan(result);
       bump((v) => v + 1);
@@ -201,22 +243,7 @@ export function IndexPlanner({
       {open && (
         <>
           {results ? (
-            <div className="kb-plan-head" role="status">
-              <strong>方案已应用</strong>
-              {results.map((r, i) =>
-                r.key || r.id ? (
-                  <Link
-                    key={i}
-                    to={r.key ? sourceStoryHref(r.key, ctx.scopeId) : angleHref(r.id!, ctx.scopeId)}
-                  >
-                    {plan!.rows[i].card.label} ↗
-                  </Link>
-                ) : r.archived ? (
-                  <span key={i}>已移出 {r.archived} 条索引</span>
-                ) : null,
-              )}
-              <button onClick={load}>继续整理</button>
-            </div>
+            <PlanOutcome ctx={ctx} plan={plan!} results={results} load={load} />
           ) : (
             data && (
               <div className="kb-plan-compose">
@@ -298,53 +325,18 @@ export function IndexPlanner({
                     {mode === 'archive' ? '预览移出' : '合并试读'}
                   </button>
                   {data.enabled && items.length > 0 && (
-                    <>
-                      <details>
-                        <summary>核对 AI 材料 · {packet.length + titles.length} 项</summary>
-                        <p>
-                          {selected.length
-                            ? '包含勾选来源和可归并的现有索引。'
-                            : '未勾选时按当前范围的完整目录规划。搜索只筛选列表。'}
-                        </p>
-                        <ol>
-                          {packet.map((i) => (
-                            <li key={i.id}>
-                              #{i.id} {i.title} · {category(i)} · {i.subject} {i.group} · {i.count} 条 ·{' '}
-                              {i.earlier && <small>早期 · {i.earlier}</small>}
-                              {i.last} {i.example}
-                              {i.sharedWith && (
-                                <small>
-                                  共用证据 ·{' '}
-                                  {i.sharedWith.map((t) => '#' + t.id + ' ' + t.count + ' 条').join('、')}
-                                </small>
-                              )}
-                            </li>
-                          ))}
-                        </ol>
-                        {!!titles.length && (
-                          <details>
-                            <summary>另有 {titles.length} 条仅提供编号与标题节选</summary>
-                            {titles.map(([id, t]) => (
-                              <p key={id}>
-                                #{id} {t}
-                              </p>
-                            ))}
-                          </details>
-                        )}
-                      </details>
-                      <label>
-                        <input
-                          aria-label="同意发送规划材料"
-                          type="checkbox"
-                          checked={consent}
-                          onChange={(e) => confirm(e.target.checked)}
-                        />{' '}
-                        同意通过「问」的 Claude CLI 发送上述材料、选择、上轮方案和本轮回答。
-                      </label>
-                      <button className="kb-plan-primary" disabled={!consent} onClick={() => suggest()}>
-                        AI 推荐索引方案
-                      </button>
-                    </>
+                    <PlanAdvice
+                      data={data}
+                      selected={selected}
+                      strategy={strategy}
+                      choose={chooseStrategy}
+                      consent={consent}
+                      confirm={confirm}
+                      suggest={() => suggest()}
+                      study={study}
+                      inspect={inspect}
+                      requested={plan?.investigate ?? []}
+                    />
                   )}
                 </fieldset>
               </div>
@@ -377,6 +369,10 @@ export function IndexPlanner({
                 consent={consent}
                 previous={previous}
                 revise={suggest}
+                repeat={consent && prompt ? repeat : undefined}
+                swap={alternate ? swap : undefined}
+                remember={canRemember ? chooseStrategy : undefined}
+                study={inspect}
                 preview={preview}
                 apply={apply}
                 stop={stop}

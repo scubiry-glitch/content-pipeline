@@ -21,7 +21,7 @@ const changeTypes = new Set([
   'reaffirms',
   'based_on',
 ]);
-const actionable = (f: LineFact) =>
+export const actionable = (f: Pick<LineFact, 'kind' | 'state'>) =>
   ['decision', 'commitment', 'question'].includes(f.kind) &&
   !complete(f) &&
   !withdrawn(f) &&

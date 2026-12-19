@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { category, type PlanItem } from './indexPlanApi';
+import { category, focusName, type PlanItem } from './indexPlanApi';
 export function PlanSources({
   items,
   selected,
@@ -16,17 +16,25 @@ export function PlanSources({
   const [query, search] = useState('');
   const visible = items.filter(
     (i) =>
-      (filter === '全部' || category(i) === filter || (filter === '已选' && selected.includes(i.id))) &&
+      (filter === '全部' ||
+        (filter === '跨会重点' && !!focusName(i)) ||
+        category(i) === filter ||
+        (filter === '已选' && selected.includes(i.id))) &&
       [i.title, i.subject, i.group].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   );
 
+  if (filter === '跨会重点')
+    visible.sort(
+      (a, b) =>
+        Number(b.focus === 'change') - Number(a.focus === 'change') || (b.meetings ?? 0) - (a.meetings ?? 0),
+    );
   const included = items.filter((i) => selected.includes(i.id));
   return (
     <fieldset disabled={busy}>
       <legend>选择视角或故事线 · {selected.length} / 40</legend>
       <div className="kb-plan-head">
         <select aria-label="来源分类" value={filter} onChange={(e) => show(e.target.value)}>
-          {['全部', '自由视角', '已有索引', '发现线', '已选'].map((x) => (
+          {['全部', '跨会重点', '自由视角', '已有索引', '发现线', '已选'].map((x) => (
             <option key={x}>{x}</option>
           ))}
         </select>
@@ -56,7 +64,11 @@ export function PlanSources({
             />
             <span>
               {i.title}
-              <small>{[category(i), i.subject, i.group, i.last].filter(Boolean).join(' · ')}</small>
+              <small>
+                {[category(i), focusName(i), i.meetings && i.meetings + ' 场', i.subject, i.group, i.last]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
               {i.sharedWith?.[0] && (
                 <small>
                   与「{items[i.sharedWith[0].id - 1]?.title}」共用 {i.sharedWith[0].count} 条

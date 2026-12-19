@@ -71,13 +71,21 @@ export async function angleModel(
         angles: [...scored([...selected, ...rest]), ...angles],
         cards,
         review,
+        evidence: { tracks, edges, families },
         reviewed: true,
       };
     } catch {
       // A malformed or outdated review cannot hide current evidence.
     }
   }
-  return { originals, angles: [...scored(business), ...angles], cards, review, reviewed: false };
+  return {
+    originals,
+    angles: [...scored(business), ...angles],
+    cards,
+    review,
+    reviewed: false,
+    evidence: { tracks, edges, families },
+  };
 }
 export function summary({
   matches,

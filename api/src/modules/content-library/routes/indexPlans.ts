@@ -1,3 +1,4 @@
+import { lineId } from '../storylines/identity.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { digest } from '../storylines/issues.js';
@@ -15,7 +16,10 @@ import {
   suggestion,
   selectedIds,
   planPrompt,
+  strategy,
+  studyIds,
 } from '../storylines/indexPlan.js';
+import { comparePlans, directoryProfile, studyPacket } from '../views/planQuality.js';
 import { planCatalog, previewPlan, applyPlan, type PlanContext } from '../views/indexPlan.js';
 
 const path = '/storylines/index-plans';
@@ -25,7 +29,16 @@ const query = z
 const base = z.object({ revision: angleId }).strict();
 const preview = base.extend({ operations });
 const commit = preview.extend({ confirmed: z.literal(true), check: angleId });
+const studyRequest = base.extend({ selected: selectedIds, study: studyIds });
+const studyDigest = (revision: string, selected: number[], rows: unknown) =>
+  digest(['study', revision, selected, rows]);
 const request = base.extend({
+  strategy: strategy.default('directory'),
+  reference: operations.optional(),
+  alternative: operations.optional(),
+  inputHash: angleId.optional(),
+  study: studyIds.default([]),
+  studyCheck: angleId.optional(),
   confirmed: z.literal(true),
   selected: selectedIds,
   feedback: z.string().trim().max(4000),
@@ -61,7 +74,8 @@ export function registerIndexPlans(app: FastifyInstance, provider?: LLMAdapter) 
       if (!c) return;
       return {
         data: {
-          items: c.items,
+          items: c.items.map((i) => (i.kind === 'line' ? { ...i, lineId: lineId(ws, i.key) } : i)),
+          profile: directoryProfile(c.items),
           material: material(c.items, []),
           revision: c.revision,
           admin: ctx.admin && !!c.links,
@@ -93,6 +107,19 @@ export function registerIndexPlans(app: FastifyInstance, provider?: LLMAdapter) 
         });
       }),
     );
+  app.post(path + '/study', (req, reply) =>
+    knowledgeRequest(req, reply, async (ws) => {
+      const ctx = context(ws, req);
+      if (!ctx) return reply.code(403).send({ message: '需要个人身份' });
+      const { revision, selected, study } = studyRequest.parse(req.body);
+      const c = await withWorkspaceTx(ws, (db) => snapshot(db, ctx));
+      if (!c || revision !== c.revision) return reply.code(409).send(stale);
+      const rows = studyPacket(c, selected, study);
+      if (!rows?.length || selected.some((id) => !c.items[id - 1]))
+        return reply.code(400).send({ message: '请核对补读来源' });
+      return { data: { rows, check: studyDigest(revision, selected, rows) }, meta: c.meta };
+    }),
+  );
   app.post(path + '/suggest', (req, reply) =>
     knowledgeRequest(req, reply, async (ws) => {
       const ctx = context(ws, req);
@@ -105,7 +132,26 @@ export function registerIndexPlans(app: FastifyInstance, provider?: LLMAdapter) 
       if (selected.some((id) => !c.items[id - 1])) return reply.code(400).send({ message: '无效来源' });
       const items = packet(c.items, selected);
       if (!items.length) return reply.code(400).send({ message: '没有可用材料' });
-      const stdin = JSON.stringify({ ...material(c.items, selected), selected, previous, feedback });
+      const study = studyPacket(c, selected, body.study);
+      if (!study || (study.length && body.studyCheck !== studyDigest(c.revision, selected, study)))
+        return reply.code(400).send({ message: '请先核对补读材料' });
+      const packetData = material(c.items, selected);
+      if (body.alternative && (!feedback || !previous.length))
+        return reply.code(400).send({ message: '对照方案仅用于访谈' });
+      const stdin = JSON.stringify({
+        ...packetData,
+        alternative: body.alternative,
+        profile: directoryProfile(c.items),
+        strategy: body.strategy,
+        study,
+        selected,
+        previous,
+        feedback,
+      });
+      const system = planPrompt(ctx.admin && !!c.links);
+      const inputHash = digest([c.revision, system, stdin]);
+      if (body.reference && body.inputHash !== inputHash)
+        return reply.code(409).send({ message: '复核材料已变，请重新推荐' });
       if (stdin.length > 110000) return reply.code(413).send({ message: '材料过多，请缩小范围' });
       if (reply.raw.destroyed) return reply;
       const gate = await withWorkspaceTx(ws, (db) =>
@@ -132,7 +178,7 @@ export function registerIndexPlans(app: FastifyInstance, provider?: LLMAdapter) 
       reply.raw.once('close', abort);
       try {
         const result = await runFocusedAsk({
-          system: planPrompt(ctx.admin && !!c.links),
+          system,
           stdin,
           signal: ctrl.signal,
         });
@@ -150,7 +196,29 @@ export function registerIndexPlans(app: FastifyInstance, provider?: LLMAdapter) 
           proposal.operations.every((o) => o.reason && (ctx.admin || ['pin', 'keep'].includes(o.mode))) &&
           previewPlan(c, proposal.operations, selected);
         if (!plan) return reply.code(422).send({ message: '建议未通过证据核验，请调整意见后重试' });
-        return { data: { ...plan.data, question: proposal!.question }, meta: c.meta };
+        const ops = proposal!.operations;
+        const detailed = new Set([...packetData.details.map((i) => i.id), ...body.study]);
+        const requests = new Set(proposal!.investigate ?? []);
+        if (!studyPacket(c, selected, [...requests]))
+          return reply.code(422).send({ message: '补读请求超出所选范围' });
+        const rows = plan.data.rows.map((row, i) => {
+          const missing = ops[i].mode === 'keep' ? [] : ops[i].sources.filter((id) => !detailed.has(id));
+          for (const id of missing) requests.add(id);
+          return { ...row, missing };
+        });
+        return {
+          data: {
+            ...plan.data,
+            rows,
+            question: proposal!.question,
+            inputHash,
+            investigate: [...requests].slice(0, 12),
+            preference: feedback ? proposal!.preference : undefined,
+            comparison: body.reference && comparePlans(ops, body.reference),
+            priorComparison: body.reference && comparePlans(body.reference, ops),
+          },
+          meta: c.meta,
+        };
       } finally {
         reply.raw.off('close', abort);
       }

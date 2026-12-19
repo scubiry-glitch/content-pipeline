@@ -126,3 +126,24 @@
     max-height: 240px;
   }
 }
+.kb-index-planner .kb-plan-status,
+.kb-index-planner .kb-plan-caution {
+  color: var(--kb-accent-dark);
+  font-weight: 600;
+}
+.kb-plan-study,
+.kb-plan-review p,
+.kb-plan-compose details {
+  overflow-wrap: anywhere;
+}
+.kb-plan-study {
+  max-height: 350px;
+  overflow: auto;
+  padding: 10px;
+  border-left: 2px solid var(--kb-accent-dark);
+  background: var(--kb-accent-soft);
+}
+.kb-plan-study p {
+  font-size: 13px;
+  margin: 6px 0;
+}

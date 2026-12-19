@@ -63,3 +63,20 @@ it('当前范围只有单场时仍保留原始议题', async () => {
   vi.mocked(knowledgeRequest).mockResolvedValueOnce({ data: { items: [] } });
   expect(await render('/meeting/scopes?scopeId=sc&tab=topics')).toContain('原始卡片');
 });
+it('展开跨会重点可带同一范围进入索引规划，没有正式线身份的汇报不挂入口', async () => {
+  const line = 'line:' + 'a'.repeat(64);
+  const item = (id: string) => ({
+    id,
+    label: '进度',
+    primary: true,
+    meetings: 2,
+    facts: [{ text: '待复验', kind: 'question', id: 'q', at: '2026-11-01', meetingId: 'm' }],
+    events: [],
+  });
+  vi.mocked(knowledgeRequest).mockResolvedValue({ data: { items: [item(line), item('fact-x')] } });
+  const url = '/kb/storylines?view=focus&scopeId=sc&thread=';
+  expect(await render(url + line)).toContain(
+    '/kb/graph?planThread=' + encodeURIComponent(line) + '&scopeId=sc',
+  );
+  expect(await render(url + 'fact-x')).not.toContain('planThread');
+});

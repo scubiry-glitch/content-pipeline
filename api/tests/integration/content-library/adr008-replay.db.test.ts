@@ -1781,6 +1781,43 @@ it('G14 · 混合来源去重，先试读再确认，动态页签与共享目录
     });
     expect(follow.statusCode).toBe(200);
     expect(ask.mock.calls[1][0].stdin).toContain('现场交付');
+    // G15: selecting extra evidence is a local read. A second opinion never receives the first.
+    expect(lines[0].lineId).toMatch(/^line:[a-f0-9]{64}$/);
+    expect(ask.mock.calls[0][0].stdin).not.toContain(lines[0].lineId);
+    const check = { revision, selected: sources, study: [angle.id] };
+    expect((await post('study', { ...check, study: [9999] })).statusCode).toBe(400);
+    const study = (await post('study', check)).json().data;
+    expect(study.rows[0].evidence).toHaveLength(angle.count);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect((await post('suggest', { ...body, confirmed: true, study: [angle.id] })).statusCode).toBe(400);
+    const independent = {
+      ...body,
+      confirmed: true,
+      reference: proposal.operations,
+      inputHash: proposal.inputHash,
+    };
+    expect((await post('suggest', { ...independent, strategy: 'branches' })).statusCode).toBe(409);
+    expect(ask).toHaveBeenCalledTimes(2);
+    const other = await post('suggest', independent);
+    expect(other.json().data.comparison).toEqual(['same']);
+    expect(ask.mock.calls[2][0].stdin).toEqual(ask.mock.calls[0][0].stdin);
+    const studied = await post('suggest', {
+      ...body,
+      confirmed: true,
+      study: [angle.id],
+      studyCheck: study.check,
+      strategy: 'branches',
+    });
+    expect(studied.statusCode).toBe(200);
+    expect(JSON.parse(ask.mock.calls[3][0].stdin)).toMatchObject({ strategy: 'branches', study: study.rows });
+    expect(
+      (
+        await db.query(
+          "SELECT count(*) AS n FROM kernel_egress_audit WHERE workspace_id=$1 AND decision='confirmed_allowed'",
+          [ws],
+        )
+      ).rows[0].n,
+    ).toBe('4');
     expect((await read()).revision).toBe(revision);
     const apply = (p: any, role = 'owner') =>
       post(
