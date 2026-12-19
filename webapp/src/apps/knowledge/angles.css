@@ -1,5 +1,4 @@
 .kb-angle-panel,
-.kb-angle-why,
 .kb-rule-panel {
   border: 1px solid var(--kb-line);
   border-radius: 10px;
@@ -32,7 +31,6 @@
 .kb-angle-pin a {
   font-weight: 600;
 }
-.kb-angle-why,
 .kb-angle-list footer,
 .kb-angle-pin,
 .kb-angle-dialog form,
@@ -124,11 +122,6 @@
 .kb-angle-dialog button:disabled {
   opacity: 0.45;
 }
-.kb-angle-list footer button:first-of-type {
-  background: var(--kb-accent-soft);
-  padding: 6px 10px;
-  border-radius: 6px;
-}
 @media (max-width: 680px) {
   .kb-secondary-nav .kb-angle-tab:not([aria-current]) {
     display: none;
@@ -175,7 +168,7 @@
   overflow-wrap: anywhere;
 }
 .kb-angle-facts {
-  flex-basis: 100%;
+  margin-block: 6px;
 }
 .kb-angle-packet {
   max-height: 32vh;
@@ -195,10 +188,114 @@
 .kb-angle-review button:disabled {
   opacity: 0.55;
 }
-.kb-angle-label {
-  flex-basis: 100%;
+.kb-angle-why,
+.kb-angle-outside {
+  margin: 6px 0;
+  color: var(--kb-ink-2);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.kb-angle-why > summary {
+  cursor: pointer;
+  color: var(--kb-accent-dark);
+  width: fit-content;
+}
+.kb-angle-why[open] {
+  border-left: 2px solid var(--kb-line);
+  padding-left: 12px;
+}
+.kb-angle-why p { margin: 4px 0; }
+.kb-angle-panel > summary {
+  font-family: var(--kb-serif);
+  font-size: 17px;
+}
+.kb-angle-intro {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.kb-angle-intro p {
+  margin: 0;
+  flex: 1 1 340px;
+  line-height: 1.65;
+}
+.kb-angle-list {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+.kb-angle-list .kb-angle-suggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 24px;
+  align-items: start;
+  padding: 16px 0 8px;
+}
+.kb-angle-copy h3 {
+  margin: 0 0 3px;
+  font: 600 17px/1.5 var(--kb-serif);
+}
+.kb-angle-copy h3 a {
+  color: var(--kb-ink);
+  font-size: inherit;
+  padding: 0;
+  border: 0;
+}
+.kb-angle-copy h3 a:hover { color: var(--kb-accent-dark); }
+.kb-angle-meta {
+  color: var(--kb-ink-3);
+  font-size: 12px;
+}
+.kb-angle-excerpt {
+  margin: 6px 0 0;
+  color: var(--kb-ink-2);
+  font-size: 14px;
+  line-height: 1.65;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.kb-angle-suggestion footer {
+  align-self: center;
+  margin: 0;
+  gap: 6px;
+}
+.kb-angle-suggestion footer .kb-angle-read,
+.kb-angle-suggestion footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 4px 9px;
+  font-size: 13px;
+  line-height: 1.4;
+  border-radius: var(--kb-radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--kb-ink-2);
+}
+.kb-angle-suggestion footer .kb-angle-read {
+  background: var(--kb-accent-soft);
+  color: var(--kb-accent-dark);
+  font-weight: 600;
+  min-width: 64px;
+}
+.kb-angle-suggestion footer button:last-child { color: var(--kb-ink-3); }
+.kb-angle-suggestion footer :is(button, a):hover { text-decoration: underline; }
+.kb-angle-suggestion .kb-angle-score { grid-column: 1 / -1; margin: 0; }
+.kb-angle-values {
+  display: flex;
+  gap: 4px 16px;
+  flex-wrap: wrap;
   color: var(--kb-ink);
   font-weight: 600;
+  margin: 8px 0;
+}
+@container (max-width: 690px) {
+  .kb-angle-list .kb-angle-suggestion { grid-template-columns: minmax(0, 1fr); }
+  .kb-angle-suggestion footer { order: 1; gap: 2px; }
+  .kb-angle-suggestion footer :is(button, .kb-angle-read) { min-height: 42px; }
 }
 .kb-score-order {
   display: flex;
@@ -235,12 +332,11 @@
   font-weight: 400;
   color: var(--kb-ink-2);
 }
-.kb-angle-score summary [data-active='true'],
-.kb-angle-score summary strong,
-.kb-angle-score summary span:last-child {
+.kb-angle-score summary span:first-child:not(:last-child) {
   color: var(--kb-accent-dark);
   font-weight: 600;
 }
+.kb-angle-score summary span:last-child { color: var(--kb-accent-dark); }
 .kb-angle-score summary span:last-child::after {
   content: ' ⌄';
 }

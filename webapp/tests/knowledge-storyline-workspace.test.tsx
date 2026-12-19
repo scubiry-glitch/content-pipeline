@@ -75,6 +75,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (input: string) => {
     const request = new URL(input, 'http://local');
     calls.push(request);
+    if (request.pathname.includes('/storylines/angles/')) {
+      return Response.json({ data: {
+        angle: { id: 'c'.repeat(64), kind: 'business', title: '验收安排', examples: [] },
+        items: cards.map(c => ({ ...c, angleMatches: [{ text: c.label + '需要验收', key: c.key }] })),
+        total: cards.length,
+      } });
+    }
     if (request.pathname.endsWith('/evidence')) {
       return Response.json({ data: {
         node: { lineKeys: [] }, summary: '', points: [], lines: [], choices: [],
@@ -488,4 +495,35 @@ it('记住上次的脉络视图，显式泳道链接优先且切线不丢视图'
   expect(button('泳道图').props['aria-pressed']).toBe(true);
   await act(async () => entries().find(n => n.props['data-story-key'] === 'a')!.props.onClick());
   expect(button('泳道图').props['aria-pressed']).toBe(true);
+});
+
+it('试读和固定视角直接展示标准阅读器，关联依据单独折叠，目录使用完整线计数', async () => {
+  const angle = 'c'.repeat(64);
+  await render('/kb/storylines?scopeId=p&angle=' + angle);
+  expect(url.searchParams.get('line')).toBe('a');
+  expect(entries()[0].props['aria-label']).toContain('12 份证据');
+  expect(button('故事线视图').findAllByType('button').map(t => t.children[0]))
+    .toEqual(['脉络', '分析', '执行跟踪', '证据 1']);
+  const why = root.root.findByProps({ className: 'kb-angle-why' });
+  expect(why.type).toBe('details');
+  expect(why.props.open).toBeFalsy();
+  expect(why.findAllByProps({ className: 'kb-story-reader' })).toHaveLength(0);
+  expect(result()).toContain('北区开业需要验收');
+  await act(async () => entries()[1].props.onClick());
+  expect(url.searchParams.get('angle')).toBe(angle);
+  expect(result()).toContain('产品评审需要验收');
+  expect(result()).not.toContain('北区开业需要验收');
+  await act(async () => button('故事线视图').findAllByType('button')[2].props.onClick());
+  expect(result()).toContain('本条执行');
+});
+it('手机试读直达有依据的故事线，返回目录仍保留视角和范围', async () => {
+  narrow = true;
+  const angle = 'c'.repeat(64);
+  await render('/kb/storylines?scopeId=p&angle=' + angle + '&line=b');
+  expect(area('故事线视图')).toBe(1);
+  expect(result()).toContain('产品评审需要验收');
+  await act(async () => button('返回故事线目录').props.onClick());
+  expect(area('故事线索引')).toBe(1);
+  expect(url.searchParams.get('scopeId')).toBe('p');
+  expect(url.searchParams.get('angle')).toBe(angle);
 });

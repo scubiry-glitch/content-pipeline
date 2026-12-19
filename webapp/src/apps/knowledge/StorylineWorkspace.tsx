@@ -165,7 +165,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
                 <div className="kb-story-index-title">
                   {page.lens && page.counts ? (
                     <StorylinePicker lens={page.lens} counts={page.counts} basisCounts={page.basisCounts} basis={context.basis} />
-                  ) : <strong>{page.angle?'视角结果':'故事线'}</strong>}
+                  ) : <strong>{page.angle?'相关故事线':'故事线'}</strong>}
                   <span aria-live="polite">{page.total} 条</span>
                   {!narrow && card && !query && (
                     <button type="button" onClick={toggleIndex} aria-label="收起故事线索引" title="收起故事线索引">
@@ -213,9 +213,7 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               )}
               {cards.length ? (
                 <StorylineIndexTree
-                  cards={page.angle?.kind==='business'
-                    ? cards.map(c=>({...c,memberCount:c.angleMatches?.length??0}))
-                    : cards}
+                  cards={cards}
                   selectedKey={selectedKey ?? ''}
                   onSelect={selectLine}
                   describe={page.lens === 'discovery' || page.lens === 'leads'
@@ -247,22 +245,10 @@ function StorylineBrowser({ context }: { context: StoryContext }) {
               <ArrowLeft size={16} aria-hidden="true" /> 返回目录
             </button>
           )}
-          {page.angle&&<AngleEvidence angle={page.angle} card={card}/>}
-          {page.angle?.kind==='business' && card.angleMatches ? (
-            <FullLine key={page.angle.id+card.key} count={card.memberCount}>
-              <StorylineReader card={card} context={context} onSelect={selectLine} />
-            </FullLine>
-          ) : <StorylineReader key={card.key} card={card} context={context} onSelect={selectLine} />}
+          <StorylineReader key={card.key} card={card} context={context} onSelect={selectLine}
+            angleNote={page.angle && <AngleEvidence angle={page.angle} card={card} />} />
         </div>
       )}
     </div>
   );
-}
-
-function FullLine({ count,children }:{count:number;children:React.ReactNode}){
-  const [show,setShow]=useState(false);
-  return <details onToggle={e=>setShow(e.currentTarget.open)}>
-    <summary>查看完整故事线 · 共 {count} 份证据，含视角外内容</summary>
-    {show&&children}
-  </details>;
 }

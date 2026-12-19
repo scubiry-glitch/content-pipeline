@@ -183,6 +183,10 @@ it('长期视角只展示命中事实，旧决定折叠为线索，模型只在�
       </MemoryRouter>,
     );
   });
+  const item = tree.root.findAllByType('article')[0];
+  const trial = item.findAllByType('a').find(n => n.children[0] === '试读')!;
+  expect(trial.props.href).toBe(angleHref(id, 's') + '&line=train');
+  expect(item.findAllByType('a')[0].props.href).toBe(trial.props.href);
   expect(JSON.stringify(tree.toJSON())).toContain('2 场独立会议');
   expect(JSON.stringify(tree.toJSON())).toContain('持续性待验证');
   expect(JSON.stringify(tree.toJSON())).toContain('关联线索');
@@ -227,7 +231,7 @@ it('试读展示具体证据和逐字稿入口，历史与线索不占跨会候�
     );
   });
   const text = JSON.stringify(tree.toJSON());
-  expect(text).toContain('0 个跨会候选');
+  expect(text).toContain('0 个话题');
   expect(text).toContain('历史议题');
   expect(text).toContain('交付设备并验收');
   expect(text).toContain('尾款如何验收？');
@@ -275,7 +279,12 @@ it('发现视角可按加速和反直觉独立排序，缺少依据排最后且�
     act(async () => {
       tree.root.findByProps({ 'aria-label': '视角排序' }).props.onChange({ target: { value } });
     });
+  const first = () => tree.root.findAllByType('article')[0];
+  const summary = () => first().findByProps({ className: 'kb-angle-score' }).findByType('summary');
+  expect(summary().findAllByType('span').map(n => n.children.join('')).join('')).not.toContain('待判断');
+  expect(JSON.stringify(tree.toJSON())).toContain('试读');
   await select('contrast');
+  expect(summary().findAllByType('span').map(n => n.children.join('')).join('')).toContain('反直觉 65');
   expect(order()).toEqual(['逆转', '提速', '未知']);
   await select('acceleration');
   expect(order()).toEqual(['提速', '逆转', '未知']);

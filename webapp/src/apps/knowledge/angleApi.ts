@@ -69,10 +69,11 @@ export type Action = {
   version?: string;
   name?: string;
 };
-export function angleHref(id: string, scopeId?: string) {
+export function angleHref(id: string, scopeId?: string, line?: string) {
   const p = new URLSearchParams();
   if (scopeId) p.set('scopeId', scopeId);
   if (id) p.set('angle', id);
+  if (id && line) p.set('line', line);
   return '/kb/storylines' + (p.size ? '?' + p : '');
 }
 export function angleApi(ctx: GraphContext) {

@@ -38,9 +38,16 @@ export function ScoreOrder({ value, change }: { value: AngleSort; change: (by: A
   );
 }
 
-export function AngleScores({ angle, order }: { angle: Angle; order?: AngleSort }) {
+export function AngleScores({ angle, order = 'original', children }: {
+  angle: Angle; order?: AngleSort; children?: React.ReactNode;
+}) {
   const s = angle.scores;
-  if (!s) return null;
+  if (!s) return children ? (
+    <details className="kb-angle-score">
+      <summary>查看依据</summary>
+      <div>{children}</div>
+    </details>
+  ) : null;
   const direction =
     s.acceleration == null
       ? s.current
@@ -49,18 +56,25 @@ export function AngleScores({ angle, order }: { angle: Angle; order?: AngleSort 
       : s.acceleration > 0
         ? '+' + s.acceleration
         : String(s.acceleration);
+  const values = {
+    total: '综合 ' + s.total,
+    contrast: '反直觉 ' + (s.contrast ?? '待判断'),
+    acceleration: '加速 ' + direction,
+    current: '近 14 天有决定或承诺的会议 ' + s.current + ' 场',
+    persistence: '持续性 ' + s.persistence,
+    evidence: '证据强度 ' + s.evidence,
+  };
   return (
     <details className="kb-angle-score">
       <summary>
-        <strong>综合 {s.total}</strong>
-        <span data-active={order === 'contrast'}>反直觉 {s.contrast ?? '待判断'}</span>
-        <span data-active={order === 'acceleration'}>加速 {direction}</span>
-        <span data-active={order === 'current'}>近期 {s.current} 场</span>
-        <span data-active={order === 'persistence'}>持续 {s.persistence}</span>
-        <span data-active={order === 'evidence'}>证据 {s.evidence}</span>
-        <span>评分依据</span>
+        {order !== 'original' && <span>{values[order]}</span>}
+        <span>{children ? '推荐依据与评分' : '查看评分'}</span>
       </summary>
       <div>
+        {children}
+        <div className="kb-angle-values">
+          {Object.entries(values).map(([key, value]) => <span key={key}>{value}</span>)}
+        </div>
         <p>
           截至 {s.through ?? '日期待补'}，连续两个 14 天内有新增决定或承诺的独立会议从 {s.previous} 场变为{' '}
           {s.current} 场。同场只计一次。

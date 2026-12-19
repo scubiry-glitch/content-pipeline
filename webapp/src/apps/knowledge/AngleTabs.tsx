@@ -18,48 +18,31 @@ function Original({ at, children }: { at: Citation; children: string }) {
   );
 }
 export function AngleEvidence({ angle, card }: { angle: Angle; card: Card }) {
+  const matches = card.angleMatches;
+  if (!matches?.length) return <p className="kb-angle-outside">这条故事线不在当前视角内。</p>;
+  if (angle.kind !== 'business' && !angle.anchor)
+    return <p className="kb-angle-outside">按「{angle.title}」归类，未推断责任关系。</p>;
   return (
-    <div className="kb-angle-why">
-      {!card.angleMatches ? (
-        '此线不在当前视角结果中'
-      ) : (
-        <>
-          <strong>{angle.title}</strong>
-          {angle.kind === 'business' ? (
-            <>
-              <span>{angle.question ? '模型建议关注 · ' + angle.question : '当前证据未经模型复核。'}</span>
-              <AngleScores angle={angle} />
-              <div className="kb-angle-label">{card.label} · 仅展示本线命中事实</div>
-              <ol className="kb-angle-facts">
-                {card.angleMatches.map((m, i) => (
-                  <li key={i}>
-                    {m.text}{' '}
-                    {m.citation && (
-                      <Original at={m.citation}>{(m.at?.slice(0, 10) ?? '') + ' 原话'}</Original>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : angle.anchor ? (
-            <>
-              <Original at={angle.anchor}>原决定</Original>
-              {card.angleMatches.map(
-                (m, i) =>
-                  m.citation && (
-                    <Original key={i} at={m.citation}>
-                      {(m.at?.slice(0, 10) ?? '') + ' 原话'}
-                    </Original>
-                  ),
-              )}
-            </>
-          ) : (
-            <span>按目录归类展示，未推断责任关系</span>
-          )}
-        </>
-      )}
-    </div>
+    <details className="kb-angle-why">
+      <summary>与「{angle.title}」相关的 {matches.length} 条依据</summary>
+      {angle.question && <p>{angle.question}</p>}
+      {angle.anchor && <Original at={angle.anchor}>原决定</Original>}
+      <ol className="kb-angle-facts">
+        {matches.map((m, i) => (
+          <li key={i}>
+            {m.text}{' '}
+            {m.citation && <Original at={m.citation}>{(m.at?.slice(0, 10) ?? '') + ' 原话'}</Original>}
+          </li>
+        ))}
+      </ol>
+      <AngleScores angle={angle} />
+    </details>
   );
+}
+
+// 试读直达最近一条依据所在的线。固定页签仍只保存视角，后续打开时随证据更新。
+function previewHref(a: Angle, scopeId?: string) {
+  return angleHref(a.id, scopeId, a.kind === 'business' ? a.examples[0]?.key : undefined);
 }
 function useAngles(ctx: GraphContext, current: string, enabled = true, nav = false) {
   const [data, setData] = useState<Catalog>();
@@ -143,63 +126,73 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
   const groups = data.groups.filter((g) => g.title.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="kb-angle-list">
-      {data.suggestions.length === 0 ? (
-        <small>暂无新的长期视角，可展开关联线索或按主体、议题查看。</small>
-      ) : (
-        <small>
-          {data.reviewed
-            ? '模型筛选 · 已核对跨会证据范围，业务判断仍需确认'
-            : '跨会候选 · 同一项目的多场会议反复涉及，尚未经过模型复核'}
-        </small>
-      )}
-      {[...data.suggestions, ...(data.history ?? []), ...(data.setAside ?? [])].some((a) => a.scores) && (
-        <ScoreOrder value={order} change={setOrder} />
-      )}
-      {sortAngles(data.suggestions, order).map((a) => (
-        <article key={a.id}>
-          <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
-          <div>
-            {a.kind === 'business' ? (
-              <>
-                {a.question && <div>{a.question}</div>}
-                {a.meetings + ' 场独立会议 · ' + a.count + ' 条线 · ' + a.facts + ' 条事实'}
-                {a.examples[0]?.at && ' · 最近 ' + a.examples[0].at.slice(0, 10)}
-                {a.meetings === 2 && <small> · 持续性待验证</small>}
-              </>
-            ) : (
-              a.count + ' 条线有直接依据'
-            )}{' '}
+      <div className="kb-angle-intro">
+        <p>
+          {data.suggestions.length === 0
+            ? '暂时没有新推荐。可以按主体或议题查找故事线。'
+            : '这些话题在多场会议中反复出现。试读可查看完整故事线，固定后可在故事线顶部继续跟进。'}
+        </p>
+        {[...data.suggestions, ...(data.history ?? []), ...(data.setAside ?? [])].some((a) => a.scores) && (
+          <ScoreOrder value={order} change={setOrder} />
+        )}
+      </div>
+      {sortAngles(data.suggestions, order).map((a) => {
+        const href = previewHref(a, scopeId);
+        const latest = a.examples[0];
+        const sources = (
+          <div className="kb-angle-sources">
             {a.anchor && <Original at={a.anchor}>原决定</Original>}
+            {a.examples.map((m) => (
+              <p key={m.key}>
+                {m.text ?? m.label} {m.citation && <Original at={m.citation}>原话</Original>}
+              </p>
+            ))}
           </div>
-          <AngleScores angle={a} order={order} />
-          {a.examples.map((m) => (
-            <div key={m.key}>
-              {m.text ?? m.label} {m.citation && <Original at={m.citation}>原话</Original>}
+        );
+        return (
+          <article className="kb-angle-suggestion" key={a.id}>
+            <div className="kb-angle-copy">
+              <h3><Link to={href}>{a.title}</Link></h3>
+              <div className="kb-angle-meta">
+                {a.kind === 'business'
+                  ? a.meetings + ' 场独立会议 · ' + a.count + ' 条故事线'
+                  : a.count + ' 条故事线有直接依据'}
+                {latest?.at && ' · 最近讨论 ' + latest.at.slice(0, 10)}
+              </div>
+              {(a.question || latest?.text) && (
+                <p className="kb-angle-excerpt">{a.question || latest?.text}</p>
+              )}
             </div>
-          ))}
-          <footer>
-            <Link to={angleHref(a.id, scopeId)}>试读</Link>
-            <button
-              disabled={busy}
-              onClick={async () => {
-                if (await apply({ action: 'pin', id: a.id })) navigate(angleHref(a.id, scopeId));
-              }}
-            >
-              固定到故事线
-            </button>
-            <button disabled={busy} onClick={() => apply({ action: 'ignore', id: a.id, version: a.version })}>
-              忽略本次
-            </button>
-          </footer>
-        </article>
-      ))}
+            <footer>
+              <Link className="kb-angle-read" to={href}>试读</Link>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  if (await apply({ action: 'pin', id: a.id })) navigate(href);
+                }}
+              >
+                固定到故事线
+              </button>
+              <button disabled={busy} onClick={() => apply({ action: 'ignore', id: a.id, version: a.version })}>
+                忽略本次
+              </button>
+            </footer>
+            <AngleScores angle={a} order={order}>
+              {a.kind === 'business' && <p>
+                {a.facts} 条相关事实{a.meetings === 2 && ' · 持续性待验证'} · {data.reviewed ? '已由模型筛选，业务判断仍需确认' : '尚未经过模型复核'}
+              </p>}
+              {sources}
+            </AngleScores>
+          </article>
+        );
+      })}
       {data.reviewDisabled && <small>当前工作区未开放模型复核，仍可试读和固定跨会候选。</small>}
       {!!data.setAside?.length && (
         <details>
           <summary>本次复核未入选 · {data.setAside.length}</summary>
           {sortAngles(data.setAside, order).map((a) => (
             <article key={a.id}>
-              <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
+              <Link to={previewHref(a, scopeId)}>{a.title}</Link>
               <AngleScores angle={a} order={order} />
             </article>
           ))}
@@ -214,7 +207,7 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
           <p>距本范围最近一条有效项目事实已超过 30 天，仍可试读或固定。</p>
           {sortAngles(data.history, order).map((a) => (
             <article key={a.id}>
-              <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
+              <Link to={previewHref(a, scopeId)}>{a.title}</Link>
               <div>
                 {a.meetings} 场独立会议 · {a.count} 条线 · {a.examples[0]?.at?.slice(0, 10)}
               </div>
@@ -229,7 +222,7 @@ function Picker({ model, scopeId }: { model: Controls; scopeId?: string }) {
           <p>多条线关联同一决定，尚不足以判断长期价值。</p>
           {data.clues.map((a) => (
             <article key={a.id}>
-              <Link to={angleHref(a.id, scopeId)}>{a.title}</Link>
+              <Link to={previewHref(a, scopeId)}>{a.title}</Link>
               <div>
                 {a.count} 条线 · {a.anchor && <Original at={a.anchor}>原决定</Original>}
               </div>
@@ -274,7 +267,7 @@ export function GraphSuggestions({ ctx, open }: { ctx: GraphContext; open: boole
       <summary>
         发现视角{' '}
         {model.data
-          ? '· ' + model.data.suggestions.length + (model.data.reviewed ? ' 条建议' : ' 个跨会候选')
+          ? '· ' + model.data.suggestions.length + (model.data.reviewed ? ' 条建议' : ' 个话题')
           : ' '}
       </summary>
       {expanded && <Picker model={model} scopeId={ctx.scopeId} />}

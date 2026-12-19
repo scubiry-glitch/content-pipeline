@@ -25,11 +25,12 @@ import {
 
 interface Props {
   card: Card;
+  angleNote?: React.ReactNode;
   context: StoryContext;
   onSelect: (key: string) => void;
 }
 
-export function StorylineReader({ card, context, onSelect }: Props) {
+export function StorylineReader({ card, context, onSelect, angleNote }: Props) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -162,6 +163,7 @@ export function StorylineReader({ card, context, onSelect }: Props) {
           </Link>
         </div>
         <h2>{card.label}</h2>
+        {angleNote}
         {card.perspective && <PerspectiveEvidence view={card.perspective} onSelect={onSelect} />}
         {rich && <p className="kb-story-goal">{goal || '目标待确认'}{goal && !rich.goal.confirmed && '（待确认）'}</p>}
         <div className="kb-story-facts">
